@@ -8,7 +8,7 @@ mod physics;
 mod room;
 mod ui;
 
-use game::{look, Mode, World, FRAG_LIMIT, WEAPONS};
+use game::{apply_pads, look, Mode, World, LEVELS, WEAPONS};
 use macroquad::prelude::*;
 use physics::{Brush, Input, TICK};
 
@@ -76,7 +76,7 @@ async fn main() {
     let mut pause_settings = false;
     let mut editor: Option<ui::Editor> = None;
     let (mut settings_open, mut picking) = (false, None::<Mode>);
-    let mut host_info = String::new();
+    let (mut level, mut limit, mut minutes) = (2usize, 20i32, 10i32);
     let mut upnp = None;
     let (mut airborne, mut shooting) = (false, false);
     let mut lobby: Option<room::Room> = None;
@@ -112,7 +112,20 @@ async fn main() {
             }
             if let Some(mode) = picking {
                 ui::backdrop();
-                draw_text("Scegli la mappa", 60.0, 80.0, 48.0, ORANGE);
+                draw_text("Scegli la mappa", 30.0, 60.0, 48.0, ORANGE);
+                if mode != Mode::Practice {
+                    let y = screen_height() - 70.0;
+                    if mode == Mode::Deathmatch && ui::button(&format!("Bot: {}", LEVELS[level].0), 30.0, y, 260.0) {
+                        level = (level + 1) % 5;
+                    }
+                    if ui::button(&format!("Kill: {limit}"), 310.0, y, 160.0) {
+                        limit = [10, 20, 30, 50, 100][([10, 20, 30, 50, 100].iter().position(|&v| v == limit).unwrap_or(0) + 1) % 5];
+                    }
+                    let t = if minutes == 0 { "no".into() } else { format!("{minutes} min") };
+                    if ui::button(&format!("Tempo: {t}"), 490.0, y, 200.0) {
+                        minutes = (minutes + 5) % 25;
+                    }
+                }
                 let list = maps::all();
                 let names: Vec<String> = list.iter().map(|m| m.0.clone()).collect();
                 if let Some((_, text)) = ui::grid(&names, 120.0).and_then(|i| list.get(i)) {
@@ -121,11 +134,11 @@ async fn main() {
                             Ok(server) => {
                                 if server.is_some() {
                                     upnp = Some(ui::upnp(net::PORT));
-                                    host_info = "Apro la porta sul router...".into();
                                     room_code = room::new_code();
                                     lobby = Some(room::open(&room_code, true));
                                 }
                                 let mut world = World::new(mode);
+                                (world.level, world.limit, world.minutes) = (level, limit, minutes as f32);
                                 world.load(text);
                                 session = Some(Session { world, server, client: None });
                             }
@@ -165,12 +178,12 @@ async fn main() {
                 Some(3) => match {
                     // sei caratteri senza punti = codice stanza
                     let code = ip.trim().to_string();
-                    joining = code.len() == 6 && code.chars().all(|c| c.is_ascii_alphanumeric());
+                    joining = code.len() == 8 && code.chars().all(|c| c.is_ascii_alphanumeric());
                     if joining {
                         lobby = Some(room::open(&code, false));
                         room_code = code.to_uppercase();
                     }
-                    net::Client::new(if joining { "0.0.0.0:9" } else if code.is_empty() { "?" } else { &code })
+                    if joining { net::Client::new("0.0.0.0:9") } else { Err(std::io::Error::other("Il codice ha 8 caratteri")) }
                 } {
                     Ok(client) => {
                         let mut world = World::new(Mode::Host);
@@ -193,7 +206,7 @@ async fn main() {
             grab(grabbed);
             pause_settings = false;
         }
-        if is_key_pressed(KeyCode::M) {
+        if is_key_pressed(KeyCode::M) && !set.keys.contains(&KeyCode::M) {
             grab(false);
             grabbed = false;
             session = None;
@@ -207,7 +220,7 @@ async fn main() {
             yaw -= (delta.x * set.sens * 0.022).to_radians();
             pitch = (pitch + (delta.y * set.sens * 0.022).to_radians()).clamp(-1.55, 1.55);
         }
-        set.auto_hop ^= is_key_pressed(KeyCode::H);
+        set.auto_hop ^= is_key_pressed(KeyCode::H) && !set.keys.contains(&KeyCode::H);
         let auto_hop = set.auto_hop;
         let online = s.server.is_some() || s.client.is_some();
         if let Some(i) = s.server.as_mut().and_then(|sv| sv.winner()) {
@@ -240,15 +253,13 @@ async fn main() {
                 }
             }
         }
-        if let Some(msg) = upnp.as_ref().and_then(|r: &std::sync::mpsc::Receiver<String>| r.try_recv().ok()) {
-            host_info = msg;
-        }
-        if is_key_pressed(KeyCode::B) && s.client.is_none() && s.world.actors.len() < 12 {
+        let _ = upnp.as_ref().map(|r: &std::sync::mpsc::Receiver<String>| r.try_recv());
+        if (is_key_pressed(KeyCode::B) && !set.keys.contains(&KeyCode::B)) && s.client.is_none() && s.world.actors.len() < 12 {
             s.world.add(true);
         }
         wheel |= mouse_wheel().1 != 0.0;
         let keys = [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3, KeyCode::Key4, KeyCode::Key5, KeyCode::Key6, KeyCode::Key7, KeyCode::Key8];
-        let pick = keys.iter().position(|&k| is_key_pressed(k)).or(is_key_pressed(KeyCode::Q).then_some(last_weapon));
+        let pick = keys.iter().position(|&k| is_key_pressed(k)).or(is_key_pressed(set.keys[5]).then_some(last_weapon));
         if let Some(w) = pick.filter(|&w| w != weapon) {
             (last_weapon, weapon) = (weapon, w);
         }
@@ -263,10 +274,10 @@ async fn main() {
             if let Some(sv) = s.server.as_mut() {
                 sv.receive(&mut s.world);
             }
-            let input = Input { forward: axis(KeyCode::W, KeyCode::S), side: axis(KeyCode::D, KeyCode::A), jump_held: is_key_down(KeyCode::Space), wheel_jump: wheel, yaw };
+            let input = Input { forward: axis(set.keys[0], set.keys[1]), side: axis(set.keys[3], set.keys[2]), jump_held: is_key_down(set.keys[4]), wheel_jump: wheel, yaw };
             let fire = click || grabbed && is_mouse_button_down(MouseButton::Left);
             let alt = grabbed && weapon == 6 && is_mouse_button_down(MouseButton::Right);
-            let frozen = s.world.start > 0.0 || s.world.mode != Mode::Practice && s.world.actors.iter().any(|a| a.frags >= FRAG_LIMIT);
+            let frozen = s.world.start > 0.0 || s.world.over();
             let mut mine = s.world.actors.iter_mut().find(|a| a.id == my_id);
             if let Some(a) = mine.as_mut() {
                 previous = a.body.pos;
@@ -277,6 +288,7 @@ async fn main() {
                 if let Some(a) = mine {
                     if a.hp > 0 && !frozen {
                         a.body.tick(&input, &s.world.map);
+                        apply_pads(&s.world.pads, &mut a.body);
                     }
                     c.send(Some(a), fire);
                 } else {
@@ -344,6 +356,22 @@ async fn main() {
                 draw_line_3d(from + dir * 24.0, end, col);
             }
         }
+        let spin = Mat4::from_rotation_y(get_time() as f32 * 2.0);
+        for (p, _) in &s.world.pads {
+            draw_cube(*p + vec3(0.0, 3.0, 0.0), vec3(72.0, 6.0, 72.0), None, SKYBLUE);
+            let rise = (get_time() as f32 * 60.0) % 40.0;
+            draw_cube_wires(*p + vec3(0.0, 8.0 + rise, 0.0), vec3(56.0, 2.0, 56.0), WHITE);
+        }
+        for item in s.world.items.iter().filter(|i| i.wait <= 0.0) {
+            let m = Mat4::from_translation(item.pos + vec3(0.0, 22.0, 0.0)) * spin;
+            if item.shield {
+                draw::cuboid(m, Vec3::ZERO, vec3(18.0, 22.0, 6.0), BLUE);
+                draw::cuboid(m, Vec3::ZERO, vec3(8.0, 10.0, 9.0), GOLD);
+            } else {
+                draw::cuboid(m, Vec3::ZERO, vec3(22.0, 8.0, 8.0), RED);
+                draw::cuboid(m, Vec3::ZERO, vec3(8.0, 22.0, 8.0), RED);
+            }
+        }
         for shot in &s.world.shots {
             fx::projectile(&mut parts, shot.kind, shot.pos, shot.vel);
         }
@@ -384,6 +412,7 @@ async fn main() {
                 (shown, shown_at) = (weapon, get_time());
             }
             let raise = ((get_time() - shown_at) * 5.0).min(1.0) as f32;
+            set_camera(&Camera3D { position: eye, target: eye + look(yaw, pitch), up: Vec3::Y, fovy: 62f32.to_radians(), z_near: 4.0, z_far: 10000.0, ..Default::default() });
             draw::viewmodel(eye, yaw, pitch, weapon, a.flash, a.walk, a.amp * (1.0 - a.air), raise);
         }
         set_default_camera();
@@ -401,9 +430,6 @@ async fn main() {
             airborne = air;
         }
         if online {
-            if s.server.is_some() {
-                draw_text(&host_info, 20.0, 70.0, 26.0, BLACK);
-            }
         }
         if let Some((_, hp, frags, vel)) = me {
             let (w, h) = (screen_width(), screen_height());
@@ -433,15 +459,18 @@ async fn main() {
             }
         }
         if s.client.as_ref().is_some_and(|c| c.last.elapsed().as_secs() >= 3 || c.id == u32::MAX) {
-            text(&format!("Cerco la partita {}...", if joining { &room_code } else { &ip }), 20.0, 70.0);
-            text("Controlla: partita aperta, IP e porta, firewall di chi ospita, stessa versione.", 20.0, 100.0);
+            text(if s.client.as_ref().is_some_and(|c| c.id == u32::MAX) { "Cerco la partita..." } else { "Connessione persa con chi ospita" }, 20.0, 70.0);
+            text("Controlla codice, firewall di chi ospita e versione.", 20.0, 100.0);
         }
-        text("Esc mouse | M menu | H autohop | B bot | 1-8 armi | Q ultima", 20.0, 30.0);
-        let (cx, cy) = (screen_width() / 2.0, screen_height() / 2.0);
-        for (dx, dy) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
-            draw_line(cx + dx * 4.0, cy + dy * 4.0, cx + dx * 10.0, cy + dy * 10.0, 2.0, WHITE);
+        set.crosshair(screen_width() / 2.0, screen_height() / 2.0);
+        if s.world.time_left >= 0.0 {
+            let t = s.world.time_left.ceil() as u32;
+            text(&format!("{}:{:02}", t / 60, t % 60), screen_width() / 2.0 - 30.0, 34.0);
         }
-        let over = s.world.mode != Mode::Practice && s.world.actors.iter().any(|a| a.frags >= FRAG_LIMIT);
+        if let Some(a) = s.world.actors.iter().find(|a| a.id == my_id && a.armor > 0) {
+            text(&format!("Scudo {}", a.armor), 28.0, screen_height() - 72.0);
+        }
+        let over = s.world.over();
         if over {
             let since = *ended.get_or_insert(get_time());
             let w = screen_width();
@@ -471,14 +500,9 @@ async fn main() {
         if s.world.actors.iter().any(|a| a.id == my_id && a.shield && a.hp > 0) && s.world.mode != Mode::Practice {
             text("PROTETTO (finché non ti muovi)", screen_width() / 2.0 - 190.0, screen_height() - 120.0);
         }
-        if s.server.is_some() || joining && s.client.is_some() {
+        if s.server.as_ref().is_some_and(|_| !grabbed || s.world.actors.len() < 2) {
             ui::panel(16.0, 145.0, 330.0, 46.0);
             draw_text(&format!("CODICE STANZA: {room_code}"), 28.0, 176.0, 32.0, GOLD);
-        }
-        let code = s.server.as_ref().map(|x| x.nat.code.clone()).or(s.client.as_ref().map(|x| x.nat.code.clone()));
-        if let Some(code) = &code {
-            let shown = if code.is_empty() { "ricerca in corso..." } else { code.as_str() };
-            draw_text(&format!("Indirizzo manuale: {shown}"), 20.0, 135.0, 30.0, BLACK);
         }
         let (cx, cy) = (screen_width() / 2.0, screen_height() / 2.0);
         if get_time() - marker.0 < 0.18 {
@@ -526,21 +550,6 @@ async fn main() {
                 }
                 if ui::button("Impostazioni", x, 240.0, 300.0) {
                     pause_settings = true;
-                }
-                if let Some(code) = code.as_ref().filter(|c| !c.is_empty()) {
-                    if ui::button("Copia indirizzo (manuale)", x, 420.0, 300.0) {
-                        macroquad::miniquad::window::clipboard_set(code);
-                    }
-                }
-                if let Some(sv) = s.server.as_mut() {
-                    if ui::button("Incolla indirizzo amico", x, 480.0, 300.0) {
-                        let text = macroquad::miniquad::window::clipboard_get().unwrap_or_default();
-                        match text.trim().parse() {
-                            Ok(addr) if !sv.friends.contains(&addr) && sv.friends.len() < 7 => sv.friends.push(addr),
-                            _ => {}
-                        }
-                    }
-                    draw_text(&format!("Amici invitati: {}", sv.friends.len()), x, 560.0, 28.0, WHITE);
                 }
                 if ui::button("Esci dal gioco", x, 360.0, 300.0) {
                     break;

@@ -31,6 +31,7 @@ pub struct Actor {
     pub hurt: f32,
     pub last_hp: i32,
     pub jumping: bool,
+    pub armor: i32,
     pub alt: bool,
     pub shield: bool, // invincibile finché non si muove o spara
     pub home: Vec3,
@@ -63,6 +64,16 @@ pub fn map() -> Vec<Brush> {
     m
 }
 
+/// Booster: lancia chi ci cammina sopra.
+pub fn apply_pads(pads: &[(Vec3, Vec3)], p: &mut Player) {
+    for &(pos, vel) in pads {
+        if p.on_ground && (p.pos - pos).abs().cmplt(vec3(48.0, 24.0, 48.0)).all() {
+            p.vel = vel;
+            p.on_ground = false;
+        }
+    }
+}
+
 pub fn look(yaw: f32, pitch: f32) -> Vec3 {
     vec3(yaw.cos() * pitch.cos(), pitch.sin(), yaw.sin() * pitch.cos())
 }
@@ -79,7 +90,15 @@ pub const WEAPONS: [(&str, f32, i32, u32, f32, f32); 8] = [
     ("Folgoratore", 0.1, 30, 1, 0.0, 0.0),
 ];
 pub const BOOST: usize = 8;
-pub const FRAG_LIMIT: i32 = 20;
+/// (nome, rotazione, probabilità di sparo, errore di mira, danno)
+pub const LEVELS: [(&str, f32, f32, f32, f32); 5] = [("Semplice", 1.5, 0.02, 0.12, 0.2), ("Facile", 2.5, 0.04, 0.07, 0.3),
+    ("Normale", 4.0, 0.1, 0.04, 0.45), ("Difficile", 8.0, 0.25, 0.015, 0.7), ("Impossibile", 60.0, 1.0, 0.0, 1.0)];
+
+pub struct Item {
+    pub pos: Vec3,
+    pub shield: bool,
+    pub wait: f32, // 0 = disponibile
+}
 
 pub struct Shot {
     pub pos: Vec3,
@@ -101,6 +120,12 @@ pub struct Event {
 }
 
 pub struct World {
+    pub items: Vec<Item>,
+    pub pads: Vec<(Vec3, Vec3)>,
+    pub limit: i32,
+    pub time_left: f32, // secondi; negativo = senza limite
+    pub minutes: f32,
+    pub level: usize,
     pub start: f32, // conto alla rovescia
     pub events: Vec<Event>,
     seq: u32,
@@ -116,18 +141,60 @@ pub struct World {
 
 impl World {
     pub fn new(mode: Mode) -> Self {
-        let mut w = World { mode, map: map(), start: if mode == Mode::Practice { 0.0 } else { 3.0 }, events: vec![], seq: 0, over: 0.0, actors: vec![], next_id: 0, shots: vec![], text: String::new(), spawns: vec![] };
+        let mut w = World { items: vec![], pads: vec![], limit: 20, time_left: -1.0, minutes: 0.0, level: 2, mode, map: map(), start: if mode == Mode::Practice { 0.0 } else { 3.0 }, events: vec![], seq: 0, over: 0.0, actors: vec![], next_id: 0, shots: vec![], text: String::new(), spawns: vec![] };
         w.add(false);
         let bots = match mode { Mode::Practice => 4, Mode::Deathmatch => 5, Mode::Host => 0 };
         for _ in 0..bots {
             w.add(true);
         }
+        w.place_items();
         w
+    }
+
+    pub fn over(&self) -> bool {
+        self.mode != Mode::Practice && (self.actors.iter().any(|a| a.frags >= self.limit) || self.time_left == 0.0)
+    }
+
+    /// Oggetti nei punti fissi della mappa che hanno un pavimento sotto.
+    fn place_items(&mut self) {
+        // per ogni tipo, i primi due punti fissi che hanno un pavimento
+        let health = [(0.0, -16.0), (0.0, 16.0), (0.0, -4.0), (0.0, 4.0)];
+        let shields = [(-16.0, 0.0), (16.0, 0.0), (-4.0, 0.0), (4.0, 0.0)];
+        self.items.clear();
+        for (spots, shield) in [(health, false), (shields, true)] {
+            let found = spots.iter().filter_map(|&(x, z)| {
+                let top = vec3(x * 32.0, 600.0, z * 32.0);
+                let (f, _) = trace(top, top - vec3(0.0, 700.0, 0.0), vec3(16.0, 0.0, 16.0), &self.map);
+                (f < 1.0).then(|| Item { pos: top - vec3(0.0, 700.0 * f, 0.0), shield, wait: 0.0 })
+            });
+            self.items.extend(found.take(2));
+        }
+    }
+
+    fn pickups(&mut self) {
+        for item in &mut self.items {
+            item.wait = (item.wait - TICK).max(0.0);
+            if item.wait > 0.0 {
+                continue;
+            }
+            let near = |a: &&mut Actor| a.hp > 0 && a.body.pos.distance(item.pos) < 40.0 && if item.shield { a.armor < 100 } else { a.hp < 100 };
+            if let Some(a) = self.actors.iter_mut().find(near) {
+                if item.shield {
+                    a.armor = (a.armor + 50).min(100);
+                    item.wait = 25.0;
+                } else {
+                    a.hp = (a.hp + 35).min(100);
+                    item.wait = 15.0;
+                }
+            }
+        }
     }
 
     pub fn load(&mut self, text: &str) {
         self.text = text.into();
-        (self.map, self.spawns) = if text.is_empty() { (map(), vec![]) } else { crate::maps::parse(text) };
+        (self.map, self.spawns, self.pads) = if text.is_empty() { (map(), vec![], vec![]) } else { crate::maps::parse(text) };
+        self.place_items();
+        self.time_left = if self.minutes > 0.0 { self.minutes * 60.0 } else { -1.0 };
         self.shots.clear();
         self.start = if self.mode == Mode::Practice { 0.0 } else { 3.0 };
         for i in 0..self.actors.len() {
@@ -159,8 +226,10 @@ impl World {
         } else {
             SPAWNS[gen_range(0, SPAWNS.len())]
         };
-        a.body = Player { pos: vec3(x, 1.0, z), auto_hop: a.body.auto_hop, ..Default::default() };
+        let height = self.spawns.iter().find(|p| p.x == x && p.z == z).map_or(1.0, |p| p.y);
+        a.body = Player { pos: vec3(x, height, z), auto_hop: a.body.auto_hop, ..Default::default() };
         a.hp = 100;
+        a.armor = 0;
         a.weapon = if a.bot { [1, 2, 3, 6][gen_range(0, 4)] } else { 6 };
         a.spawn += 1;
         a.shield = !target;
@@ -184,6 +253,7 @@ impl World {
             let out = a.timer < 1.8 && a.timer > 1.35; // esce dal riparo e si ferma
             return Input { side: if out { a.goal.x } else { 0.0 }, yaw: a.yaw, ..Default::default() };
         }
+        let level = LEVELS[self.level];
         let target = self.actors.iter().enumerate()
             .filter(|(j, o)| *j != i && o.hp > 0 && self.visible(me, eye(o)))
             .map(|(_, o)| eye(o))
@@ -202,9 +272,13 @@ impl World {
             let d = t - me;
             let diff = d.z.atan2(d.x) - a.yaw;
             let diff = diff.sin().atan2(diff.cos());
-            a.yaw += diff.clamp(-3.0 * TICK, 3.0 * TICK); // riflessi limitati
+            a.yaw += diff.clamp(-level.1 * TICK, level.1 * TICK); // riflessi
             a.pitch = (d.y / d.length()).asin();
-            a.fire = diff.abs() < 0.1 && gen_range(0.0, 1.0) < 0.1;
+            a.fire = diff.abs() < 0.1 && gen_range(0.0, 1.0) < level.2;
+            if a.fire && level.3 > 0.0 && a.cooldown <= 0.0 {
+                a.yaw += gen_range(-level.3, level.3);
+                a.pitch += gen_range(-level.3, level.3);
+            }
         } else {
             a.yaw = move_yaw;
         }
@@ -214,6 +288,12 @@ impl World {
             a.timer = a.timer.min(0.3);
         }
         let rel = move_yaw - a.yaw;
+        // non camminare nel vuoto
+        let ahead = a.body.pos + vec3(move_yaw.cos() * 70.0, 20.0, move_yaw.sin() * 70.0);
+        if a.body.on_ground && trace(ahead, ahead - vec3(0.0, 300.0, 0.0), Vec3::ZERO, &self.map).0 >= 1.0 {
+            a.timer = 0.0;
+            return Input { yaw: a.yaw, ..Default::default() };
+        }
         Input { forward: rel.cos(), side: rel.sin(), yaw: a.yaw, jump_held: gen_range(0.0, 1.0) < 0.02 || stuck, ..Default::default() }
     }
 
@@ -268,9 +348,11 @@ impl World {
         if practice {
             damage = 1000.0;
         } else if bot_attack {
-            damage *= 0.4;
+            damage *= LEVELS[self.level].4;
         }
-        a.hp -= damage as i32;
+        let absorbed = ((damage * 0.66) as i32).min(a.armor);
+        a.armor -= absorbed;
+        a.hp -= damage as i32 - absorbed;
         let (dead, on, pos) = (a.hp <= 0, a.id, at.unwrap_or(a.body.pos + vec3(0.0, 30.0, 0.0)));
         if !me {
             self.emit(if dead { 3 } else { 1 } + head as u8, owner, on, pos);
@@ -375,7 +457,7 @@ impl World {
     /// `local` è l'input dell'actor 0; gli altri umani arrivano dalla rete.
     pub fn tick(&mut self, local: &Input) {
         // Fine partita: 5 secondi di pausa, poi si ricomincia.
-        if self.mode != Mode::Practice && self.actors.iter().any(|a| a.frags >= FRAG_LIMIT) {
+        if self.over() {
             self.over += TICK;
             self.shots.clear();
             self.actors.iter_mut().for_each(|a| (a.flash, a.fire, a.alt) = (0.0, false, false));
@@ -386,6 +468,15 @@ impl World {
                 self.load(&text);
             }
             return;
+        }
+        if self.time_left > 0.0 {
+            self.time_left = (self.time_left - TICK).max(0.0);
+        }
+        self.pickups();
+        // caduta nel vuoto
+        for a in self.actors.iter_mut().filter(|a| a.hp > 0 && a.body.pos.y < -500.0) {
+            (a.hp, a.timer) = (0, 1.5);
+            a.frags -= 1;
         }
         if self.start > 0.0 {
             self.start -= TICK;
@@ -411,6 +502,7 @@ impl World {
             if self.actors[i].bot {
                 let input = self.think(i);
                 self.actors[i].body.tick(&input, &self.map);
+                apply_pads(&self.pads, &mut self.actors[i].body);
                 if self.mode == Mode::Practice && self.actors[i].timer <= 0.0 {
                     let mut a = std::mem::take(&mut self.actors[i]);
                     self.respawn(&mut a);
@@ -418,6 +510,7 @@ impl World {
                 }
             } else if i == 0 {
                 self.actors[0].body.tick(local, &self.map);
+                apply_pads(&self.pads, &mut self.actors[0].body);
             }
             let a = &mut self.actors[i];
             if a.shield && (a.fire || a.alt || a.body.pos.distance(a.home) > 8.0) {
@@ -482,5 +575,25 @@ mod weapon_tests {
             top = top.max(w.actors[0].body.pos.y);
         }
         assert!(top - ground > 80.0, "salita {}", top - ground);
+    }
+}
+
+#[cfg(test)]
+mod map_tests {
+    use super::*;
+
+    #[test]
+    fn booster_porta_a_destinazione() {
+        let mut w = World::new(Mode::Host);
+        let text = crate::maps::BUILTIN.iter().find(|m| m.0.starts_with("Isole")).unwrap().1;
+        w.load(text);
+        w.start = 0.0;
+        assert_eq!(w.items.len(), 4);
+        w.actors[0].body.pos = vec3(768.0, 1.0, 768.0); // sul booster di un'isola
+        for _ in 0..200 {
+            w.tick(&Input::default());
+        }
+        let p = w.actors[0].body.pos;
+        assert!(p.x.abs() < 256.0 && p.z.abs() < 256.0 && p.y > -1.0, "arrivo {p}");
     }
 }

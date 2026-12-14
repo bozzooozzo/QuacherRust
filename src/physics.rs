@@ -91,6 +91,7 @@ pub struct Player {
     pub on_ground: bool,
     pub auto_hop: bool,
     pub jump_used: bool,
+    pub surfing: bool,
 }
 
 impl Player {
@@ -115,13 +116,14 @@ impl Player {
             self.friction();
             self.accelerate(wish, MAX_SPEED, MAX_SPEED);
         } else {
-            self.accelerate(wish, MAX_SPEED, AIR_CAP);
+            self.accelerate(wish, MAX_SPEED, if self.surfing { 75.0 } else { AIR_CAP });
             self.vel.y -= GRAVITY * TICK;
         }
 
         if self.on_ground {
             self.vel.y = 0.0;
         }
+        self.surfing = false;
         let (start, vel) = (self.pos, self.vel);
         let blocked = self.slide(map);
         if blocked && self.on_ground {
@@ -162,6 +164,7 @@ impl Player {
                 break;
             }
             blocked |= n.y < 0.7;
+            self.surfing |= n.y > 0.05 && n.y < 0.7;
             time *= 1.0 - f;
             self.vel -= n * self.vel.dot(n) * 1.001; // OVERCLIP di Quake 3
             // Spigolo tra due piani: muoviti lungo l'intersezione.

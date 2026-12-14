@@ -36,6 +36,13 @@ pub fn button(label: &str, x: f32, y: f32, w: f32) -> bool {
     over && is_mouse_button_pressed(MouseButton::Left)
 }
 
+pub const ACTIONS: [&str; 6] = ["Avanti", "Indietro", "Sinistra", "Destra", "Salto", "Ultima arma"];
+use KeyCode as K;
+const KEYS: [KeyCode; 46] = [K::W, K::S, K::A, K::D, K::Space, K::Q, K::E, K::R, K::F, K::C, K::V, K::X, K::Z, K::B, K::G, K::H, K::I, K::J, K::K, K::L, K::M, K::N, K::O, K::P, K::T, K::U, K::Y,
+    K::LeftShift, K::LeftControl, K::LeftAlt, K::Tab, K::Up, K::Down, K::Left, K::Right, K::Key0, K::Key9, K::RightShift, K::RightControl, K::CapsLock, K::Comma, K::Period, K::Slash, K::Semicolon, K::Apostrophe, K::Minus];
+const COLORS: [(&str, Color); 5] = [("bianco", WHITE), ("verde", GREEN), ("rosso", RED), ("giallo", YELLOW), ("azzurro", SKYBLUE)];
+const STYLES: [&str; 4] = ["croce", "punto", "cerchio", "croce + punto"];
+
 pub struct Settings {
     pub sens: f32,
     pub auto_hop: bool,
@@ -43,6 +50,9 @@ pub struct Settings {
     pub fov: f32,
     pub fullscreen: bool,
     pub volume: f32,
+    pub keys: [KeyCode; 6],
+    cross: [usize; 4], // stile, dimensione, spazio, colore
+    waiting: Option<usize>,
     tab: usize,
 }
 
@@ -51,11 +61,40 @@ impl Settings {
         let t = std::fs::read_to_string("quacher.cfg").unwrap_or_default();
         let v: Vec<f32> = t.split_whitespace().filter_map(|x| x.parse().ok()).collect();
         let g = |i: usize, d: f32| v.get(i).copied().unwrap_or(d);
-        Settings { sens: g(0, 3.0), auto_hop: g(1, 1.0) > 0.0, speed: g(2, 1.0) > 0.0, fov: g(3, 90.0), fullscreen: g(4, 0.0) > 0.0, volume: g(5, 0.3), tab: 0 }
+        let mut keys = [K::W, K::S, K::A, K::D, K::Space, K::Q];
+        for (i, k) in keys.iter_mut().enumerate() {
+            if let Some(&new) = v.get(6 + i).and_then(|&n| KEYS.get(n as usize)) {
+                *k = new;
+            }
+        }
+        let cross = [g(12, 0.0) as usize % 4, (g(13, 6.0) as usize).clamp(1, 20), (g(14, 4.0) as usize).min(15), g(15, 0.0) as usize % 5];
+        Settings { sens: g(0, 3.0), auto_hop: g(1, 1.0) > 0.0, speed: g(2, 1.0) > 0.0, fov: g(3, 90.0), fullscreen: g(4, 0.0) > 0.0, volume: g(5, 0.3), keys, cross, waiting: None, tab: 0 }
+    }
+
+    pub fn crosshair(&self, x: f32, y: f32) {
+        let [style, size, gap, color] = self.cross;
+        let (s, g, col) = (size as f32, gap as f32, COLORS[color].1);
+        if style == 0 || style == 3 {
+            for (dx, dy) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
+                draw_line(x + dx * g, y + dy * g, x + dx * (g + s), y + dy * (g + s), 2.0, col);
+            }
+        }
+        if style == 1 || style == 3 {
+            draw_circle(x, y, if style == 1 { s * 0.5 } else { 2.0 }, col);
+        }
+        if style == 2 {
+            draw_circle_lines(x, y, s + g, 2.0, col);
+        }
     }
 
     pub fn save(&self) {
-        let s = format!("{} {} {} {} {} {}", self.sens, self.auto_hop as u8, self.speed as u8, self.fov, self.fullscreen as u8, self.volume);
+        let mut s = format!("{} {} {} {} {} {}", self.sens, self.auto_hop as u8, self.speed as u8, self.fov, self.fullscreen as u8, self.volume);
+        for k in self.keys {
+            s += &format!(" {}", KEYS.iter().position(|&x| x == k).unwrap_or(0));
+        }
+        for c in self.cross {
+            s += &format!(" {c}");
+        }
         let _ = std::fs::write("quacher.cfg", s);
     }
 
@@ -71,9 +110,9 @@ impl Settings {
     /// Ritorna true quando si preme Indietro (e salva).
     pub fn menu(&mut self) -> bool {
         backdrop();
-        panel(40.0, 40.0, 540.0, 450.0);
-        for (i, name) in ["Gioco", "Video", "Audio"].iter().enumerate() {
-            if button(name, 60.0 + i as f32 * 170.0, 60.0, 160.0) {
+        panel(40.0, 40.0, 780.0, 600.0);
+        for (i, name) in ["Gioco", "Video", "Audio", "Tasti", "Mirino"].iter().enumerate() {
+            if button(name, 60.0 + i as f32 * 150.0, 60.0, 140.0) {
                 self.tab = i;
             }
         }
@@ -95,9 +134,37 @@ impl Settings {
                     self.toggle_fullscreen();
                 }
             }
-            _ => self.volume = (self.volume + row(0, format!("Volume: {:.0}%", self.volume * 100.0)) as f32 * 0.1).clamp(0.0, 1.0),
+            2 => self.volume = (self.volume + row(0, format!("Volume: {:.0}%", self.volume * 100.0)) as f32 * 0.1).clamp(0.0, 1.0),
+            3 => {
+                // Clic su un'azione, poi premi il nuovo tasto.
+                for i in 0..6 {
+                    let name = if self.waiting == Some(i) { "premi un tasto...".into() } else { format!("{:?}", self.keys[i]) };
+                    if button(&format!("{}: {name}", ACTIONS[i]), 60.0, 140.0 + i as f32 * 56.0, 440.0) {
+                        self.waiting = Some(i);
+                    }
+                }
+                if let (Some(i), Some(k)) = (self.waiting, get_last_key_pressed()) {
+                    if KEYS.contains(&k) {
+                        // se il tasto era già usato, le due azioni si scambiano
+                        if let Some(j) = self.keys.iter().position(|&x| x == k) {
+                            self.keys[j] = self.keys[i];
+                        }
+                        self.keys[i] = k;
+                    }
+                    self.waiting = None;
+                }
+            }
+            _ => {
+                let [st, size, gap, col] = self.cross;
+                self.cross[0] = (st as i32 + row(0, format!("Forma: {}", STYLES[st]))).rem_euclid(4) as usize;
+                self.cross[1] = (size as i32 + row(1, format!("Dimensione: {size}"))).clamp(1, 20) as usize;
+                self.cross[2] = (gap as i32 + row(2, format!("Spazio: {gap}"))).clamp(0, 15) as usize;
+                self.cross[3] = (col as i32 + row(3, format!("Colore: {}", COLORS[col].0))).rem_euclid(5) as usize;
+                panel(640.0, 200.0, 140.0, 140.0);
+                self.crosshair(710.0, 270.0);
+            }
         }
-        let back = button("Indietro", 60.0, 420.0, 200.0);
+        let back = button("Indietro", 60.0, 560.0, 200.0);
         if back {
             self.save();
         }

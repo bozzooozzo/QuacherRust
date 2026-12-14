@@ -408,12 +408,15 @@ pub fn menu(ip: &str, error: &str) -> Option<usize> {
     draw_text("QUACHER", 60.0, 100.0, 96.0, GOLD);
     draw_rectangle(60.0, 112.0, 320.0, 4.0, ORANGE);
     let mut chosen = None;
-    for (i, label) in ["Pratica", "Deathmatch FFA", "Ospita partita", "Entra nel server", "Editor mappe", "Impostazioni", "Esci"].iter().enumerate() {
+    for (i, label) in ["Pratica", "Deathmatch FFA", "Ospita partita", "Entra con codice", "Impostazioni", "Esci"].iter().enumerate() {
         if crate::ui::button(label, 60.0, 132.0 + i as f32 * 58.0, 320.0) {
-            chosen = Some(i);
+            chosen = Some([0, 1, 2, 3, 5, 6][i]);
         }
     }
-    draw_text(&format!("Codice stanza (o IP), scrivi o Ctrl+V: {ip}_"), 60.0, 565.0, 26.0, LIGHTGRAY);
+    if crate::ui::button("Editor mappe", screen_width() - 260.0, screen_height() - 70.0, 230.0) {
+        chosen = Some(4);
+    }
+    draw_text(&format!("Codice stanza (scrivi o Ctrl+V): {ip}_"), 60.0, 565.0, 26.0, LIGHTGRAY);
     draw_text(error, 60.0, 600.0, 24.0, RED);
     chosen
 }

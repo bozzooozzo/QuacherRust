@@ -2,7 +2,7 @@
 use crate::physics::Brush;
 use macroquad::prelude::*;
 
-pub const BUILTIN: [(&str, &str); 15] = [
+pub const BUILTIN: [(&str, &str); 18] = [
     ("Palestra (surf)", ""),
     ("Bastione", "b -8 0 -8 16 4 16;b -2 4 -2 4 3 4;b -3 0 -14 6 1 2;b -3 0 12 6 1 2;b -14 0 -3 2 1 6;b 12 0 -3 2 1 6;b -3 0 -12 6 2 2;b -3 0 10 6 2 2;b -12 0 -3 2 2 6;b 10 0 -3 2 2 6;b -3 0 -10 6 3 2;b -3 0 8 6 3 2;b -10 0 -3 2 3 6;b 8 0 -3 2 3 6;b -26 0 -26 6 3 6;b -26 0 20 6 3 6;b 20 0 -26 6 3 6;b 20 0 20 6 3 6;b -30 0 -20 2 6 12;b -30 0 8 2 6 12;b 28 0 -20 2 6 12;b 28 0 8 2 6 12;s -34 -34;s 34 34;s -34 34;s 34 -34;s 0 30;s 0 -30"),
     ("Anello", "b -3 0 -3 6 10 6;b -19 0 -20 14 6 2;b -19 0 18 14 6 2;b 5 0 -20 14 6 2;b 5 0 18 14 6 2;b -20 0 -18 2 6 13;b -20 0 5 2 6 13;b 18 0 -18 2 6 13;b 18 0 5 2 6 13;b -13 0 -13 3 2 3;b -13 0 10 3 2 3;b 10 0 -13 3 2 3;b 10 0 10 3 2 3;b -32 0 -32 5 4 5;b -32 0 27 5 4 5;b 27 0 -32 5 4 5;b 27 0 27 5 4 5;s -34 -34;s 34 34;s -34 34;s 34 -34;s 0 28;s 28 0;s -28 0"),
@@ -18,13 +18,20 @@ pub const BUILTIN: [(&str, &str); 15] = [
     ("Cisterna", "b -28 0 -28 20 4 2;b 8 0 -28 20 4 2;b -28 0 -26 2 4 16;b 26 0 -26 2 4 16;b -16 0 -14 6 2 6;b 10 0 -14 6 2 6;b -2 0 -20 4 6 4;b -8 0 -4 2 8 4;b -38 0 -8 2 3 2;b 8 0 26 20 4 2;b -28 0 26 20 4 2;b 26 0 10 2 4 16;b -28 0 10 2 4 16;b 10 0 8 6 2 6;b -16 0 8 6 2 6;b -2 0 16 4 6 4;b 6 0 0 2 8 4;b 36 0 6 2 3 2;s -34 -34;s 34 34;s -34 34;s 34 -34;s 0 -37;s 0 36"),
     ("Scalo Merci", "b -30 0 -28 4 4 12;b -18 0 -24 4 3 14;b -6 0 -30 4 4 12;b 6 0 -22 4 3 14;b 18 0 -28 4 4 12;b 30 0 -22 4 3 12;b -28 0 -6 14 3 4;b 12 0 -4 14 3 4;b -2 0 -6 4 2 4;b 26 0 16 4 4 12;b 14 0 10 4 3 14;b 2 0 18 4 4 12;b -10 0 8 4 3 14;b -22 0 16 4 4 12;b -34 0 10 4 3 12;b 14 0 2 14 3 4;b -26 0 0 14 3 4;b -2 0 2 4 2 4;s -34 -34;s 34 34;s -34 34;s 34 -34;s 0 -37;s 0 36"),
     ("Monastero", "b -24 0 -24 18 7 2;b 6 0 -24 18 7 2;b -24 0 -22 2 7 10;b 22 0 -22 2 7 10;b -14 0 -14 2 6 2;b 12 0 -14 2 6 2;b -3 0 -32 6 2 6;b -36 0 -10 8 3 2;b 28 0 -10 8 3 2;b -4 0 -4 8 2 4;b -4 0 -6 8 1 2;b 6 0 22 18 7 2;b -24 0 22 18 7 2;b 22 0 12 2 7 10;b -24 0 12 2 7 10;b 12 0 12 2 6 2;b -14 0 12 2 6 2;b -3 0 26 6 2 6;b 28 0 8 8 3 2;b -36 0 8 8 3 2;b -4 0 0 8 2 4;b -4 0 4 8 1 2;s -34 -34;s 34 34;s -34 34;s 34 -34;s 0 -37;s 0 36"),
+    ("Isole (vuoto)", "v;b -8 -1 -8 16 1 16;b -34 -1 -34 12 1 12;b 22 -1 -34 12 1 12;b -34 -1 22 12 1 12;b 22 -1 22 12 1 12;j -24 0 -24 -3 0 -3;j -7 0 -7 -28 0 -28;s -30 -30;j -24 0 24 -3 0 3;j -7 0 7 -28 0 28;s -30 30;j 24 0 -24 3 0 -3;j 7 0 -7 28 0 -28;s 30 -30;j 24 0 24 3 0 3;j 7 0 7 28 0 28;s 30 30"),
+    ("Ponte Rotto (vuoto)", "v;b -38 -1 -10 16 1 20;b 22 -1 -10 16 1 20;b -6 -1 -2 12 1 4;b -6 -1 -24 12 1 10;b -6 -1 14 12 1 10;j -24 0 -6 -2 0 -22;j -24 0 6 -2 0 22;j -4 0 -16 -28 0 -4;j -4 0 16 -28 0 4;s -32 -6;s -32 6;s -28 0;j 24 0 -6 2 0 -22;j 24 0 6 2 0 22;j 4 0 -16 28 0 -4;j 4 0 16 28 0 4;s 32 -6;s 32 6;s 28 0"),
+    ("Scivolo (surf)", "v;b -40 7 -8 8 1 16;b 32 -1 -8 8 1 16;r -32 -4 -8 20 8 6;r -14 -5 2 20 8 6;r 4 -6 -8 20 8 6;r 20 -8 0 14 8 6;s -36 8 0;j 36 0 0 -36 8 0"),
 ];
 
-pub fn parse(text: &str) -> (Vec<Brush>, Vec<Vec3>) {
+pub fn parse(text: &str) -> (Vec<Brush>, Vec<Vec3>, Vec<(Vec3, Vec3)>) {
+    let mut pads = vec![];
     let block = |x: f32, y: f32, z: f32, w: f32, h: f32, d: f32| Brush::block(vec3(x, y, z) * 32.0, vec3(x + w, y + h, z + d) * 32.0);
     let mut map = vec![block(-40.0, -1.0, -40.0, 80.0, 1.0, 80.0), block(-41.0, 0.0, -40.0, 1.0, 16.0, 80.0),
         block(40.0, 0.0, -40.0, 1.0, 16.0, 80.0), block(-40.0, 0.0, -41.0, 80.0, 16.0, 1.0), block(-40.0, 0.0, 40.0, 80.0, 16.0, 1.0)];
     let mut spawns = vec![];
+    if text.starts_with("v;") {
+        map.clear(); // mappa sospesa: niente pavimento né muri
+    }
     for item in text.split(';').take(300) {
         let mut it = item.split_whitespace();
         let kind = it.next();
@@ -36,13 +43,21 @@ pub fn parse(text: &str) -> (Vec<Brush>, Vec<Vec3>) {
                 map.push(Brush::ramp(b.min, b.max));
             }
             (Some("s"), &[x, z]) => spawns.push(vec3(x * 32.0, 1.0, z * 32.0)),
+            (Some("s"), &[x, y, z]) => spawns.push(vec3(x * 32.0, y * 32.0 + 1.0, z * 32.0)),
+            // booster: x y z del punto di partenza, x y z di arrivo
+            (Some("j"), &[x, y, z, tx, ty, tz]) => {
+                let (from, to) = (vec3(x, y, z) * 32.0, vec3(tx, ty, tz) * 32.0);
+                let time = (600.0 + (360000.0 - 1600.0 * (to.y - from.y)).max(0.0).sqrt()) / 800.0;
+                let flat = (to - from) / time;
+                pads.push((from, vec3(flat.x, 600.0, flat.z)));
+            }
             _ => {}
         }
     }
     if spawns.is_empty() {
         spawns.push(vec3(0.0, 400.0, 0.0));
     }
-    (map, spawns)
+    (map, spawns, pads)
 }
 
 /// Mappe integrate più quelle salvate dall'editor.
@@ -61,7 +76,7 @@ mod tests {
     #[test]
     fn spawn_liberi() {
         for (name, text) in &super::BUILTIN[1..] {
-            let (map, spawns) = super::parse(text);
+            let (map, spawns, _) = super::parse(text);
             for p in spawns {
                 let c = p + macroquad::math::vec3(0.0, 28.0, 0.0);
                 let (f, _) = crate::physics::trace(c, c - macroquad::math::Vec3::Y, macroquad::math::vec3(16.0, 28.0, 16.0), &map);

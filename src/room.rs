@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 const LETTERS: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
 pub fn new_code() -> String {
-    (0..6).map(|_| LETTERS[macroquad::rand::gen_range(0, LETTERS.len())] as char).collect()
+    (0..8).map(|_| LETTERS[macroquad::rand::gen_range(0, LETTERS.len())] as char).collect()
 }
 
 fn hash(s: &str) -> u64 {
