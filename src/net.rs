@@ -151,6 +151,8 @@ impl Server {
                 if !map.trim().is_empty() { self.draft_submissions.insert(*id, map); }
             }
         }
+        let active: std::collections::HashSet<u32> = self.clients.iter().map(|c| c.1).collect();
+        self.draft_submissions.retain(|id, _| *id == 0 || active.contains(id));
         // In modalità Map Draft ogni partecipante invia la propria Custom 1.
         // Si attende la fine del countdown per raccogliere le mappe di chi è entrato.
         if self.draft_mode && !self.draft_ready && w.start <= 0.0 {
