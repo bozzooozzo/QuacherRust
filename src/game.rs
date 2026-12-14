@@ -13,6 +13,10 @@ pub struct Actor {
     pub pitch: f32,
     pub hp: i32,
     pub frags: i32,
+    pub kills: u32,
+    pub deaths: u32,
+    pub headshots: u32,
+    pub shots_fired: u32,
     pub spawn: u32, // cambia a ogni rinascita
     pub cooldown: f32,
     pub alt_cooldown: f32, // ricarica indipendente del rocket boost
@@ -360,6 +364,7 @@ impl World {
         let head = at.is_some_and(|p| p.y - self.actors[j].body.pos.y >= 44.0);
         if head {
             damage *= 1.5;
+            if let Some(attacker) = self.actors.iter_mut().find(|a| a.id == owner) { attacker.headshots += 1; }
         }
         let me = self.actors[j].id == owner;
         if me {
@@ -397,8 +402,9 @@ impl World {
         let a = &mut self.actors[j];
         if dead {
             a.timer = 1.5;
+            a.deaths += 1;
             if let Some(k) = self.actors.iter_mut().find(|a| a.id == owner) {
-                if me { k.frags = (k.frags - 1).max(0); } else { k.frags += 1; }
+                if me { k.frags = (k.frags - 1).max(0); } else { k.frags += 1; k.kills += 1; }
             }
         }
     }
@@ -444,6 +450,7 @@ impl World {
         let from = s.body.pos + vec3(0.0, 46.0, 0.0);
         self.actors[i].cooldown = cooldown;
         self.actors[i].ammo[w] -= 1;
+        self.actors[i].shots_fired += count;
         self.actors[i].flash = 0.08;
         if speed > 0.0 {
             let mut vel = look(yaw, pitch) * speed;
@@ -559,7 +566,8 @@ impl World {
             self.actors[i].timer = 1.5;
             self.actors[i].frags = (self.actors[i].frags - 1).max(0);
             if let Some(owner) = killer {
-                if let Some(k) = self.actors.iter_mut().find(|a| a.id == owner) { k.frags += 1; }
+                if let Some(k) = self.actors.iter_mut().find(|a| a.id == owner) { k.frags += 1; k.kills += 1; }
+                self.actors[i].deaths += 1;
                 self.emit(3, owner, victim, pos);
             }
         }
