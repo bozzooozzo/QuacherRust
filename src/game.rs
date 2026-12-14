@@ -569,7 +569,7 @@ mod tests {
         // Surf sulla stessa geometria inclinata usata dalle mappe integrate.
         let surf_text = crate::maps::BUILTIN.iter().find(|m| m.0 == "Scivolo (surf)").unwrap().1;
         let (surf_map, _, _) = crate::maps::parse(surf_text);
-        let mut p = Player { pos: vec3(0.0, 453.0, -640.0), vel: vec3(500.0, 0.0, 0.0), ..Default::default() };
+        let mut p = Player { pos: vec3(0.0, 481.0, -640.0), vel: vec3(500.0, 0.0, 0.0), ..Default::default() };
         let i = Input { forward: 1.0, yaw: 0.0, ..Default::default() };
         for _ in 0..36 {
             p.tick(&i, &surf_map);
