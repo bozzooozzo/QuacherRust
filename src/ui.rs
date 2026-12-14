@@ -175,8 +175,14 @@ pub struct Settings {
 }
 
 impl Settings {
+    fn path() -> std::path::PathBuf {
+        #[cfg(target_os = "android")]
+        { std::path::PathBuf::from("/data/user/0/com.audie.quacher/files/quacher.cfg") }
+        #[cfg(not(target_os = "android"))]
+        { std::path::PathBuf::from("quacher.cfg") }
+    }
     pub fn load() -> Self {
-        let t = std::fs::read_to_string("quacher.cfg").unwrap_or_default();
+        let t = std::fs::read_to_string(Self::path()).unwrap_or_default();
         let v: Vec<f32> = t.split_whitespace().filter_map(|x| x.parse().ok()).collect();
         let g = |i: usize, d: f32| v.get(i).copied().unwrap_or(d);
         let mut keys = [K::W, K::S, K::A, K::D, K::Space, K::Q];
@@ -214,7 +220,9 @@ impl Settings {
             s += &format!(" {c}");
         }
         s += &format!(" {} {} {} {} {} {} {} {} {} {} {} {}", self.pad_sens, self.pad_invert as u8, self.aim_mouse as u8, self.aim_pad as u8, self.aim_strength, self.touch_size, self.touch_opacity, self.touch_move_x, self.touch_move_y, self.touch_buttons_x, self.touch_buttons_y, self.aim_touch as u8);
-        let _ = std::fs::write("quacher.cfg", s);
+        let path = Self::path();
+        if let Some(parent) = path.parent() { let _ = std::fs::create_dir_all(parent); }
+        let _ = std::fs::write(path, s);
     }
 
     pub fn toggle_fullscreen(&mut self) {
