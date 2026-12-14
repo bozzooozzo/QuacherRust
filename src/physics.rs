@@ -34,11 +34,11 @@ impl Brush {
     /// Rampa da surf: prisma triangolare lungo X.
     pub fn ramp(min: Vec3, max: Vec3) -> Self {
         let mut b = Self::block(min, max);
-        let apex = vec3(min.x, max.y, (min.z + max.z) / 2.0);
-        for side in [-1.0, 1.0] {
-            let n = vec3(0.0, (max.z - min.z) / 2.0, side * (max.y - min.y)).normalize();
-            b.planes.push((n, n.dot(apex)));
-        }
+        // Un'unica faccia inclinata: alta a z=min, bassa a z=max.
+        // Il volume risultante è un prisma triangolare, non una cresta a due falde.
+        let n = vec3(0.0, max.z - min.z, max.y - min.y).normalize();
+        let top = vec3(min.x, max.y, min.z);
+        b.planes.push((n, n.dot(top)));
         b.ramp = true;
         b
     }
@@ -116,7 +116,7 @@ impl Player {
             self.friction();
             self.accelerate(wish, MAX_SPEED, MAX_SPEED);
         } else {
-            self.accelerate(wish, MAX_SPEED, if self.surfing { 75.0 } else { AIR_CAP });
+            self.accelerate(wish, MAX_SPEED, if self.surfing { 115.0 } else { AIR_CAP });
             self.vel.y -= GRAVITY * TICK;
         }
 
@@ -164,7 +164,7 @@ impl Player {
                 break;
             }
             blocked |= n.y < 0.7;
-            self.surfing |= n.y > 0.05 && n.y < 0.7;
+            self.surfing |= n.y > 0.05 && n.y < 0.85;
             time *= 1.0 - f;
             self.vel -= n * self.vel.dot(n) * 1.001; // OVERCLIP di Quake 3
             // Spigolo tra due piani: muoviti lungo l'intersezione.
