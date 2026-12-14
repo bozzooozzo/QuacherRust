@@ -81,6 +81,8 @@ async fn main() {
     draw::load_textures();
     let (mut shown, mut shown_at) = (6usize, 0.0);
     let mut pause_settings = false;
+    let mut map_category: Option<String> = None;
+    let mut voting_category: Option<String> = None;
     let mut editor: Option<ui::Editor> = None;
     let (mut settings_open, mut picking) = (false, None::<Mode>);
     let (mut level, mut limit, mut minutes) = (2usize, 20i32, 10i32);
@@ -134,8 +136,12 @@ async fn main() {
                     }
                 }
                 let list = maps::all();
-                let names: Vec<String> = list.iter().map(|m| m.0.clone()).collect();
-                if let Some((_, text)) = ui::grid(&names, 120.0).and_then(|i| list.get(i)) {
+                let categories = ["Arena", "Competitiva", "Surf", "Sandbox", "Personalizzate"];
+                if let Some(category) = map_category.as_deref() {
+                    draw_text(category, 30.0, 105.0, 30.0, GOLD);
+                    let filtered: Vec<_> = list.iter().filter(|m| maps::category(&m.0) == category).collect();
+                    let names: Vec<String> = filtered.iter().map(|m| m.0.clone()).collect();
+                    if let Some((_, text)) = ui::grid(&names, 145.0).and_then(|i| filtered.get(i)) {
                         let server = if mode == Mode::Host { net::Server::new().map(Some) } else { Ok(None) };
                         match server {
                             Ok(server) => {
@@ -152,14 +158,24 @@ async fn main() {
                             Err(e) => error = e.to_string(),
                         }
                         picking = None;
+                        map_category = None;
+                    }
+                    if ui::button("Categorie", 420.0, 40.0, 180.0) { map_category = None; }
+                } else {
+                    if let Some(i) = ui::grid(&categories.iter().map(|s| s.to_string()).collect::<Vec<_>>(), 145.0) {
+                        map_category = Some(categories[i].to_string());
+                    }
                 }
-                if ui::button("Indietro", 420.0, 40.0, 180.0) {
+                if ui::button("Indietro", 30.0, 40.0, 180.0) {
                     picking = None;
+                    map_category = None;
                 }
                 next_frame().await;
                 continue;
             }
             (spawn_seen, last_seq, voting, ended) = (0, 0, false, None);
+            map_category = None;
+            voting_category = None;
             lobby = None;
             room_code.clear();
             let choice = draw::menu(&ip, &error);
@@ -265,7 +281,7 @@ async fn main() {
             s.world.add(true);
         }
         wheel |= mouse_wheel().1 != 0.0;
-        let keys = [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3, KeyCode::Key4, KeyCode::Key5, KeyCode::Key6, KeyCode::Key7, KeyCode::Key8];
+        let keys = [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3, KeyCode::Key4, KeyCode::Key5, KeyCode::Key6, KeyCode::Key7, KeyCode::Key8, KeyCode::Key9];
         let pick = keys.iter().position(|&k| is_key_pressed(k)).or(is_key_pressed(set.keys[5]).then_some(last_weapon));
         if let Some(w) = pick.filter(|&w| w != weapon) {
             (last_weapon, weapon) = (weapon, w);
@@ -355,9 +371,9 @@ async fn main() {
             if a.hp <= 0 {
                 continue;
             }
-            if a.flash > 0.0 && (a.weapon == 1 || a.weapon == 2 || a.weapon == 7) {
-                let from = p + vec3(0.0, 36.0, 0.0);
-                let (len, col) = if a.weapon == 7 { (600.0, SKYBLUE) } else { (900.0, YELLOW) };
+            if a.flash > 0.0 && (a.weapon == 1 || a.weapon == 2 || a.weapon == 7 || a.weapon == 8) {
+                let from = p + vec3(0.0, 46.0, 0.0);
+                let (len, col) = if a.weapon == 8 { (5000.0, PURPLE) } else if a.weapon == 7 { (600.0, SKYBLUE) } else { (900.0, YELLOW) };
                 let dir = look(a.yaw, a.pitch);
                 let end = from + dir * len * physics::trace(from, from + dir * len, Vec3::ZERO, &s.world.map).0;
                 draw_line_3d(from + dir * 24.0, end, col);
@@ -383,7 +399,7 @@ async fn main() {
             fx::projectile(&mut parts, shot.kind, shot.pos, shot.vel);
         }
         // Eventi: esplosioni, colpi a segno, uccisioni
-        let mut heard = [false; 14];
+        let mut heard = [false; 15];
         for e in s.world.events.iter().filter(|e| e.seq > last_seq) {
             if e.kind == 0 {
                 parts.explosion(e.pos);
@@ -446,7 +462,7 @@ async fn main() {
             draw_rectangle(80.0, h - 45.0, health * 1.7, 16.0, tint);
             text(&format!("{}", hp.max(0)), 28.0, h - 29.0);
             for (i, info) in WEAPONS.iter().enumerate() {
-                let x = w / 2.0 - 188.0 + i as f32 * 47.0;
+                let x = w / 2.0 - WEAPONS.len() as f32 * 23.5 + i as f32 * 47.0;
                 ui::panel(x, h - 58.0, 43.0, 43.0);
                 if i == weapon {
                     draw_rectangle(x, h - 58.0, 43.0, 43.0, Color::new(1.0, 0.55, 0.1, 0.85));
@@ -529,19 +545,24 @@ async fn main() {
             } else if voting {
                 ui::backdrop();
                 text("Vota la prossima mappa", 30.0, 60.0);
-                let names: Vec<String> = maps::all().into_iter().map(|m| m.0).collect();
-                let pick = ui::grid(&names, 90.0);
-                if let Some(v) = pick {
-                    if let Some(c) = s.client.as_mut() {
-                        c.vote = v as f32 + 1.0;
-                    }
-                    if let Some(sv) = s.server.as_mut() {
-                        sv.votes.insert(0, v);
-                    }
+                let list = maps::all();
+                let categories = ["Arena", "Competitiva", "Surf", "Sandbox", "Personalizzate"];
+                let pick = if let Some(category) = voting_category.as_deref() {
+                    let filtered: Vec<_> = list.iter().enumerate().filter(|(_, m)| maps::category(&m.0) == category).collect();
+                    let names: Vec<String> = filtered.iter().map(|(_, m)| m.0.clone()).collect();
+                    let selected = ui::grid(&names, 120.0);
+                    if let Some(i) = selected { filtered.get(i).map(|(original, _)| *original) } else { None }
+                } else {
+                    ui::grid(&categories.iter().map(|s| s.to_string()).collect::<Vec<_>>(), 120.0).map(|i| { voting_category = Some(categories[i].to_string()); usize::MAX })
+                };
+                if let Some(v) = pick.filter(|v| *v != usize::MAX) {
+                    if let Some(c) = s.client.as_mut() { c.vote = v as f32 + 1.0; }
+                    if let Some(sv) = s.server.as_mut() { sv.votes.insert(0, v); }
                 }
-                if pick.is_some() || ui::button("Indietro", screen_width() - 210.0, 30.0, 180.0) {
-                    voting = false;
+                if ui::button("Indietro", screen_width() - 210.0, 30.0, 180.0) {
+                    if voting_category.is_some() { voting_category = None; } else { voting = false; }
                 }
+                if pick.is_some_and(|v| v != usize::MAX) { voting = false; voting_category = None; }
             } else {
                 draw_rectangle(0.0, 0.0, screen_width(), screen_height(), Color::new(0.0, 0.0, 0.0, 0.5));
                 let x = screen_width() / 2.0 - 150.0;

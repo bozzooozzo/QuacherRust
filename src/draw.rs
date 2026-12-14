@@ -3,7 +3,7 @@ use crate::game::{look, Actor};
 use macroquad::prelude::*;
 
 static MODELS: std::sync::OnceLock<Vec<Vec<[Vec3; 3]>>> = std::sync::OnceLock::new();
-const NAMES: [&str; 9] = ["soldato", "arma1", "arma2", "arma3", "arma4", "arma5", "arma6", "arma7", "arma8"];
+const NAMES: [&str; 10] = ["soldato", "arma1", "arma2", "arma3", "arma4", "arma5", "arma6", "arma7", "arma8", "arma9"];
 
 /// Legge solo vertici e facce di un file OBJ.
 fn parse_obj(text: &str) -> Vec<[Vec3; 3]> {
@@ -168,7 +168,7 @@ fn gun(m: Mat4, w: usize, flash: f32) {
         b(0.0, 5.5, 9.0, 0.8, 2.0, 1.0, CHROME);
         return;
     }
-    let glow = [WHITE, ORANGE, RED, YELLOW, GOLD, LIME, ORANGE, SKYBLUE][w];
+    let glow = [WHITE, ORANGE, RED, YELLOW, GOLD, LIME, ORANGE, SKYBLUE, VIOLET][w];
     b(0.0, 0.0, 0.0, 3.2, 3.5, 9.0, DARK);
     b(0.0, 0.0, -6.0, 2.4, 3.0, 3.5, STEEL); // calcio
     b(0.0, -3.0, -2.0, 1.8, 4.0, 2.2, BROWN);

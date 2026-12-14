@@ -123,7 +123,7 @@ impl Server {
                     a.pitch = v[6];
                     a.fire = v[7] as u8 & 1 != 0;
                     a.alt = v[7] as u8 & 2 != 0;
-                    a.weapon = (v[8].max(0.0) as usize).min(7);
+                    a.weapon = (v[8].max(0.0) as usize).min(8);
                 }
             }
         }
@@ -252,7 +252,7 @@ impl Client {
             }
             let end = 8 + v[2] as usize * 16;
             let shots_end = end + v[3] as usize * 7;
-            w.shots = v[end..shots_end].chunks_exact(7).map(|c| Shot { pos: vec3(c[1], c[2], c[3]), vel: vec3(c[4], c[5], c[6]), kind: (c[0] as usize).min(8), owner: 0, life: 0.1 }).collect();
+            w.shots = v[end..shots_end].chunks_exact(7).map(|c| Shot { pos: vec3(c[1], c[2], c[3]), vel: vec3(c[4], c[5], c[6]), kind: (c[0] as usize).min(9), owner: 0, life: 0.1 }).collect();
             w.events = v[shots_end..].chunks_exact(7).map(|c| Event { seq: c[0] as u32, kind: c[1] as u8, by: c[2] as u32, on: c[3] as u32, pos: vec3(c[4], c[5], c[6]), life: 0.5 }).collect();
             for c in v[8..end].chunks_exact(16) {
                 let id = c[0] as u32;
@@ -281,7 +281,7 @@ impl Client {
                         a.body.on_ground = false;
                     }
                 } else {
-                    a.weapon = (c[10] as usize).min(7);
+                    a.weapon = (c[10] as usize).min(8);
                 }
                 a.kick = kick;
                 a.shield = c[14] > 0.0;

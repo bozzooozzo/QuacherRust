@@ -16,6 +16,11 @@ pub struct Actor {
     pub spawn: u32, // cambia a ogni rinascita
     pub cooldown: f32,
     pub alt_cooldown: f32, // ricarica indipendente del rocket boost
+    pub ray_target: Option<u32>,
+    pub ray_track: f32,
+    pub ray_pulse: f32,
+    pub last_hit_by: Option<u32>,
+    pub last_hit_timer: f32,
     pub fire: bool,
     pub bot: bool,
     pub timer: f32,
@@ -80,17 +85,18 @@ pub fn look(yaw: f32, pitch: f32) -> Vec3 {
 }
 
 /// (nome, ricarica, danno, proiettili, dispersione, velocità; 0 = istantaneo)
-pub const WEAPONS: [(&str, f32, i32, u32, f32, f32); 8] = [
+pub const WEAPONS: [(&str, f32, i32, u32, f32, f32); 9] = [
     ("Piccozza", 0.5, 30, 1, 0.0, 0.0),
     ("Schioppo", 0.5, 4, 6, 0.04, 0.0),
     ("Doppia canna", 0.7, 4, 14, 0.09, 0.0),
-    ("Sparachiodi", 0.1, 9, 1, 0.0, 1000.0),
+    ("Sparachiodi", 0.1, 9, 1, 0.0, 0.0),
     ("Perforatore", 0.1, 18, 1, 0.0, 1000.0),
     ("Lanciagranate", 0.6, 120, 1, 0.0, 600.0),
     ("Lanciarazzi", 0.8, 110, 1, 0.0, 1000.0),
     ("Folgoratore", 0.1, 30, 1, 0.0, 0.0),
+    ("Ray-Gun", 0.0, 2, 1, 0.0, 0.0),
 ];
-pub const BOOST: usize = 8;
+pub const BOOST: usize = 9;
 /// (nome, rotazione, probabilità di sparo, errore di mira, danno)
 pub const LEVELS: [(&str, f32, f32, f32, f32); 5] = [("Semplice", 1.5, 0.02, 0.12, 0.2), ("Facile", 2.5, 0.04, 0.07, 0.3),
     ("Normale", 4.0, 0.1, 0.04, 0.45), ("Difficile", 8.0, 0.25, 0.015, 0.7), ("Impossibile", 60.0, 1.0, 0.0, 1.0)];
@@ -255,6 +261,11 @@ impl World {
         a.timer = if target { gen_range(3.0, 5.0) } else { 0.0 };
         a.yaw = gen_range(-std::f32::consts::PI, std::f32::consts::PI);
         a.alt_cooldown = 0.0;
+        a.ray_target = None;
+        a.ray_track = 0.0;
+        a.ray_pulse = 0.0;
+        a.last_hit_by = None;
+        a.last_hit_timer = 0.0;
         a.goal = vec3(if gen_range(0, 2) == 0 { 1.0 } else { -1.0 }, 0.0, 0.0);
     }
 
@@ -370,6 +381,10 @@ impl World {
         } else if bot_attack {
             damage *= LEVELS[self.level].4;
         }
+        if !me && damage > 0.0 {
+            a.last_hit_by = Some(owner);
+            a.last_hit_timer = 6.0;
+        }
         let absorbed = ((damage * 0.66) as i32).min(a.armor);
         a.armor -= absorbed;
         a.hp -= damage as i32 - absorbed;
@@ -381,8 +396,40 @@ impl World {
         if dead {
             a.timer = 1.5;
             if let Some(k) = self.actors.iter_mut().find(|a| a.id == owner) {
-                k.frags += if me { -1 } else { 1 };
+                if me { k.frags = (k.frags - 1).max(0); } else { k.frags += 1; }
             }
+        }
+    }
+
+    fn ray_fire(&mut self, i: usize) {
+        let (from, owner, yaw, pitch) = {
+            let a = &self.actors[i];
+            (a.body.pos + vec3(0.0, 46.0, 0.0), a.id, a.yaw, a.pitch)
+        };
+        let dir = look(yaw, pitch);
+        let (_, hit, _) = self.ray(from, from + dir * 5000.0, owner);
+        let Some(j) = hit else {
+            let a = &mut self.actors[i];
+            a.ray_target = None;
+            a.ray_track = 0.0;
+            a.ray_pulse = 0.0;
+            return;
+        };
+        let target = self.actors[j].id;
+        let a = &mut self.actors[i];
+        if a.ray_target != Some(target) {
+            a.ray_target = Some(target);
+            a.ray_track = 0.0;
+            a.ray_pulse = 0.0;
+        }
+        a.ray_track += TICK;
+        a.ray_pulse += TICK;
+        a.flash = 0.08;
+        if a.ray_pulse >= 0.2 {
+            a.ray_pulse -= 0.2;
+            let damage = (2.0 + ((a.ray_track - 0.2).max(0.0) / 0.2).floor() * 2.0).min(100.0);
+            let impact = self.actors[j].body.pos + vec3(0.0, 30.0, 0.0);
+            self.hurt(j, owner, damage, Vec3::ZERO, Some(impact));
         }
     }
 
@@ -390,6 +437,7 @@ impl World {
         let s = &self.actors[i];
         let (w, owner, yaw, pitch) = (s.weapon, s.id, s.yaw, s.pitch);
         let (_, cooldown, damage, count, spread, speed) = WEAPONS[w];
+        if w == 8 { return; }
         let from = s.body.pos + vec3(0.0, 46.0, 0.0);
         self.actors[i].cooldown = cooldown;
         self.actors[i].flash = 0.08;
@@ -430,6 +478,10 @@ impl World {
             if self.actors[j].hp > 0 && !self.actors[j].shield && points > 0.0 && self.visible(pos, center) {
                 let push = (center - pos).normalize_or_zero() * points * 5.2;
                 let a = &mut self.actors[j];
+                if a.id != owner {
+                    a.last_hit_by = Some(owner);
+                    a.last_hit_timer = 6.0;
+                }
                 a.kick += push;
                 a.body.vel += push;
                 if push.y > 0.0 {
@@ -494,9 +546,18 @@ impl World {
         }
         self.pickups();
         // caduta nel vuoto
-        for a in self.actors.iter_mut().filter(|a| a.hp > 0 && a.body.pos.y < -500.0) {
-            (a.hp, a.timer) = (0, 1.5);
-            a.frags -= 1;
+        let fallen: Vec<(usize, u32, Option<u32>, Vec3)> = self.actors.iter().enumerate()
+            .filter(|(_, a)| a.hp > 0 && a.body.pos.y < -500.0)
+            .map(|(i, a)| (i, a.id, a.last_hit_by.filter(|_| a.last_hit_timer > 0.0 && a.last_hit_by != Some(a.id)), a.body.pos))
+            .collect();
+        for (i, victim, killer, pos) in fallen {
+            self.actors[i].hp = 0;
+            self.actors[i].timer = 1.5;
+            self.actors[i].frags = (self.actors[i].frags - 1).max(0);
+            if let Some(owner) = killer {
+                if let Some(k) = self.actors.iter_mut().find(|a| a.id == owner) { k.frags += 1; }
+                self.emit(3, owner, victim, pos);
+            }
         }
         if self.start > 0.0 {
             self.start -= TICK;
@@ -510,6 +571,7 @@ impl World {
         for i in 0..self.actors.len() {
             self.actors[i].cooldown -= TICK;
             self.actors[i].alt_cooldown = (self.actors[i].alt_cooldown - TICK).max(0.0);
+            self.actors[i].last_hit_timer = (self.actors[i].last_hit_timer - TICK).max(0.0);
             self.actors[i].flash -= TICK;
             if self.actors[i].hp <= 0 {
                 self.actors[i].timer -= TICK;
@@ -544,7 +606,17 @@ impl World {
                 let (pos, owner) = (a.body.pos + vec3(0.0, 46.0, 0.0), a.id);
                 self.shots.push(Shot { pos, vel, kind: BOOST, owner, life: 5.0 });
             }
-            if self.actors[i].fire && self.actors[i].cooldown <= 0.0 {
+            if self.actors[i].weapon == 8 {
+                if self.actors[i].fire { self.ray_fire(i); }
+                else {
+                    self.actors[i].ray_target = None;
+                    self.actors[i].ray_track = 0.0;
+                    self.actors[i].ray_pulse = 0.0;
+                }
+            } else if self.actors[i].fire && self.actors[i].cooldown <= 0.0 {
+                self.actors[i].ray_target = None;
+                self.actors[i].ray_track = 0.0;
+                self.actors[i].ray_pulse = 0.0;
                 self.shoot(i);
             }
         }
@@ -613,6 +685,70 @@ mod gameplay_regression_tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn suicidio_e_caduta_non_portano_i_frag_sotto_zero() {
+        let mut w = World::new(Mode::Host);
+        w.start = 0.0;
+        w.actors[0].shield = false;
+        w.hurt(0, 0, 500.0, Vec3::ZERO, None);
+        assert_eq!(w.actors[0].frags, 0);
+        w.actors[0].hp = 100;
+        w.actors[0].body.pos.y = -501.0;
+        w.actors[0].frags = 0;
+        w.tick(&Input::default());
+        assert_eq!(w.actors[0].frags, 0);
+    }
+
+    #[test]
+    fn la_caduta_dopo_un_colpo_assegna_la_kill() {
+        let mut w = World::new(Mode::Host);
+        w.start = 0.0;
+        let victim = w.add(false);
+        let i = w.actors.iter().position(|a| a.id == victim).unwrap();
+        w.actors[i].body.pos.y = -501.0;
+        w.actors[i].last_hit_by = Some(0);
+        w.actors[i].last_hit_timer = 3.0;
+        w.tick(&Input::default());
+        assert_eq!(w.actors.iter().find(|a| a.id == 0).unwrap().frags, 1);
+        assert_eq!(w.actors[i].frags, 0);
+        assert!(w.events.iter().any(|e| e.by == 0 && e.on == victim && e.kind == 3));
+    }
+
+    #[test]
+    fn boost_che_spinge_nel_vuoto_assegna_la_kill() {
+        let mut w = World::new(Mode::Host);
+        w.start = 0.0;
+        let victim = w.add(false);
+        let i = w.actors.iter().position(|a| a.id == victim).unwrap();
+        w.actors[i].shield = false;
+        w.actors[i].body.pos = vec3(120.0, 0.0, 0.0);
+        w.boost(vec3(0.0, 0.0, 0.0), 0);
+        assert_eq!(w.actors[i].last_hit_by, Some(0));
+        w.actors[i].body.pos.y = -501.0;
+        w.tick(&Input::default());
+        assert_eq!(w.actors.iter().find(|a| a.id == 0).unwrap().frags, 1);
+    }
+
+    #[test]
+    fn ray_gun_danneggia_dopo_tracking_continuo() {
+        let mut w = World::new(Mode::Host);
+        w.map.clear(); // il test misura il tracking senza ostacoli estranei
+        w.start = 0.0;
+        let victim = w.add(false);
+        let i = w.actors.iter().position(|a| a.id == victim).unwrap();
+        w.actors[0].body.pos = vec3(0.0, 0.0, 0.0);
+        w.actors[0].body.on_ground = true;
+        w.actors[0].yaw = 0.0;
+        w.actors[0].pitch = 0.0;
+        w.actors[0].weapon = 8;
+        w.actors[0].fire = true;
+        w.actors[0].shield = false;
+        w.actors[i].body.pos = vec3(220.0, 0.0, 0.0);
+        w.actors[i].shield = false;
+        for _ in 0..30 { w.ray_fire(0); }
+        assert!(w.actors[i].hp <= 94, "Ray-Gun non ha aumentato il danno: {}", w.actors[i].hp);
     }
 
     #[test]
