@@ -168,7 +168,7 @@ async fn main() {
                     let filtered: Vec<_> = list.iter().filter(|m| maps::category(&m.0) == category).collect();
                     let names: Vec<String> = filtered.iter().map(|m| m.0.clone()).collect();
                     if let Some((_, text)) = ui::grid(&names, 145.0).and_then(|i| filtered.get(i)) {
-                        let server = if mode == Mode::Host { net::Server::new().map(|mut server| { server.fill_bots = fill_bots; server.draft_mode = draft_mode; if draft_mode { server.set_host_draft(text); } Some(server) }) } else { Ok(None) };
+                        let server = if mode == Mode::Host { net::Server::new().map(|mut server| { server.fill_bots = fill_bots; server.draft_mode = draft_mode; if draft_mode { let own = std::fs::read_to_string("maps/custom1.map").unwrap_or_default(); server.set_host_draft(if own.trim().is_empty() { text } else { &own }); } Some(server) }) } else { Ok(None) };
                         match server {
                             Ok(server) => {
                                 if server.is_some() {
