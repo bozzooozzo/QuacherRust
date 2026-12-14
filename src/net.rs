@@ -76,7 +76,7 @@ fn pack(v: &[f32]) -> Vec<u8> {
 }
 
 fn recv(s: &UdpSocket, nat: &mut Nat, drafts: &mut Vec<(SocketAddr, String)>) -> Option<(Vec<f32>, SocketAddr)> {
-    let mut buf = [0u8; MAX_DATAGRAM];
+    let mut buf = [0u8; MAX_DATAGRAM + 1];
     for _ in 0..MAX_PACKETS_PER_TICK {
         let (n, from) = s.recv_from(&mut buf).ok()?;
         if n == 0 || n > MAX_DATAGRAM { continue; }
@@ -300,6 +300,31 @@ impl Server {
             }
             let _ = self.socket.send_to(&pack(&v), addr);
         }
+    }
+}
+
+
+#[cfg(test)]
+mod security_tests {
+    use super::*;
+
+    #[test]
+    fn client_packets_require_exact_shape_and_safe_values() {
+        let valid = [MAGIC, 2.0, 100.0, 20.0, -50.0, 1.0, 0.5, 3.0, 8.0, 4.0];
+        assert!(valid_client_packet(&valid));
+        let mut bad = valid;
+        bad[2] = f32::NAN;
+        assert!(!valid_client_packet(&bad));
+        let mut bad = valid;
+        bad[7] = 4.0;
+        assert!(!valid_client_packet(&bad));
+        let mut bad = valid;
+        bad[8] = 99.0;
+        assert!(!valid_client_packet(&bad));
+        let mut bad = valid;
+        bad[9] = 1.5;
+        assert!(!valid_client_packet(&bad));
+        assert!(!valid_client_packet(&valid[..9]));
     }
 }
 
