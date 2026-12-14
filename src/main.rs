@@ -147,7 +147,7 @@ async fn main() {
                     values.8 = pad.is_pressed(Button::DPadUp);
                     values.9 = pad.is_pressed(Button::DPadDown);
                     values.10 = pad.is_pressed(Button::South);
-                    values.11 = pad.is_pressed(Button::RightShoulder);
+                    values.11 = pad.is_pressed(Button::RightTrigger);
                     values.12 = pad.is_pressed(Button::West);
                 }
             }
@@ -700,7 +700,7 @@ async fn main() {
                 }
                 draw_text(&format!("Selezionate: {} / 3 · Tasti 1, 2, 3 per cambiare", weapon_loadout.len()), 100.0, screen_height() - 35.0, 20.0, LIGHTGRAY);
             } else if pause_settings {
-                pause_settings = !set.menu();
+                pause_settings = !set.menu(&mut profile);
             } else if voting {
                 ui::backdrop();
                 text("Vota la prossima mappa", 30.0, 60.0);
