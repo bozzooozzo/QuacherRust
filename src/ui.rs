@@ -81,8 +81,8 @@ pub fn touch_input(settings: &Settings, previous: &mut std::collections::HashMap
     let button_r = unit * 0.060 * settings.touch_size;
     let joy = vec2(w * settings.touch_move_x, h * settings.touch_move_y);
     let fire = vec2(w * settings.touch_buttons_x, h * settings.touch_buttons_y);
-    let jump = fire + vec2(-button_r * 2.0, button_r * 0.42);
-    let weapon = fire + vec2(-button_r * 0.95, -button_r * 2.0);
+    let jump = vec2(w * settings.touch_jump_x, h * settings.touch_jump_y);
+    let weapon = vec2(w * settings.touch_weapon_x, h * settings.touch_weapon_y);
     let pause = vec2(w - 46.0, 42.0);
     let mut result = TouchInput::default();
     let mut current = std::collections::HashMap::new();
@@ -93,7 +93,8 @@ pub fn touch_input(settings: &Settings, previous: &mut std::collections::HashMap
         let djoy = p.distance(joy);
         if p.x < w * 0.48 && djoy < radius * 1.65 {
             let axis = (p - joy) / radius;
-            result.movement = vec2(axis.x, -axis.y).clamp_length_max(1.0);
+            // Convenzione mobile: trascinare verso destra/alto produce destra/avanti.
+            result.movement = vec2(-axis.x, axis.y).clamp_length_max(1.0);
         } else if p.distance(fire) < button_r * 1.25 {
             result.fire = true;
         } else if p.distance(jump) < button_r * 1.2 {
@@ -122,8 +123,8 @@ pub fn draw_touch_controls(settings: &Settings, input: TouchInput) {
     let button_r = unit * 0.060 * settings.touch_size;
     let joy = vec2(w * settings.touch_move_x, h * settings.touch_move_y);
     let fire = vec2(w * settings.touch_buttons_x, h * settings.touch_buttons_y);
-    let jump = fire + vec2(-button_r * 2.0, button_r * 0.42);
-    let weapon = fire + vec2(-button_r * 0.95, -button_r * 2.0);
+    let jump = vec2(w * settings.touch_jump_x, h * settings.touch_jump_y);
+    let weapon = vec2(w * settings.touch_weapon_x, h * settings.touch_weapon_y);
     let alpha = settings.touch_opacity;
     let base = Color::new(0.06, 0.08, 0.12, alpha);
     let edge = Color::new(1.0, 0.58, 0.20, (alpha + 0.2).min(1.0));
@@ -172,6 +173,14 @@ pub struct Settings {
     pub touch_buttons_x: f32,
     pub touch_buttons_y: f32,
     pub aim_touch: bool,
+    pub touch_auto_jump: bool,
+    pub touch_fov: f32,
+    pub touch_jump_x: f32,
+    pub touch_jump_y: f32,
+    pub touch_weapon_x: f32,
+    pub touch_weapon_y: f32,
+    touch_editor: bool,
+    touch_drag: Option<(u64, u8)>,
 }
 
 impl Settings {
@@ -192,7 +201,7 @@ impl Settings {
             }
         }
         let cross = [g(12, 0.0) as usize % 4, (g(13, 6.0) as usize).clamp(1, 20), (g(14, 4.0) as usize).min(15), g(15, 0.0) as usize % 5];
-        Settings { sens: g(0, 3.0), auto_hop: g(1, 1.0) > 0.0, speed: g(2, 1.0) > 0.0, fov: g(3, 90.0), fullscreen: g(4, 0.0) > 0.0, volume: g(5, 0.3), pad_sens: g(16, 1.0).clamp(0.3, 3.0), pad_invert: g(17, 0.0) > 0.0, aim_mouse: g(18, 0.0) > 0.0, aim_pad: g(19, 1.0) > 0.0, aim_strength: g(20, 0.45).clamp(0.1, 1.0), keys, cross, waiting: None, tab: 0, touch_size: g(21, 1.0).clamp(0.65, 1.6), touch_opacity: g(22, 0.45).clamp(0.15, 0.9), touch_move_x: g(23, 0.15).clamp(0.07, 0.4), touch_move_y: g(24, 0.80).clamp(0.45, 0.95), touch_buttons_x: g(25, 0.88).clamp(0.55, 0.95), touch_buttons_y: g(26, 0.80).clamp(0.45, 0.95), aim_touch: g(27, 1.0) > 0.0 }
+        Settings { sens: g(0, 3.0), auto_hop: g(1, 1.0) > 0.0, speed: g(2, 1.0) > 0.0, fov: g(3, 90.0), fullscreen: g(4, 0.0) > 0.0, volume: g(5, 0.3), pad_sens: g(16, 1.0).clamp(0.3, 3.0), pad_invert: g(17, 0.0) > 0.0, aim_mouse: g(18, 0.0) > 0.0, aim_pad: g(19, 1.0) > 0.0, aim_strength: g(20, 0.45).clamp(0.1, 1.0), keys, cross, waiting: None, tab: 0, touch_size: g(21, 1.0).clamp(0.65, 1.6), touch_opacity: g(22, 0.45).clamp(0.15, 0.9), touch_move_x: g(23, 0.15).clamp(0.07, 0.4), touch_move_y: g(24, 0.80).clamp(0.45, 0.95), touch_buttons_x: g(25, 0.88).clamp(0.55, 0.95), touch_buttons_y: g(26, 0.80).clamp(0.45, 0.95), aim_touch: g(27, 1.0) > 0.0, touch_auto_jump: g(28, 0.0) > 0.0, touch_fov: g(29, 105.0).clamp(80.0, 120.0), touch_jump_x: g(30, 0.76).clamp(0.05, 0.95), touch_jump_y: g(31, 0.88).clamp(0.05, 0.95), touch_weapon_x: g(32, 0.88).clamp(0.05, 0.95), touch_weapon_y: g(33, 0.56).clamp(0.05, 0.95), touch_editor: false, touch_drag: None }
     }
 
     pub fn crosshair(&self, x: f32, y: f32) {
@@ -219,7 +228,7 @@ impl Settings {
         for c in self.cross {
             s += &format!(" {c}");
         }
-        s += &format!(" {} {} {} {} {} {} {} {} {} {} {} {}", self.pad_sens, self.pad_invert as u8, self.aim_mouse as u8, self.aim_pad as u8, self.aim_strength, self.touch_size, self.touch_opacity, self.touch_move_x, self.touch_move_y, self.touch_buttons_x, self.touch_buttons_y, self.aim_touch as u8);
+        s += &format!(" {} {} {} {} {} {} {} {} {} {} {} {}", self.pad_sens, self.pad_invert as u8, self.aim_mouse as u8, self.aim_pad as u8, self.aim_strength, self.touch_size, self.touch_opacity, self.touch_move_x, self.touch_move_y, self.touch_buttons_x, self.touch_buttons_y, self.aim_touch as u8, self.touch_auto_jump as u8, self.touch_fov, self.touch_jump_x, self.touch_jump_y, self.touch_weapon_x, self.touch_weapon_y);
         let path = Self::path();
         if let Some(parent) = path.parent() { let _ = std::fs::create_dir_all(parent); }
         let _ = std::fs::write(path, s);
@@ -304,14 +313,60 @@ impl Settings {
                 draw_text("Statistiche salvate in locale", 60.0, 430.0, 20.0, LIGHTGRAY);
             }
             7 if cfg!(target_os = "android") => {
-                self.touch_size = (self.touch_size + row(0, format!("Dimensione comandi: {:.0}%", self.touch_size * 100.0)) as f32 * 0.1).clamp(0.65, 1.6);
-                self.touch_opacity = (self.touch_opacity + row(1, format!("Trasparenza: {:.0}%", self.touch_opacity * 100.0)) as f32 * 0.05).clamp(0.15, 0.9);
-                self.touch_move_x = (self.touch_move_x + row(2, format!("Joystick X: {:.0}%", self.touch_move_x * 100.0)) as f32 * 0.02).clamp(0.07, 0.4);
-                self.touch_move_y = (self.touch_move_y + row(3, format!("Joystick Y: {:.0}%", self.touch_move_y * 100.0)) as f32 * 0.02).clamp(0.45, 0.95);
-                self.touch_buttons_x = (self.touch_buttons_x + row(4, format!("Pulsanti X: {:.0}%", self.touch_buttons_x * 100.0)) as f32 * 0.02).clamp(0.55, 0.95);
-                self.touch_buttons_y = (self.touch_buttons_y + row(5, format!("Pulsanti Y: {:.0}%", self.touch_buttons_y * 100.0)) as f32 * 0.02).clamp(0.45, 0.95);
-                self.aim_touch ^= row(6, format!("Mira assistita touch: {}", on(self.aim_touch))) != 0;
-                draw_text("Trascina il dito sul lato destro per mirare.", 60.0, 575.0, 18.0, GOLD);
+                let compact = |i: usize, label: String| {
+                    let y = 145.0 + i as f32 * 48.0;
+                    draw_text(&label, 60.0, y + 28.0, 25.0, WHITE);
+                    button(" -", 440.0, y, 50.0) as i32 * -1 + button(" +", 500.0, y, 50.0) as i32
+                };
+                self.touch_size = (self.touch_size + compact(0, format!("Dimensione: {:.0}%", self.touch_size * 100.0)) as f32 * 0.1).clamp(0.65, 1.6);
+                self.touch_opacity = (self.touch_opacity + compact(1, format!("Opacità: {:.0}%", self.touch_opacity * 100.0)) as f32 * 0.05).clamp(0.05, 1.0);
+                self.touch_auto_jump ^= compact(2, format!("Autojump: {}", on(self.touch_auto_jump))) != 0;
+                self.touch_fov = (self.touch_fov + compact(3, format!("FOV mobile: {:.0}°", self.touch_fov)) as f32 * 5.0).clamp(80.0, 120.0);
+                self.aim_touch ^= compact(4, format!("Mira assistita touch: {}", on(self.aim_touch))) != 0;
+                if button(if self.touch_editor { "Chiudi editor comandi" } else { "Apri editor comandi" }, 540.0, 150.0, 250.0) {
+                    self.touch_editor = !self.touch_editor;
+                    self.touch_drag = None;
+                }
+                if self.touch_editor {
+                    let (w, h) = (screen_width(), screen_height());
+                    let unit = w.min(h);
+                    let rr = unit * 0.065 * self.touch_size;
+                    let positions = [
+                        vec2(w * self.touch_move_x, h * self.touch_move_y),
+                        vec2(w * self.touch_buttons_x, h * self.touch_buttons_y),
+                        vec2(w * self.touch_jump_x, h * self.touch_jump_y),
+                        vec2(w * self.touch_weapon_x, h * self.touch_weapon_y),
+                    ];
+                    for t in touches() {
+                        if matches!(t.phase, TouchPhase::Ended | TouchPhase::Cancelled) {
+                            if self.touch_drag.is_some_and(|(id, _)| id == t.id) { self.touch_drag = None; }
+                            continue;
+                        }
+                        if let Some((id, which)) = self.touch_drag {
+                            if id == t.id {
+                                let nx = (t.position.x / w).clamp(0.05, 0.95);
+                                let ny = (t.position.y / h).clamp(0.05, 0.95);
+                                match which { 0 => { self.touch_move_x = nx; self.touch_move_y = ny; }, 1 => { self.touch_buttons_x = nx; self.touch_buttons_y = ny; }, 2 => { self.touch_jump_x = nx; self.touch_jump_y = ny; }, _ => { self.touch_weapon_x = nx; self.touch_weapon_y = ny; } }
+                            }
+                        } else if t.phase == TouchPhase::Started {
+                            if let Some((i, _)) = positions.iter().enumerate().map(|(i,p)|(i,p.distance(t.position))).filter(|(_,d)| *d < rr * 1.8).min_by(|a,b| a.1.total_cmp(&b.1)) {
+                                self.touch_drag = Some((t.id, i as u8));
+                            }
+                        }
+                    }
+                    draw_text("TRASCINA I CERCHI PER SPOSTARE I COMANDI", 540.0, 235.0, 17.0, GOLD);
+                    for (i, p) in positions.iter().enumerate() {
+                        let c = [SKYBLUE, ORANGE, GREEN, PURPLE][i];
+                        draw_circle(p.x, p.y, rr, Color::new(c.r, c.g, c.b, self.touch_opacity));
+                        draw_circle_lines(p.x, p.y, rr, 3.0, WHITE);
+                        let label = ["MOVE", "FUOCO", "SALTO", "ARMA"][i];
+                        let z = measure_text(label, None, 16, 1.0);
+                        draw_text(label, p.x-z.width/2.0, p.y+5.0, 16.0, WHITE);
+                    }
+                } else {
+                    draw_text("Trascina il dito a destra per mirare.", 60.0, 430.0, 20.0, GOLD);
+                    draw_text("Editor: sposta separatamente joystick, fuoco, salto e arma.", 60.0, 465.0, 18.0, LIGHTGRAY);
+                }
             }
             _ => {
                 let [st, size, gap, col] = self.cross;
