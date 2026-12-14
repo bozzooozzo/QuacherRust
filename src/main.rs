@@ -400,8 +400,10 @@ async fn main() {
                         a.body.tick(&input, &s.world.map);
                         apply_pads(&s.world.pads, &mut a.body);
                     }
+                    c.send_name(&profile.name);
                     c.send(Some(a), fire);
                 } else {
+                    c.send_name(&profile.name);
                     c.send(None, false);
                 }
             } else {
@@ -610,7 +612,11 @@ async fn main() {
             rows.sort_by(|a, b| b.kills.cmp(&a.kills).then(b.frags.cmp(&a.frags)));
             for (i, a) in rows.iter().take(14).enumerate() {
                 let y = 138.0 + i as f32 * 34.0;
-                let who = if a.id == my_id { profile.name.clone() } else { format!("{}{}", if a.bot { "BOT " } else { "Player " }, a.id) };
+                let remote_name = s.client.as_ref().and_then(|c| c.names.get(&a.id))
+                    .or_else(|| s.server.as_ref().and_then(|sv| sv.names.get(&a.id)));
+                let who = if a.id == my_id { profile.name.clone() }
+                    else if a.bot { format!("BOT {}", a.id) }
+                    else { remote_name.cloned().unwrap_or_else(|| format!("Player {}", a.id)) };
                 let hs = if a.kills > 0 { a.headshots as f32 * 100.0 / a.kills as f32 } else { 0.0 };
                 draw_text(&who, x + 20.0, y, 21.0, if a.id == my_id { GOLD } else { WHITE });
                 draw_text(&a.kills.to_string(), x + w - 245.0, y, 21.0, WHITE);
@@ -643,7 +649,10 @@ async fn main() {
             draw_text(title, (w - size.width) / 2.0, 110.0, 80.0, if won { GOLD } else { RED });
             ui::panel(w / 2.0 - 200.0, 140.0, 400.0, ranking.len().min(12) as f32 * 32.0 + 20.0);
             for (i, (frags, id)) in ranking.iter().take(12).enumerate() {
-                let who = if *id == my_id { "Tu".into() } else { format!("Giocatore #{id}") };
+                let remote_name = s.client.as_ref().and_then(|c| c.names.get(id))
+                    .or_else(|| s.server.as_ref().and_then(|sv| sv.names.get(id)));
+                let who = if *id == my_id { profile.name.clone() }
+                    else { remote_name.cloned().unwrap_or_else(|| format!("Giocatore #{id}")) };
                 let y = 172.0 + i as f32 * 32.0;
                 draw_text(&format!("{}. {who}", i + 1), w / 2.0 - 180.0, y, 28.0, if *id == my_id { GOLD } else { WHITE });
                 draw_text(&format!("{frags}"), w / 2.0 + 150.0, y, 28.0, WHITE);
