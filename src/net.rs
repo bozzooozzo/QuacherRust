@@ -163,6 +163,7 @@ impl Server {
         }
         let active: std::collections::HashSet<u32> = self.clients.iter().map(|c| c.1).collect();
         self.draft_submissions.retain(|id, _| *id == 0 || active.contains(id));
+        self.names.retain(|id, _| *id == 0 || active.contains(id));
         // In modalità Map Draft ogni partecipante invia la propria Custom 1.
         // Si attende la fine del countdown per raccogliere le mappe di chi è entrato.
         if self.draft_mode && !self.draft_ready && w.start <= 0.0 {
@@ -213,6 +214,11 @@ impl Server {
                 });
             }
         }
+    }
+
+    pub fn set_host_name(&mut self, name: &str) {
+        let clean: String = name.chars().filter(|c| !c.is_control()).take(20).collect();
+        if !clean.trim().is_empty() { self.names.insert(0, clean); }
     }
 
     pub fn set_host_draft(&mut self, map: &str) {
