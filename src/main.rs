@@ -11,6 +11,8 @@ mod ui;
 use game::{apply_pads, look, Mode, World, LEVELS, WEAPONS};
 use macroquad::prelude::*;
 use physics::{Brush, Input, TICK};
+#[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+use gilrs::{Axis, Button, Gilrs};
 
 fn window() -> Conf {
     Conf { window_title: "Quacher".into(), window_width: 1280, window_height: 720, ..Default::default() }
@@ -94,6 +96,10 @@ async fn main() {
     let mut loadout_open = false;
 
     let mut set = ui::Settings::load();
+    #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+    let mut controller = Gilrs::new().ok();
+    #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+    let (mut pad_start_prev, mut pad_up_prev, mut pad_down_prev, mut pad_confirm_prev, mut pad_weapon_prev) = (false, false, false, false, false);
     let mut profile = ui::PlayerProfile::load();
     let mut stats = ui::Stats::load();
     let mut last_stats_save = 0.0f64;
@@ -123,6 +129,41 @@ async fn main() {
 
     let mut spawn_seen = 0;
     loop {
+        #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+        let (pad_forward, pad_side, pad_look_x, pad_look_y, pad_jump, pad_fire, pad_alt, pad_start, pad_up, pad_down, pad_confirm, pad_weapon, pad_loadout) = {
+            let mut values = (0.0f32, 0.0f32, 0.0f32, 0.0f32, false, false, false, false, false, false, false, false, false);
+            if let Some(g) = controller.as_mut() {
+                while g.next_event().is_some() {}
+                if let Some((_, pad)) = g.gamepads().find(|(_, p)| p.is_connected()) {
+                    let dead = |v: f32| if v.abs() < 0.16 { 0.0 } else { v };
+                    values.0 = dead(-pad.value(Axis::LeftStickY));
+                    values.1 = dead(pad.value(Axis::LeftStickX));
+                    values.2 = dead(pad.value(Axis::RightStickX));
+                    values.3 = dead(pad.value(Axis::RightStickY));
+                    values.4 = pad.is_pressed(Button::South);
+                    values.5 = pad.is_pressed(Button::RightTrigger2);
+                    values.6 = pad.is_pressed(Button::LeftTrigger2);
+                    values.7 = pad.is_pressed(Button::Start);
+                    values.8 = pad.is_pressed(Button::DPadUp);
+                    values.9 = pad.is_pressed(Button::DPadDown);
+                    values.10 = pad.is_pressed(Button::South);
+                    values.11 = pad.is_pressed(Button::RightShoulder);
+                    values.12 = pad.is_pressed(Button::West);
+                }
+            }
+            values
+        };
+        #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
+        let (pad_forward, pad_side, pad_look_x, pad_look_y, pad_jump, pad_fire, pad_alt, pad_start, pad_up, pad_down, pad_confirm, pad_weapon, pad_loadout) = (0.0f32, 0.0f32, 0.0f32, 0.0f32, false, false, false, false, false, false, false, false, false);
+        #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+        let (pad_start_edge, pad_up_edge, pad_down_edge, pad_confirm_edge, pad_weapon_edge) = {
+            let edges = (pad_start && !pad_start_prev, pad_up && !pad_up_prev, pad_down && !pad_down_prev, pad_confirm && !pad_confirm_prev, pad_weapon && !pad_weapon_prev);
+            (pad_start_prev, pad_up_prev, pad_down_prev, pad_confirm_prev, pad_weapon_prev) = (pad_start, pad_up, pad_down, pad_confirm, pad_weapon);
+            edges
+        };
+        #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
+        let (pad_start_edge, pad_up_edge, pad_down_edge, pad_confirm_edge, pad_weapon_edge) = (false, false, false, false, false);
+        ui::begin_ui_frame(pad_up_edge, pad_down_edge, pad_confirm_edge);
         let alt_enter = (is_key_down(KeyCode::LeftAlt) || is_key_down(KeyCode::RightAlt)) && is_key_pressed(KeyCode::Enter);
         if is_key_pressed(KeyCode::F11) || alt_enter {
             set.toggle_fullscreen();
@@ -259,7 +300,7 @@ async fn main() {
         stats.seconds += get_frame_time() as f64;
         damage_flash = (damage_flash - get_frame_time() * 2.2).max(0.0);
         if get_time() - last_stats_save > 4.0 { stats.save(); last_stats_save = get_time(); }
-        if is_key_pressed(KeyCode::Escape) {
+        if is_key_pressed(KeyCode::Escape) || pad_start_edge {
             grabbed = !grabbed;
             grab(grabbed);
             pause_settings = false;
@@ -277,6 +318,8 @@ async fn main() {
         if grabbed {
             yaw -= (delta.x * set.sens * 0.022).to_radians();
             pitch = (pitch + (delta.y * set.sens * 0.022).to_radians()).clamp(-1.55, 1.55);
+            yaw -= pad_look_x * set.sens * 1.35 * get_frame_time();
+            pitch = (pitch - pad_look_y * set.sens * 1.1 * get_frame_time()).clamp(-1.55, 1.55);
         }
         set.auto_hop ^= is_key_pressed(KeyCode::H) && !set.keys.contains(&KeyCode::H);
         let auto_hop = set.auto_hop;
@@ -312,13 +355,14 @@ async fn main() {
             }
         }
         let _ = upnp.as_ref().map(|r: &std::sync::mpsc::Receiver<String>| r.try_recv());
-        if is_key_pressed(KeyCode::B) && !set.keys.contains(&KeyCode::B) {
+        if (is_key_pressed(KeyCode::B) && !set.keys.contains(&KeyCode::B)) || pad_loadout {
             loadout_open = !loadout_open;
             if loadout_open { grabbed = false; grab(false); }
         }
         wheel |= mouse_wheel().1 != 0.0;
         let slots = [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3];
         let slot_pick = slots.iter().position(|&k| is_key_pressed(k)).or_else(|| is_key_pressed(set.keys[5]).then_some((weapon_slot + 1) % weapon_loadout.len()));
+        if pad_weapon_edge { weapon_slot = (weapon_slot + 1) % weapon_loadout.len(); weapon = weapon_loadout[weapon_slot]; }
         if let Some(slot) = slot_pick {
             weapon_slot = slot.min(weapon_loadout.len() - 1);
             weapon = weapon_loadout[weapon_slot];
@@ -340,9 +384,9 @@ async fn main() {
             if let Some(sv) = s.server.as_mut() {
                 sv.receive(&mut s.world);
             }
-            let input = Input { forward: if grabbed { axis(set.keys[0], set.keys[1]) } else { 0.0 }, side: if grabbed { axis(set.keys[3], set.keys[2]) } else { 0.0 }, jump_held: grabbed && is_key_down(set.keys[4]), wheel_jump: grabbed && wheel, yaw };
-            let fire = click || grabbed && is_mouse_button_down(MouseButton::Left);
-            let alt = grabbed && weapon == 6 && is_mouse_button_down(MouseButton::Right);
+            let input = Input { forward: if grabbed { (axis(set.keys[0], set.keys[1]) + pad_forward).clamp(-1.0, 1.0) } else { 0.0 }, side: if grabbed { (axis(set.keys[3], set.keys[2]) + pad_side).clamp(-1.0, 1.0) } else { 0.0 }, jump_held: grabbed && (is_key_down(set.keys[4]) || pad_jump), wheel_jump: grabbed && wheel, yaw };
+            let fire = click || grabbed && (is_mouse_button_down(MouseButton::Left) || pad_fire);
+            let alt = grabbed && weapon == 6 && (is_mouse_button_down(MouseButton::Right) || pad_alt);
             let frozen = s.world.start > 0.0 || s.world.over();
             let mut mine = s.world.actors.iter_mut().find(|a| a.id == my_id);
             if let Some(a) = mine.as_mut() {
