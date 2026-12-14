@@ -35,7 +35,7 @@ fn text(s: &str, x: f32, y: f32) {
 fn draw_brush(b: &Brush, color: Color) {
     let (a, c) = (b.min, b.max);
     if !b.ramp {
-        let texture = if a.y < 0.0 { 0 } else if c.y - a.y >= 512.0 { 1 } else if c.y <= 96.0 { 2 } else { 3 };
+        let texture = if b.material > 0 { (b.material - 1).min(8) } else if a.y < 0.0 { 0 } else if c.y - a.y >= 512.0 { 1 } else if c.y <= 96.0 { 2 } else { 3 };
         draw::block(a, c, color, texture);
         draw_cube_wires((a + c) * 0.5, c - a, Color::new(0.0, 0.0, 0.0, 0.5));
         return;
@@ -45,7 +45,7 @@ fn draw_brush(b: &Brush, color: Color) {
     let p = [vec3(a.x, a.y, a.z), vec3(a.x, c.y, a.z), vec3(a.x, a.y, c.z),
         vec3(c.x, a.y, a.z), vec3(c.x, c.y, a.z), vec3(c.x, a.y, c.z)];
     for (tris, col) in [
-        ([1u16, 4, 5, 1, 5, 2], BLUE),       // superficie inclinata
+        ([1u16, 4, 5, 1, 5, 2], [BLUE, BROWN, DARKGREEN, GRAY, PURPLE, GOLD, SKYBLUE, DARKGRAY, ORANGE][b.material.min(8)]),       // superficie inclinata
         ([0, 2, 5, 0, 5, 3], DARKBLUE),      // base
         ([0, 1, 4, 0, 4, 3], GRAY),          // fianco
         ([0, 1, 2, 3, 4, 5], LIGHTGRAY),     // estremità triangolari
