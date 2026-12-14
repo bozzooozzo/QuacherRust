@@ -59,7 +59,11 @@ pub fn button(label: &str, x: f32, y: f32, w: f32) -> bool {
     let size = measure_text(label, None, font_size, 1.0);
     let tx = x + dx + ((w - size.width) / 2.0).max(8.0);
     draw_text(label, tx, y + 31.0, font_size as f32, WHITE);
-    (r.contains(mouse_position().into()) && is_mouse_button_pressed(MouseButton::Left)) || (focused && NAV_CONFIRM.with(|v| { let yes = v.get(); v.set(false); yes }))
+    #[cfg(target_os = "android")]
+    let touch_pressed = touches().iter().any(|t| t.phase == TouchPhase::Started && r.contains(t.position));
+    #[cfg(not(target_os = "android"))]
+    let touch_pressed = false;
+    (r.contains(mouse_position().into()) && is_mouse_button_pressed(MouseButton::Left)) || touch_pressed || (focused && NAV_CONFIRM.with(|v| { let yes = v.get(); v.set(false); yes }))
 }
 
 #[derive(Default, Clone, Copy)]
