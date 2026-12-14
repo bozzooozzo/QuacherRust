@@ -143,7 +143,7 @@ impl Player {
         }
 
         let (f, n) = self.cast(vec3(0.0, -0.25, 0.0), map);
-        self.on_ground = self.vel.y <= 180.0 && f < 1.0 && n.y >= 0.7;
+        self.on_ground = self.vel.y <= 180.0 && f < 1.0 && n.y >= 0.75;
     }
 
     fn cast(&self, delta: Vec3, map: &[Brush]) -> (f32, Vec3) {
