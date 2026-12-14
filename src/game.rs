@@ -15,6 +15,7 @@ pub struct Actor {
     pub frags: i32,
     pub spawn: u32, // cambia a ogni rinascita
     pub cooldown: f32,
+    pub alt_cooldown: f32, // ricarica indipendente del rocket boost
     pub fire: bool,
     pub bot: bool,
     pub timer: f32,
@@ -215,26 +216,45 @@ impl World {
 
     fn respawn(&self, a: &mut Actor) {
         let target = a.bot && self.mode == Mode::Practice;
-        let (x, z) = if !self.spawns.is_empty() {
-            let p = self.spawns[gen_range(0, self.spawns.len())];
-            (p.x, p.z)
+        let candidates: Vec<Vec3> = if !self.spawns.is_empty() {
+            self.spawns.clone()
         } else if target {
-            let (x, z) = COVERS[gen_range(0, COVERS.len())];
-            (x, z + 64.0) // nascosto dietro il riparo
+            COVERS.iter().map(|&(x, z)| vec3(x, 1.0, z + 64.0)).collect()
         } else if self.mode == Mode::Practice {
-            SPAWNS[4]
+            vec![vec3(SPAWNS[4].0, 1.0, SPAWNS[4].1)]
         } else {
-            SPAWNS[gen_range(0, SPAWNS.len())]
+            SPAWNS.iter().map(|&(x, z)| vec3(x, 1.0, z)).collect()
         };
-        let height = self.spawns.iter().find(|p| p.x == x && p.z == z).map_or(1.0, |p| p.y);
-        a.body = Player { pos: vec3(x, height, z), auto_hop: a.body.auto_hop, ..Default::default() };
+
+        // Sceglie il punto più lontano dagli attori vivi e scoraggia il respawn
+        // nello stesso punto della vita precedente: evita pile di bot e spawn-kill.
+        let mut chosen = candidates[0];
+        let mut best_score = f32::NEG_INFINITY;
+        for &candidate in &candidates {
+            let nearest = self.actors.iter()
+                .filter(|other| other.id != a.id && other.hp > 0)
+                .map(|other| vec3(other.body.pos.x - candidate.x, 0.0, other.body.pos.z - candidate.z).length())
+                .fold(1800.0f32, f32::min);
+            let repeat_penalty = if a.spawn > 0
+                && vec3(candidate.x - a.home.x, 0.0, candidate.z - a.home.z).length() < 160.0
+            { 900.0 } else { 0.0 };
+            let score = nearest - repeat_penalty + gen_range(0.0, 48.0);
+            if score > best_score {
+                best_score = score;
+                chosen = candidate;
+            }
+        }
+
+        a.body = Player { pos: chosen, auto_hop: a.body.auto_hop, ..Default::default() };
         a.hp = 100;
         a.armor = 0;
         a.weapon = if a.bot { [1, 2, 3, 6][gen_range(0, 4)] } else { 6 };
         a.spawn += 1;
         a.shield = !target;
         a.home = a.body.pos;
-        a.timer = if target { gen_range(2.0, 4.0) } else { 0.0 };
+        a.timer = if target { gen_range(3.0, 5.0) } else { 0.0 };
+        a.yaw = gen_range(-std::f32::consts::PI, std::f32::consts::PI);
+        a.alt_cooldown = 0.0;
         a.goal = vec3(if gen_range(0, 2) == 0 { 1.0 } else { -1.0 }, 0.0, 0.0);
     }
 
@@ -248,9 +268,9 @@ impl World {
         if self.mode == Mode::Practice {
             let a = &mut self.actors[i];
             a.timer -= TICK;
-            // girati verso Z, così il passo laterale corre lungo X
-            a.yaw = std::f32::consts::FRAC_PI_2;
-            let out = a.timer < 1.8 && a.timer > 1.35; // esce dal riparo e si ferma
+            // Ogni bersaglio conserva il proprio orientamento e ritmo di movimento.
+            // Le direzioni diverse rendono gli spawn meno prevedibili e i bot meno clonati.
+            let out = a.timer < 3.5 && a.timer > 1.5;
             return Input { side: if out { a.goal.x } else { 0.0 }, yaw: a.yaw, ..Default::default() };
         }
         let level = LEVELS[self.level];
@@ -408,7 +428,7 @@ impl World {
             let center = self.actors[j].body.pos + vec3(0.0, 28.0, 0.0);
             let points = 120.0 - 0.5 * center.distance(pos);
             if self.actors[j].hp > 0 && !self.actors[j].shield && points > 0.0 && self.visible(pos, center) {
-                let push = (center - pos).normalize_or_zero() * points * 4.0;
+                let push = (center - pos).normalize_or_zero() * points * 5.2;
                 let a = &mut self.actors[j];
                 a.kick += push;
                 a.body.vel += push;
@@ -489,6 +509,7 @@ impl World {
         self.fly();
         for i in 0..self.actors.len() {
             self.actors[i].cooldown -= TICK;
+            self.actors[i].alt_cooldown = (self.actors[i].alt_cooldown - TICK).max(0.0);
             self.actors[i].flash -= TICK;
             if self.actors[i].hp <= 0 {
                 self.actors[i].timer -= TICK;
@@ -516,10 +537,10 @@ impl World {
             if a.shield && (a.fire || a.alt || a.body.pos.distance(a.home) > 8.0) {
                 a.shield = false;
             }
-            if a.alt && a.weapon == 6 && a.cooldown <= 0.0 {
-                // boost: razzo che spinge ma non ferisce
-                let vel = look(a.yaw, a.pitch) * 1000.0;
-                (a.cooldown, a.flash) = (1.0, 0.08);
+            if a.alt && a.weapon == 6 && a.alt_cooldown <= 0.0 {
+                // Il boost ha una ricarica propria: non blocca il fuoco primario.
+                let vel = look(a.yaw, a.pitch) * 1300.0;
+                (a.alt_cooldown, a.flash) = (0.12, 0.08);
                 let (pos, owner) = (a.body.pos + vec3(0.0, 46.0, 0.0), a.id);
                 self.shots.push(Shot { pos, vel, kind: BOOST, owner, life: 5.0 });
             }
