@@ -149,7 +149,7 @@ impl Settings {
                 self.sens = (self.sens + row(0, format!("Sensibilità: {:.2}", self.sens)) as f32 * 0.25).clamp(0.25, 12.0);
                 self.auto_hop ^= row(1, format!("Autohop: {}", on(self.auto_hop))) != 0;
                 self.speed ^= row(2, format!("Mostra velocità: {}", on(self.speed))) != 0;
-                if button(&format!("Nome giocatore: {}", profile.name), 540.0, 160.0, 250.0) {
+                if button(&format!("Nome giocatore: {}", profile.name), 540.0, 390.0, 250.0) {
                     profile.begin_edit();
                 }
             }
