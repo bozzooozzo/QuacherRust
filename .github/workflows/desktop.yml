@@ -2,7 +2,7 @@ name: Desktop build and tests
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, feature/controller-android-touch-aim-assist]
   push:
     branches: [feature/controller-android-touch-aim-assist, security/network-hardening]
     paths:
