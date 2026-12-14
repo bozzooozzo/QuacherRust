@@ -95,7 +95,7 @@ pub fn touch_input(settings: &Settings, previous: &mut std::collections::HashMap
         if p.x < w * 0.48 && djoy < radius * 1.65 {
             let axis = (p - joy) / radius;
             // Convenzione mobile: trascinare verso destra/alto produce destra/avanti.
-            result.movement = vec2(-axis.x, -axis.y).clamp_length_max(1.0);
+            result.movement = vec2(axis.x, -axis.y).clamp_length_max(1.0);
         } else if p.distance(fire) < button_r * 1.25 {
             result.fire = true;
         } else if p.distance(jump) < button_r * 1.2 {
@@ -120,8 +120,9 @@ pub fn touch_input(settings: &Settings, previous: &mut std::collections::HashMap
 pub fn draw_touch_controls(settings: &Settings, input: TouchInput) {
     let (w, h) = (screen_width(), screen_height());
     let unit = w.min(h);
-    let radius = unit * 0.105 * settings.touch_size;
-    let button_r = unit * 0.060 * settings.touch_size;
+    // Le dimensioni visuali devono coincidere con le aree di tocco.
+    let radius = unit * 0.135 * settings.touch_size;
+    let button_r = unit * 0.085 * settings.touch_size;
     let joy = vec2(w * settings.touch_move_x, h * settings.touch_move_y);
     let fire = vec2(w * settings.touch_buttons_x, h * settings.touch_buttons_y);
     let jump = vec2(w * settings.touch_jump_x, h * settings.touch_jump_y);
@@ -136,13 +137,31 @@ pub fn draw_touch_controls(settings: &Settings, input: TouchInput) {
     for (p, label, active) in [(fire, "FUOCO", input.fire), (jump, "SALTO", input.jump), (weapon, "ARMA", false)] {
         draw_circle(p.x, p.y, button_r, if active { Color::new(0.95, 0.38, 0.08, (alpha + 0.25).min(1.0)) } else { base });
         draw_circle_lines(p.x, p.y, button_r, 2.5, edge);
-        let font_size = (20.0 * settings.touch_size).round().clamp(16.0, 36.0) as u16;
+        let font_size = (15.0 * settings.touch_size).round().clamp(13.0, 28.0) as u16;
         let size = measure_text(label, None, font_size, 1.0);
-        draw_text(label, p.x - size.width * 0.5, p.y + font_size as f32 * 0.32, font_size as f32, WHITE);
+        draw_text(label, p.x - size.width * 0.5, p.y + button_r * 0.72, font_size as f32, WHITE);
+        match label {
+            "FUOCO" => {
+                draw_circle(p.x, p.y - button_r * 0.18, button_r * 0.22, ORANGE);
+                draw_triangle(vec2(p.x - button_r*0.13, p.y - button_r*0.12), vec2(p.x + button_r*0.13, p.y - button_r*0.12), vec2(p.x, p.y - button_r*0.62), YELLOW);
+            }
+            "SALTO" => {
+                draw_line(p.x, p.y + button_r*0.18, p.x, p.y - button_r*0.42, 4.0, WHITE);
+                draw_line(p.x, p.y - button_r*0.42, p.x - button_r*0.22, p.y - button_r*0.18, 4.0, WHITE);
+                draw_line(p.x, p.y - button_r*0.42, p.x + button_r*0.22, p.y - button_r*0.18, 4.0, WHITE);
+            }
+            _ => {
+                draw_rectangle(p.x - button_r*0.30, p.y - button_r*0.10, button_r*0.60, button_r*0.20, WHITE);
+                draw_rectangle(p.x + button_r*0.18, p.y - button_r*0.18, button_r*0.16, button_r*0.36, ORANGE);
+            }
+        }
     }
-    draw_circle(w - 62.0, 62.0, 42.0, base);
-    draw_circle_lines(w - 62.0, 62.0, 42.0, 3.0, edge);
-    draw_text("Ⅱ", w - 76.0, 76.0, 34.0, WHITE);
+    // Icone disegnate con primitive: non dipendono dai glifi del font Android.
+    let pause = vec2(w - 62.0, 62.0);
+    draw_circle(pause.x, pause.y, button_r, base);
+    draw_circle_lines(pause.x, pause.y, button_r, 3.0, edge);
+    draw_rectangle(pause.x - 11.0, pause.y - 13.0, 7.0, 26.0, WHITE);
+    draw_rectangle(pause.x + 4.0, pause.y - 13.0, 7.0, 26.0, WHITE);
 }
 
 pub const ACTIONS: [&str; 6] = ["Avanti", "Indietro", "Sinistra", "Destra", "Salto", "Ultima arma"];
