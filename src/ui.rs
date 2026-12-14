@@ -94,7 +94,7 @@ pub fn touch_input(settings: &Settings, previous: &mut std::collections::HashMap
         if p.x < w * 0.48 && djoy < radius * 1.65 {
             let axis = (p - joy) / radius;
             // Convenzione mobile: trascinare verso destra/alto produce destra/avanti.
-            result.movement = vec2(-axis.x, axis.y).clamp_length_max(1.0);
+            result.movement = vec2(-axis.x, -axis.y).clamp_length_max(1.0);
         } else if p.distance(fire) < button_r * 1.25 {
             result.fire = true;
         } else if p.distance(jump) < button_r * 1.2 {
