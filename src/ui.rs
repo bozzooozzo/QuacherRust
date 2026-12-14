@@ -201,7 +201,7 @@ impl Settings {
             }
         }
         let cross = [g(12, 0.0) as usize % 4, (g(13, 6.0) as usize).clamp(1, 20), (g(14, 4.0) as usize).min(15), g(15, 0.0) as usize % 5];
-        Settings { sens: g(0, 3.0), auto_hop: g(1, 1.0) > 0.0, speed: g(2, 1.0) > 0.0, fov: g(3, 90.0), fullscreen: g(4, 0.0) > 0.0, volume: g(5, 0.3), pad_sens: g(16, 1.0).clamp(0.3, 3.0), pad_invert: g(17, 0.0) > 0.0, aim_mouse: g(18, 0.0) > 0.0, aim_pad: g(19, 1.0) > 0.0, aim_strength: g(20, 0.45).clamp(0.1, 1.0), keys, cross, waiting: None, tab: 0, touch_size: g(21, 1.0).clamp(0.65, 1.6), touch_opacity: g(22, 0.45).clamp(0.15, 0.9), touch_move_x: g(23, 0.15).clamp(0.07, 0.4), touch_move_y: g(24, 0.80).clamp(0.45, 0.95), touch_buttons_x: g(25, 0.88).clamp(0.55, 0.95), touch_buttons_y: g(26, 0.80).clamp(0.45, 0.95), aim_touch: g(27, 1.0) > 0.0, touch_auto_jump: g(28, 0.0) > 0.0, touch_fov: g(29, 105.0).clamp(80.0, 120.0), touch_jump_x: g(30, 0.76).clamp(0.05, 0.95), touch_jump_y: g(31, 0.88).clamp(0.05, 0.95), touch_weapon_x: g(32, 0.88).clamp(0.05, 0.95), touch_weapon_y: g(33, 0.56).clamp(0.05, 0.95), touch_editor: false, touch_drag: None }
+        Settings { sens: g(0, 3.0), auto_hop: g(1, 1.0) > 0.0, speed: g(2, 1.0) > 0.0, fov: g(3, 90.0), fullscreen: g(4, 0.0) > 0.0, volume: g(5, 0.3), pad_sens: g(16, 1.0).clamp(0.3, 3.0), pad_invert: g(17, 0.0) > 0.0, aim_mouse: g(18, 0.0) > 0.0, aim_pad: g(19, 1.0) > 0.0, aim_strength: g(20, 0.45).clamp(0.1, 1.0), keys, cross, waiting: None, tab: 0, touch_size: g(21, 1.0).clamp(0.65, 1.6), touch_opacity: g(22, 0.45).clamp(0.05, 1.0), touch_move_x: g(23, 0.15).clamp(0.07, 0.4), touch_move_y: g(24, 0.80).clamp(0.45, 0.95), touch_buttons_x: g(25, 0.88).clamp(0.55, 0.95), touch_buttons_y: g(26, 0.80).clamp(0.45, 0.95), aim_touch: g(27, 1.0) > 0.0, touch_auto_jump: g(28, 0.0) > 0.0, touch_fov: g(29, 105.0).clamp(80.0, 120.0), touch_jump_x: g(30, 0.76).clamp(0.05, 0.95), touch_jump_y: g(31, 0.88).clamp(0.05, 0.95), touch_weapon_x: g(32, 0.88).clamp(0.05, 0.95), touch_weapon_y: g(33, 0.56).clamp(0.05, 0.95), touch_editor: false, touch_drag: None }
     }
 
     pub fn crosshair(&self, x: f32, y: f32) {
@@ -228,7 +228,7 @@ impl Settings {
         for c in self.cross {
             s += &format!(" {c}");
         }
-        s += &format!(" {} {} {} {} {} {} {} {} {} {} {} {}", self.pad_sens, self.pad_invert as u8, self.aim_mouse as u8, self.aim_pad as u8, self.aim_strength, self.touch_size, self.touch_opacity, self.touch_move_x, self.touch_move_y, self.touch_buttons_x, self.touch_buttons_y, self.aim_touch as u8, self.touch_auto_jump as u8, self.touch_fov, self.touch_jump_x, self.touch_jump_y, self.touch_weapon_x, self.touch_weapon_y);
+        s += &format!(" {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}", self.pad_sens, self.pad_invert as u8, self.aim_mouse as u8, self.aim_pad as u8, self.aim_strength, self.touch_size, self.touch_opacity, self.touch_move_x, self.touch_move_y, self.touch_buttons_x, self.touch_buttons_y, self.aim_touch as u8, self.touch_auto_jump as u8, self.touch_fov, self.touch_jump_x, self.touch_jump_y, self.touch_weapon_x, self.touch_weapon_y);
         let path = Self::path();
         if let Some(parent) = path.parent() { let _ = std::fs::create_dir_all(parent); }
         let _ = std::fs::write(path, s);
