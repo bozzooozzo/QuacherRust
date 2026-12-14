@@ -136,6 +136,15 @@ fn shape(m: Mat4, c: Vec3, s: Vec3, top: f32, col: Color, texture: Option<Textur
     draw_mesh(&Mesh { vertices: vs, indices: is, texture });
 }
 
+/// Ombra dinamica semplificata: si allarga e si attenua quando il personaggio è in aria.
+pub fn shadow(pos: Vec3, radius: f32, opacity: f32) {
+    for layer in 0..4 {
+        let k = 1.0 + layer as f32 * 0.16;
+        let alpha = (opacity * (1.0 - layer as f32 * 0.19)).clamp(0.0, 0.28);
+        draw_cube(pos + vec3(0.0, 0.025 + layer as f32 * 0.012, 0.0),
+            vec3(radius * k, 0.08, radius * k), None, Color::new(0.008, 0.012, 0.02, alpha));
+    }
+}
 pub fn cuboid(m: Mat4, c: Vec3, s: Vec3, col: Color) {
     shape(m, c, s, 1.0, col, None, 0.0);
 }
@@ -315,6 +324,14 @@ pub fn soldier(pos: Vec3, a: &Actor) {
     part(body, [0.0, 2.0, 0.0], [13.0 * wide, 5.0, 9.0], 1.0, STEEL);
     part(body, [0.0, 2.0, 5.0], [4.0, 3.0, 1.0], 1.0, GOLD);
     armor(body, [0.0, 12.0, 0.0], [15.0 * wide, 16.0, 11.0], 1.3);
+    // Piastre sovrapposte, bordi metallici e segnaletica luminosa per una silhouette più leggibile.
+    part(body, [0.0, 19.0, 0.0], [10.0 * wide, 2.0, 8.0], 1.0, CHROME);
+    part(body, [0.0, 8.0, 6.2], [8.0 * wide, 2.0, 1.0], 1.0, DARK);
+    part(body, [0.0, 13.0, 6.4], [2.0, 6.0, 1.2], 1.0, if v % 2 == 0 { GOLD } else { SKYBLUE });
+    for side in [-1.0f32, 1.0] {
+        part(body, [side * 9.0 * wide, 20.0, 0.0], [5.0, 4.0, 10.0], 0.8, CHROME);
+        part(body, [side * 10.0 * wide, 12.0, 5.8], [2.0, 3.0, 1.0], 1.0, if v % 2 == 0 { ORANGE } else { LIME });
+    }
     part(body, [0.0, 14.0, 7.0], [3.0, 3.0, 1.0], 1.0, SKYBLUE);
     part(body, [0.0, 13.0, -8.5], [11.0 * wide, 13.0, 6.0], 0.8, DARK);
     let kick = a.flash.max(0.0) * 25.0;
@@ -392,7 +409,7 @@ pub fn soldier(pos: Vec3, a: &Actor) {
 }
 
 /// Disegna il menu; ritorna la voce cliccata.
-pub fn menu(ip: &str, error: &str) -> Option<usize> {
+pub fn menu(ip: &str, error: &str, player_name: &str) -> Option<usize> {
     crate::ui::backdrop();
     let t = get_time() as f32;
     set_camera(&Camera3D { position: vec3(0.0, 70.0, 230.0), target: vec3(-55.0, 30.0, 0.0), up: Vec3::Y, fovy: 45f32.to_radians(), z_near: 4.0, z_far: 2000.0, ..Default::default() });
@@ -407,6 +424,7 @@ pub fn menu(ip: &str, error: &str) -> Option<usize> {
     draw_text("QUACHER", 64.0, 104.0, 96.0, BLACK);
     draw_text("QUACHER", 60.0, 100.0, 96.0, GOLD);
     draw_rectangle(60.0, 112.0, 320.0, 4.0, ORANGE);
+    draw_text(&format!("OPERATORE  {player_name}"), screen_width() - 330.0, 58.0, 22.0, GOLD);
     let mut chosen = None;
     for (i, label) in ["Pratica", "Deathmatch FFA", "Ospita partita", "Entra con codice", "⚙ Impostazioni", "Esci"].iter().enumerate() {
         if crate::ui::button(label, 60.0, 132.0 + i as f32 * 58.0, 320.0) {
