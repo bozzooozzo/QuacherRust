@@ -1,6 +1,6 @@
 #define MyAppName "Quacher"
 #ifndef AppVersion
-  #define AppVersion "0.1.0"
+  #define AppVersion "0.2.3"
 #endif
 #define MyAppPublisher "Quacher"
 #define MyAppExeName "QuacherLauncher.exe"
@@ -15,7 +15,7 @@ DefaultGroupName=Quacher
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 OutputDir=output
-OutputBaseFilename=Quacher-Setup-x64
+OutputBaseFilename=Quacher-Setup-{#AppVersion}-x64
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
@@ -30,17 +30,16 @@ Name: "italian"; MessagesFile: "compiler:Languages\Italian.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
-Name: "desktopicon"; Description: "Crea un collegamento sul desktop"; GroupDescription: "Collegamenti aggiuntivi:"; 
+Name: "desktopicon"; Description: "Crea un collegamento sul desktop"; GroupDescription: "Collegamenti aggiuntivi:"
 
 [Files]
 Source: "..\target\release\launcher.exe"; DestDir: "{app}"; DestName: "QuacherLauncher.exe"; Flags: ignoreversion
-Source: "..\assets\models\LEGGIMI.txt"; DestDir: "{app}\assets\models"; Flags: ignoreversion
+Source: "..\target\release\quacher.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\version.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\assets\*"; DestDir: "{app}\assets"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Dirs]
 Name: "{app}\maps"
-Name: "{app}\assets\models"
-Name: "{app}\assets\textures"
-Name: "{app}\assets\sounds"
 
 [Icons]
 Name: "{group}\Quacher"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"
