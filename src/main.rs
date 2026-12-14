@@ -756,7 +756,7 @@ async fn main() {
                 }
                 draw_text(&format!("Selezionate: {} / 3 · Tasti 1, 2, 3 per cambiare", weapon_loadout.len()), 100.0, screen_height() - 35.0, 20.0, LIGHTGRAY);
             } else if pause_settings {
-                pause_settings = !set.menu(&mut profile);
+                if set.menu(&mut profile) { pause_settings = false; }
             } else if voting {
                 ui::backdrop();
                 text("Vota la prossima mappa", 30.0, 60.0);
