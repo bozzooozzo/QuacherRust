@@ -73,6 +73,8 @@ pub struct Settings {
     pub fov: f32,
     pub fullscreen: bool,
     pub volume: f32,
+    pub pad_sens: f32,
+    pub pad_invert: bool,
     pub keys: [KeyCode; 6],
     cross: [usize; 4], // stile, dimensione, spazio, colore
     waiting: Option<usize>,
@@ -91,7 +93,7 @@ impl Settings {
             }
         }
         let cross = [g(12, 0.0) as usize % 4, (g(13, 6.0) as usize).clamp(1, 20), (g(14, 4.0) as usize).min(15), g(15, 0.0) as usize % 5];
-        Settings { sens: g(0, 3.0), auto_hop: g(1, 1.0) > 0.0, speed: g(2, 1.0) > 0.0, fov: g(3, 90.0), fullscreen: g(4, 0.0) > 0.0, volume: g(5, 0.3), keys, cross, waiting: None, tab: 0 }
+        Settings { sens: g(0, 3.0), auto_hop: g(1, 1.0) > 0.0, speed: g(2, 1.0) > 0.0, fov: g(3, 90.0), fullscreen: g(4, 0.0) > 0.0, volume: g(5, 0.3), pad_sens: g(16, 1.0).clamp(0.3, 3.0), pad_invert: g(17, 0.0) > 0.0, keys, cross, waiting: None, tab: 0 }
     }
 
     pub fn crosshair(&self, x: f32, y: f32) {
@@ -118,6 +120,7 @@ impl Settings {
         for c in self.cross {
             s += &format!(" {c}");
         }
+        s += &format!(" {} {}", self.pad_sens, self.pad_invert as u8);
         let _ = std::fs::write("quacher.cfg", s);
     }
 
@@ -134,10 +137,9 @@ impl Settings {
     pub fn menu(&mut self, profile: &mut PlayerProfile) -> bool {
         backdrop();
         panel(40.0, 40.0, 780.0, 600.0);
-        for (i, name) in ["Gioco", "Video", "Audio", "Tasti", "Mirino"].iter().enumerate() {
-            if button(name, 60.0 + i as f32 * 150.0, 60.0, 140.0) { self.tab = i; }
+        for (i, name) in ["Gioco", "Video", "Audio", "Tasti", "Mirino", "Pad", "Stats"].iter().enumerate() {
+            if button(name, 60.0 + i as f32 * 105.0, 60.0, 100.0) { self.tab = i; }
         }
-        if button("⚙ Stats", 670.0, 60.0, 130.0) { self.tab = 5; }
         let row = |i: usize, label: String| {
             let y = 160.0 + i as f32 * 60.0;
             draw_text(&label, 60.0, y + 31.0, 30.0, WHITE);
@@ -180,6 +182,14 @@ impl Settings {
                 }
             }
             5 => {
+                self.pad_sens = (self.pad_sens + row(0, format!("Sensibilità stick: {:.1}", self.pad_sens)) as f32 * 0.1).clamp(0.3, 3.0);
+                self.pad_invert ^= row(1, format!("Inverti asse verticale: {}", on(self.pad_invert))) != 0;
+                draw_text("MOVIMENTO  ·  Stick sinistro", 60.0, 390.0, 22.0, GOLD);
+                draw_text("MIRA  ·  Stick destro", 60.0, 425.0, 22.0, GOLD);
+                draw_text("FUOCO  ·  Grilletto destro", 60.0, 460.0, 22.0, GOLD);
+                draw_text("SALTO  ·  A / X", 60.0, 495.0, 22.0, GOLD);
+            }
+            6 => {
                 let stats = Stats::load();
                 draw_text("STATISTICHE GENERALI", 60.0, 165.0, 30.0, GOLD);
                 draw_text(&format!("Ore giocate: {:.2}", stats.seconds / 3600.0), 60.0, 225.0, 28.0, WHITE);
