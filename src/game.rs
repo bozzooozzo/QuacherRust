@@ -38,6 +38,7 @@ pub struct Actor {
     pub last_hp: i32,
     pub jumping: bool,
     pub armor: i32,
+    pub ammo: [i32; 9],
     pub alt: bool,
     pub shield: bool, // invincibile finché non si muove o spara
     pub home: Vec3,
@@ -255,6 +256,7 @@ impl World {
         a.hp = 100;
         a.armor = 0;
         a.weapon = if a.bot { [1, 2, 3, 6][gen_range(0, 4)] } else { 6 };
+        a.ammo = [999, 32, 28, 120, 100, 12, 12, 100, 100];
         a.spawn += 1;
         a.shield = !target;
         a.home = a.body.pos;
@@ -425,8 +427,9 @@ impl World {
         a.ray_track += TICK;
         a.ray_pulse += TICK;
         a.flash = 0.08;
-        if a.ray_pulse >= 0.2 {
+        if a.ray_pulse >= 0.2 && a.ammo[8] > 0 {
             a.ray_pulse -= 0.2;
+            a.ammo[8] -= 1;
             let damage = (2.0 + ((a.ray_track - 0.2).max(0.0) / 0.2).floor() * 2.0).min(100.0);
             let impact = self.actors[j].body.pos + vec3(0.0, 30.0, 0.0);
             self.hurt(j, owner, damage, Vec3::ZERO, Some(impact));
@@ -437,9 +440,10 @@ impl World {
         let s = &self.actors[i];
         let (w, owner, yaw, pitch) = (s.weapon, s.id, s.yaw, s.pitch);
         let (_, cooldown, damage, count, spread, speed) = WEAPONS[w];
-        if w == 8 { return; }
+        if w == 8 || s.ammo[w] <= 0 { return; }
         let from = s.body.pos + vec3(0.0, 46.0, 0.0);
         self.actors[i].cooldown = cooldown;
+        self.actors[i].ammo[w] -= 1;
         self.actors[i].flash = 0.08;
         if speed > 0.0 {
             let mut vel = look(yaw, pitch) * speed;
@@ -607,7 +611,7 @@ impl World {
                 self.shots.push(Shot { pos, vel, kind: BOOST, owner, life: 5.0 });
             }
             if self.actors[i].weapon == 8 {
-                if self.actors[i].fire { self.ray_fire(i); }
+                if self.actors[i].fire && self.actors[i].ammo[8] > 0 { self.ray_fire(i); }
                 else {
                     self.actors[i].ray_target = None;
                     self.actors[i].ray_track = 0.0;
