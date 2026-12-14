@@ -36,7 +36,7 @@ pub fn validate(text: &str) -> bool {
         if count > 300 { return false; }
         let mut parts = item.split_whitespace();
         let Some(kind) = parts.next() else { return false; };
-        let values: Vec<f32> = match parts.map(str::parse::<f32>).collect::<Result<Vec<_>, _>>() {
+        let values: Vec<f32> = match parts.map(|part| part.parse::<f32>()).collect::<Result<Vec<_>, _>>() {
             Ok(v) => v,
             Err(_) => return false,
         };
