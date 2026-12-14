@@ -566,13 +566,13 @@ mod tests {
         }
         assert!(p.pos.y > 180.0, "scale: {}", p.pos);
         // surf: velocità lungo la rampa, premendo contro il pendio
-        let mut p = Player { pos: vec3(-800.0, 200.0, 930.0), vel: vec3(500.0, 0.0, 0.0), ..Default::default() };
-        // Avanza lungo la rampa: la gravità proietta la velocità sulla faccia inclinata.
+        let mut p = Player { pos: vec3(-300.0, 200.0, 930.0), vel: vec3(500.0, 0.0, 0.0), ..Default::default() };
+        // Avanza lungo la rampa e verifica lo scivolamento prima del bordo.
         let i = Input { forward: 1.0, yaw: 0.0, ..Default::default() };
-        for _ in 0..144 {
+        for _ in 0..60 {
             p.tick(&i, &map);
         }
-        assert!(p.pos.x > 0.0 && p.pos.y > 40.0 && !p.on_ground, "surf: {} {}", p.pos, p.vel);
+        assert!(p.pos.x > 0.0 && p.pos.y > 40.0 && !p.on_ground && p.surfing, "surf: {} {}", p.pos, p.vel);
     }
 }
 
