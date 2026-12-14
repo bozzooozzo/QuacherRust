@@ -67,6 +67,10 @@ fn recv(s: &UdpSocket, nat: &mut Nat, drafts: &mut Vec<(SocketAddr, String)>) ->
             drafts.push((from, String::from_utf8_lossy(&buf[9..n]).into_owned()));
             continue;
         }
+        if buf[..n].starts_with(b"PLAYERNAME!") && n > 11 {
+            drafts.push((from, format!("\\0NAME:{}", String::from_utf8_lossy(&buf[11..n]))));
+            continue;
+        }
         let v: Vec<f32> = buf[..n].chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
         if v.first() == Some(&MAGIC) && v.iter().all(|f| f.is_finite()) {
             return Some((v, from));
@@ -79,6 +83,7 @@ pub struct Server {
     clients: Vec<(SocketAddr, u32, Instant)>,
     pub nat: Nat,
     pub friends: Vec<SocketAddr>,
+    pub names: std::collections::HashMap<u32, String>,
     pub votes: std::collections::HashMap<u32, usize>,
     pub fill_bots: bool,
     pub draft_mode: bool,
@@ -94,7 +99,7 @@ impl Server {
     pub fn new() -> std::io::Result<Self> {
         let socket = UdpSocket::bind(("0.0.0.0", PORT))?;
         socket.set_nonblocking(true)?;
-        Ok(Server { socket, clients: vec![], nat: Nat::new(), friends: vec![], votes: Default::default(), fill_bots: true, draft_mode: false, draft_submissions: Default::default(), draft_order: vec![], draft_index: 0, draft_ready: false, draft_end: None, frame: 0 })
+        Ok(Server { socket, clients: vec![], nat: Nat::new(), friends: vec![], names: Default::default(), votes: Default::default(), fill_bots: true, draft_mode: false, draft_submissions: Default::default(), draft_order: vec![], draft_index: 0, draft_ready: false, draft_end: None, frame: 0 })
     }
 
     pub fn receive(&mut self, w: &mut World) {
@@ -146,9 +151,14 @@ impl Server {
             }
             alive
         });
-        for (from, map) in incoming_drafts {
+        for (from, payload) in incoming_drafts {
             if let Some((_, id, _)) = self.clients.iter().find(|c| c.0 == from) {
-                if !map.trim().is_empty() { self.draft_submissions.insert(*id, map); }
+                if let Some(name) = payload.strip_prefix("\\0NAME:") {
+                    let clean: String = name.chars().filter(|c| !c.is_control()).take(20).collect();
+                    if !clean.trim().is_empty() { self.names.insert(*id, clean); }
+                } else if !payload.trim().is_empty() {
+                    self.draft_submissions.insert(*id, payload);
+                }
             }
         }
         let active: std::collections::HashSet<u32> = self.clients.iter().map(|c| c.1).collect();
@@ -233,6 +243,16 @@ impl Server {
                 let _ = self.socket.send_to(&p, c.0);
             }
         }
+        if self.frame % 36 == 0 {
+            for &(addr, _, _) in &self.clients {
+                for (id, name) in &self.names {
+                    let mut packet = b"PLAYERNAME!".to_vec();
+                    packet.extend(id.to_le_bytes());
+                    packet.extend(name.as_bytes());
+                    let _ = self.socket.send_to(&packet, addr);
+                }
+            }
+        }
         for &(addr, id, _) in &self.clients {
             let mut v = vec![MAGIC, id as f32, w.actors.len() as f32, w.shots.len().min(64) as f32, w.start, w.limit as f32, w.time_left, w.items.iter().enumerate().map(|(i, x)| ((x.wait > 0.0) as u32) << i).sum::<u32>() as f32];
             for a in &w.actors {
@@ -261,6 +281,8 @@ pub struct Client {
     pub spawn: u32,
     pub vote: f32,
     pub ping_ms: u32,
+    pub names: std::collections::HashMap<u32, String>,
+    name_sent: Instant,
     ping_mark: Instant,
     ping_waiting: bool,
 }
@@ -278,7 +300,7 @@ impl Client {
             .find(SocketAddr::is_ipv4)
             .ok_or_else(|| std::io::Error::other("indirizzo IPv4 non trovato"))?;
         socket.set_nonblocking(true)?;
-        Ok(Client { socket, server: addr, nat: Nat::new(), last: Instant::now(), id: u32::MAX, spawn: 0, vote: 0.0, ping_ms: 0, ping_mark: Instant::now(), ping_waiting: false })
+        Ok(Client { socket, server: addr, nat: Nat::new(), last: Instant::now(), id: u32::MAX, spawn: 0, vote: 0.0, ping_ms: 0, names: Default::default(), name_sent: Instant::now() - std::time::Duration::from_secs(2), ping_mark: Instant::now(), ping_waiting: false })
     }
 
     pub fn connect(&mut self, addr: SocketAddr) {
@@ -290,6 +312,17 @@ impl Client {
         let mut packet = b"MAPDRAFT!".to_vec();
         packet.extend(map.as_bytes());
         for _ in 0..3 { let _ = self.socket.send_to(&packet, self.server); }
+    }
+
+    pub fn send_name(&mut self, name: &str) {
+        if self.name_sent.elapsed().as_secs_f32() >= 1.0 {
+            let clean: String = name.chars().filter(|c| !c.is_control()).take(20).collect();
+            let mut packet = b"PLAYERNAME!".to_vec();
+            packet.extend(self.id.to_le_bytes());
+            packet.extend(clean.as_bytes());
+            let _ = self.socket.send_to(&packet, self.server);
+            self.name_sent = Instant::now();
+        }
     }
 
     pub fn send(&mut self, a: Option<&Actor>, fire: bool) {
@@ -309,6 +342,12 @@ impl Client {
         let mut buf = [0u8; 16000];
         while let Ok((len, from)) = self.socket.recv_from(&mut buf) {
             if self.nat.reply(&buf[..len]) || from != self.server {
+                continue;
+            }
+            if buf[..len].starts_with(b"PLAYERNAME!") && len > 15 {
+                let id = u32::from_le_bytes(buf[11..15].try_into().unwrap());
+                let name: String = String::from_utf8_lossy(&buf[15..len]).chars().filter(|c| !c.is_control()).take(20).collect();
+                if !name.trim().is_empty() { self.names.insert(id, name); }
                 continue;
             }
             if buf[..len].starts_with(b"MAP!") {
