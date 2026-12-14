@@ -33,7 +33,6 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "Crea un collegamento sul desktop"; GroupDescription: "Collegamenti aggiuntivi:"; 
 
 [Files]
-Source: "..\target\release\quacher.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\target\release\launcher.exe"; DestDir: "{app}"; DestName: "QuacherLauncher.exe"; Flags: ignoreversion
 Source: "..\version.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\assets\models\LEGGIMI.txt"; DestDir: "{app}\assets\models"; Flags: ignoreversion
