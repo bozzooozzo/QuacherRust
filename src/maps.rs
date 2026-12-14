@@ -56,9 +56,8 @@ pub fn parse(text: &str) -> (Vec<Brush>, Vec<Vec3>, Vec<(Vec3, Vec3)>) {
             _ => {}
         }
     }
-    if spawns.is_empty() {
-        spawns.push(vec3(0.0, 400.0, 0.0));
-    }
+    // Nessuno spawn esplicito: il gameplay sceglie i punti standard distribuiti,
+    // invece di sovrapporre tutti gli attori al fallback centrale.
     (map, spawns, pads)
 }
 
