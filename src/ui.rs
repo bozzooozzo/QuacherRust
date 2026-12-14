@@ -315,17 +315,17 @@ impl Editor {
         if button("◢  Rampa", 22.0, 354.0, 220.0) { self.tool = 1; }
         if button("◎  Spawn", 22.0, 408.0, 220.0) { self.tool = 2; }
         if button("Materiale  ↻", 22.0, 462.0, 220.0) { self.material = (self.material + 1) % 9; }
-        if button("Cambia slot", 12.0, 530.0, 220.0) {
+        if button("Cambia slot", 12.0, 515.0, 220.0) {
             *self = Self::open(self.slot % 4 + 1);
         }
-        if button("Salva", 12.0, 585.0, 220.0) {
+        if button("Salva", 12.0, 565.0, 220.0) {
             self.save();
         }
-        if button("Salva e prova", 12.0, 640.0, 220.0) {
+        if button("Salva e prova", 12.0, 615.0, 220.0) {
             self.save();
             return 2;
         }
-        button("Esci", 12.0, 695.0, 220.0) as u8
+        button("Esci", 12.0, 665.0, 220.0) as u8
     }
 }
 
