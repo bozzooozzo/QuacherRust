@@ -78,6 +78,9 @@ async fn main() {
     let mut loadout_open = false;
 
     let mut set = ui::Settings::load();
+    let mut stats = ui::Stats::load();
+    let mut last_stats_save = 0.0f64;
+    let mut last_shots = 0u64;
     set_fullscreen(set.fullscreen);
     let audio = fx::sounds().await;
     draw::load_models();
@@ -227,6 +230,8 @@ async fn main() {
             continue;
         };
 
+        stats.seconds += get_frame_time() as f64;
+        if get_time() - last_stats_save > 4.0 { stats.save(); last_stats_save = get_time(); }
         if is_key_pressed(KeyCode::Escape) {
             grabbed = !grabbed;
             grab(grabbed);
@@ -347,6 +352,11 @@ async fn main() {
             draw_rectangle(0.0, screen_height() * i as f32 / 40.0, screen_width(), screen_height() / 40.0 + 1.0, Color::new(0.2 + f * 0.6, 0.35 + f * 0.4, 0.65 + f * 0.15, 1.0));
         }
         let me = s.world.actors.iter().find(|a| a.id == my_id).map(|a| (a.body.pos, a.hp, a.frags, a.body.vel));
+        if let Some(a) = s.world.actors.iter().find(|a| a.id == my_id) {
+            let now = a.shots_fired as u64;
+            if now >= last_shots { stats.shots += now - last_shots; }
+            last_shots = now;
+        }
         let pos = me.map_or(vec3(0.0, 300.0, 0.0), |(p, ..)| {
             if previous.distance(p) > 100.0 { p } else { previous.lerp(p, acc / TICK) }
         });
@@ -415,6 +425,8 @@ async fn main() {
             let head = e.kind == 2 || e.kind == 4;
             parts.burst(e.pos, if head { 22 } else { 10 }, 160.0, 0.4, 4.0, if head { GOLD } else { RED }, 500.0);
             if e.by == my_id {
+                if e.kind >= 3 { stats.kills += 1; }
+                if e.kind == 4 { stats.headshots += 1; }
                 marker = (get_time(), e.kind >= 3);
                 heard[if head { fx::HEAD } else { fx::HIT }] = true;
                 if e.kind >= 3 {
@@ -425,6 +437,7 @@ async fn main() {
                 }
             }
             if e.on == my_id {
+                if e.kind >= 3 { stats.deaths += 1; }
                 heard[fx::HURT] = true;
             }
         }
