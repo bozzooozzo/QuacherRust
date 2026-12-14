@@ -57,6 +57,13 @@ pub fn parse(text: &str) -> (Vec<Brush>, Vec<Vec3>, Vec<(Vec3, Vec3)>) {
                 if let Some(material) = n.get(6) { ramp.material = material.clamp(0.0, 8.0) as usize; }
                 map.push(ramp);
             }
+            (Some("q"), &[x, y, z, w, h, d]) | (Some("q"), &[x, y, z, w, h, d, _]) => {
+                let b = block(x.clamp(-56.0, 56.0), y.clamp(-56.0, 56.0), z.clamp(-56.0, 56.0),
+                    w.clamp(0.0, 112.0), h.clamp(0.0, 112.0), d.clamp(0.0, 112.0));
+                let mut ramp = Brush::ramp_x(b.min, b.max);
+                if let Some(material) = n.get(6) { ramp.material = material.clamp(0.0, 8.0) as usize; }
+                map.push(ramp);
+            }
             (Some("s"), &[x, z]) => spawns.push(vec3(x.clamp(-56.0, 56.0) * 32.0, 1.0, z.clamp(-56.0, 56.0) * 32.0)),
             (Some("s"), &[x, y, z]) => spawns.push(vec3(x.clamp(-56.0, 56.0) * 32.0, y.clamp(-56.0, 56.0) * 32.0 + 1.0, z.clamp(-56.0, 56.0) * 32.0)),
             // booster: x y z del punto di partenza, x y z di arrivo
