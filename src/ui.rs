@@ -315,7 +315,8 @@ impl Settings {
                 self.crosshair(710.0, 270.0);
             }
         }
-        let back = button("Indietro", 60.0, 560.0, 200.0);
+        let back_y = if cfg!(target_os = "android") && self.tab == 7 { 590.0 } else { 560.0 };
+        let back = button("Indietro", 60.0, back_y, 200.0);
         if back {
             self.save();
         }
