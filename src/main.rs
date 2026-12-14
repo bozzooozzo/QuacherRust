@@ -2,6 +2,7 @@
 mod draw;
 mod fx;
 mod game;
+mod input;
 mod maps;
 mod net;
 mod physics;
@@ -83,7 +84,8 @@ async fn main() {
         }
     }
     rand::srand(macroquad::miniquad::date::now() as u64);
-    let mut controller = input::Controller::new();\n    let mut session: Option<Session> = None;
+    let mut controller = input::Controller::new();
+    let mut session: Option<Session> = None;
     let (mut ip, mut error) = (String::new(), String::new());
     let (mut yaw, mut pitch, mut acc) = (std::f32::consts::FRAC_PI_2, 0.0f32, 0.0f32);
     let (mut wheel, mut click, mut grabbed) = (false, false, false);
@@ -253,7 +255,8 @@ async fn main() {
             continue;
         };
 
-        let pad = controller.poll();\n        stats.seconds += get_frame_time() as f64;
+        let pad = controller.poll();
+        stats.seconds += get_frame_time() as f64;
         if get_time() - last_stats_save > 4.0 { stats.save(); last_stats_save = get_time(); }
         if is_key_pressed(KeyCode::Escape) {
             grabbed = !grabbed;
@@ -271,8 +274,8 @@ async fn main() {
         click |= grabbed && is_mouse_button_pressed(MouseButton::Left);
         let delta = mouse_delta_position() * vec2(screen_width(), screen_height()) * 0.5;
         if grabbed {
-            yaw -= (delta.x * set.sens * 0.022).to_radians();
-            pitch = (pitch + (delta.y * set.sens * 0.022).to_radians()).clamp(-1.55, 1.55);
+            yaw -= (pad.look_x * 3.0 * get_frame_time() + delta.x * set.sens * 0.022).to_radians();
+            pitch = (pitch + (-pad.look_y * 3.0 * get_frame_time() + delta.y * set.sens * 0.022).to_radians()).clamp(-1.55, 1.55);
         }
         set.auto_hop ^= is_key_pressed(KeyCode::H) && !set.keys.contains(&KeyCode::H);
         let auto_hop = set.auto_hop;
@@ -315,7 +318,8 @@ async fn main() {
         wheel |= mouse_wheel().1 != 0.0;
         let slots = [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3];
         let slot_pick = slots.iter().position(|&k| is_key_pressed(k)).or_else(|| is_key_pressed(set.keys[5]).then_some((weapon_slot + 1) % weapon_loadout.len()));
-        if pad.connected && pad.next_weapon { weapon_slot = (weapon_slot + 1) % weapon_loadout.len(); weapon = weapon_loadout[weapon_slot]; }\n        if let Some(slot) = slot_pick {
+        if pad.connected && pad.next_weapon { weapon_slot = (weapon_slot + 1) % weapon_loadout.len(); weapon = weapon_loadout[weapon_slot]; }
+        if let Some(slot) = slot_pick {
             weapon_slot = slot.min(weapon_loadout.len() - 1);
             weapon = weapon_loadout[weapon_slot];
         }
