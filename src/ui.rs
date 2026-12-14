@@ -112,10 +112,9 @@ impl Settings {
         backdrop();
         panel(40.0, 40.0, 780.0, 600.0);
         for (i, name) in ["Gioco", "Video", "Audio", "Tasti", "Mirino"].iter().enumerate() {
-            if button(name, 60.0 + i as f32 * 150.0, 60.0, 140.0) {
-                self.tab = i;
-            }
+            if button(name, 60.0 + i as f32 * 150.0, 60.0, 140.0) { self.tab = i; }
         }
+        if button("⚙ Stats", 670.0, 60.0, 130.0) { self.tab = 5; }
         let row = |i: usize, label: String| {
             let y = 160.0 + i as f32 * 60.0;
             draw_text(&label, 60.0, y + 31.0, 30.0, WHITE);
@@ -154,6 +153,16 @@ impl Settings {
                     self.waiting = None;
                 }
             }
+            5 => {
+                let stats = Stats::load();
+                draw_text("STATISTICHE GENERALI", 60.0, 165.0, 30.0, GOLD);
+                draw_text(&format!("Ore giocate: {:.2}", stats.seconds / 3600.0), 60.0, 225.0, 28.0, WHITE);
+                draw_text(&format!("Eliminazioni: {}     Morti: {}", stats.kills, stats.deaths), 60.0, 275.0, 28.0, WHITE);
+                let hs = if stats.kills > 0 { stats.headshots as f32 * 100.0 / stats.kills as f32 } else { 0.0 };
+                draw_text(&format!("Headshot: {} ({hs:.1}%)", stats.headshots), 60.0, 325.0, 28.0, WHITE);
+                draw_text(&format!("Colpi sparati: {}", stats.shots), 60.0, 375.0, 28.0, WHITE);
+                draw_text("Statistiche salvate in locale", 60.0, 430.0, 20.0, LIGHTGRAY);
+            }
             _ => {
                 let [st, size, gap, col] = self.cross;
                 self.cross[0] = (st as i32 + row(0, format!("Forma: {}", STYLES[st]))).rem_euclid(4) as usize;
@@ -169,6 +178,31 @@ impl Settings {
             self.save();
         }
         back
+    }
+}
+
+#[derive(Default, Clone, Copy)]
+pub struct Stats {
+    pub seconds: f64,
+    pub kills: u64,
+    pub deaths: u64,
+    pub headshots: u64,
+    pub shots: u64,
+}
+impl Stats {
+    pub fn load() -> Self {
+        let v: Vec<f64> = std::fs::read_to_string("quacher.stats").unwrap_or_default()
+            .split_whitespace().filter_map(|s| s.parse().ok()).collect();
+        Self {
+            seconds: *v.first().unwrap_or(&0.0),
+            kills: *v.get(1).unwrap_or(&0.0) as u64,
+            deaths: *v.get(2).unwrap_or(&0.0) as u64,
+            headshots: *v.get(3).unwrap_or(&0.0) as u64,
+            shots: *v.get(4).unwrap_or(&0.0) as u64,
+        }
+    }
+    pub fn save(&self) {
+        let _ = std::fs::write("quacher.stats", format!("{} {} {} {} {}", self.seconds, self.kills, self.deaths, self.headshots, self.shots));
     }
 }
 
