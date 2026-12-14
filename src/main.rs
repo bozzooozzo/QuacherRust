@@ -321,6 +321,33 @@ async fn main() {
             yaw -= pad_look_x * set.pad_sens * 2.0 * get_frame_time();
             pitch = (pitch + pad_look_y * if set.pad_invert { 1.0 } else { -1.0 } * set.pad_sens * 1.8 * get_frame_time()).clamp(-1.55, 1.55);
         }
+        #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+        let pad_connected = controller.as_ref().is_some_and(|g| g.gamepads().any(|(_, p)| p.is_connected()));
+        #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
+        let pad_connected = false;
+        if grabbed && ((pad_connected && set.aim_pad) || (!pad_connected && set.aim_mouse)) {
+            let my_id_for_aim = s.client.as_ref().map_or(0, |c| c.id);
+            if let Some(origin) = s.world.actors.iter().find(|a| a.id == my_id_for_aim).map(|a| a.body.pos + vec3(0.0, 46.0, 0.0)) {
+                let max_angle = if pad_connected { 0.22 } else { 0.12 };
+                let target = s.world.actors.iter().filter(|a| a.id != my_id_for_aim && a.hp > 0 && a.dead <= 0.0)
+                    .filter_map(|a| {
+                        let d = a.body.pos + vec3(0.0, 34.0, 0.0) - origin;
+                        let horizontal = (d.x * d.x + d.z * d.z).sqrt();
+                        let target_yaw = d.z.atan2(d.x);
+                        let target_pitch = d.y.atan2(horizontal);
+                        let dy = (target_yaw - yaw + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+                        let dp = target_pitch - pitch;
+                        let angle = (dy * dy + dp * dp).sqrt();
+                        (angle < max_angle && d.length() < 1800.0).then_some((angle, dy, dp))
+                    }).min_by(|a, b| a.0.total_cmp(&b.0));
+                if let Some((_, dy, dp)) = target {
+                    let strength = set.aim_strength * if pad_connected { 0.55 } else { 0.28 };
+                    let blend = (get_frame_time() * strength * 5.0).clamp(0.0, 0.08);
+                    yaw += dy * blend;
+                    pitch = (pitch + dp * blend).clamp(-1.55, 1.55);
+                }
+            }
+        }
         set.auto_hop ^= is_key_pressed(KeyCode::H) && !set.keys.contains(&KeyCode::H);
         let auto_hop = set.auto_hop;
         let online = s.server.is_some() || s.client.is_some();

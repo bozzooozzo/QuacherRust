@@ -37,8 +37,10 @@ pub fn backdrop() {
 
 /// Pannello scuro con bordo accentato.
 pub fn panel(x: f32, y: f32, w: f32, h: f32) {
-    draw_rectangle(x, y, w, h, Color::new(0.04, 0.05, 0.09, 0.78));
+    draw_rectangle(x + 4.0, y + 5.0, w, h, Color::new(0.0, 0.0, 0.0, 0.32));
+    draw_rectangle(x, y, w, h, Color::new(0.025, 0.035, 0.065, 0.94));
     draw_rectangle(x, y, w, 2.0, ORANGE);
+    draw_rectangle_lines(x, y, w, h, 1.0, Color::new(0.9, 0.55, 0.22, 0.28));
 }
 
 pub fn button(label: &str, x: f32, y: f32, w: f32) -> bool {
@@ -47,15 +49,16 @@ pub fn button(label: &str, x: f32, y: f32, w: f32) -> bool {
     NAV_COUNT.with(|v| v.set(v.get().max(index + 1)));
     let focused = NAV_SELECTED.with(|v| v.get() == index);
     let over = r.contains(mouse_position().into()) || focused;
-    let dx = if over { 8.0 } else { 0.0 };
-    let fill = if over { Color::new(1.0, 0.55, 0.1, 0.95) } else { Color::new(0.1, 0.13, 0.2, 0.9) };
-    draw_rectangle(x + dx + 4.0, y + 4.0, w, 48.0, Color::new(0.0, 0.0, 0.0, 0.4));
+    let dx = if over { 3.0 } else { 0.0 };
+    let fill = if over { Color::new(0.82, 0.36, 0.08, 0.98) } else { Color::new(0.075, 0.095, 0.145, 0.96) };
+    draw_rectangle(x + 3.0, y + 4.0, w, 48.0, Color::new(0.0, 0.0, 0.0, 0.42));
     draw_rectangle(x + dx, y, w, 48.0, fill);
-    draw_rectangle(x + dx, y, 6.0, 48.0, ORANGE);
-    draw_rectangle(x + dx, y, w, 1.0, Color::new(1.0, 1.0, 1.0, 0.25));
-    let size = measure_text(label, None, 28, 1.0);
+    draw_rectangle(x + dx, y, 4.0, 48.0, ORANGE);
+    draw_rectangle(x + dx, y, w, 1.0, Color::new(1.0, 1.0, 1.0, 0.16));
+    let font_size = if w < 115.0 { 22 } else { 25 };
+    let size = measure_text(label, None, font_size, 1.0);
     let tx = x + dx + ((w - size.width) / 2.0).max(8.0);
-    draw_text(label, tx, y + 32.0, 28.0, if over { BLACK } else { WHITE });
+    draw_text(label, tx, y + 31.0, font_size as f32, WHITE);
     (r.contains(mouse_position().into()) && is_mouse_button_pressed(MouseButton::Left)) || (focused && NAV_CONFIRM.with(|v| { let yes = v.get(); v.set(false); yes }))
 }
 
@@ -75,6 +78,9 @@ pub struct Settings {
     pub volume: f32,
     pub pad_sens: f32,
     pub pad_invert: bool,
+    pub aim_mouse: bool,
+    pub aim_pad: bool,
+    pub aim_strength: f32,
     pub keys: [KeyCode; 6],
     cross: [usize; 4], // stile, dimensione, spazio, colore
     waiting: Option<usize>,
@@ -93,7 +99,7 @@ impl Settings {
             }
         }
         let cross = [g(12, 0.0) as usize % 4, (g(13, 6.0) as usize).clamp(1, 20), (g(14, 4.0) as usize).min(15), g(15, 0.0) as usize % 5];
-        Settings { sens: g(0, 3.0), auto_hop: g(1, 1.0) > 0.0, speed: g(2, 1.0) > 0.0, fov: g(3, 90.0), fullscreen: g(4, 0.0) > 0.0, volume: g(5, 0.3), pad_sens: g(16, 1.0).clamp(0.3, 3.0), pad_invert: g(17, 0.0) > 0.0, keys, cross, waiting: None, tab: 0 }
+        Settings { sens: g(0, 3.0), auto_hop: g(1, 1.0) > 0.0, speed: g(2, 1.0) > 0.0, fov: g(3, 90.0), fullscreen: g(4, 0.0) > 0.0, volume: g(5, 0.3), pad_sens: g(16, 1.0).clamp(0.3, 3.0), pad_invert: g(17, 0.0) > 0.0, aim_mouse: g(18, 0.0) > 0.0, aim_pad: g(19, 1.0) > 0.0, aim_strength: g(20, 0.45).clamp(0.1, 1.0), keys, cross, waiting: None, tab: 0 }
     }
 
     pub fn crosshair(&self, x: f32, y: f32) {
@@ -120,7 +126,7 @@ impl Settings {
         for c in self.cross {
             s += &format!(" {c}");
         }
-        s += &format!(" {} {}", self.pad_sens, self.pad_invert as u8);
+        s += &format!(" {} {} {} {} {}", self.pad_sens, self.pad_invert as u8, self.aim_mouse as u8, self.aim_pad as u8, self.aim_strength);
         let _ = std::fs::write("quacher.cfg", s);
     }
 
@@ -151,7 +157,8 @@ impl Settings {
                 self.sens = (self.sens + row(0, format!("Sensibilità: {:.2}", self.sens)) as f32 * 0.25).clamp(0.25, 12.0);
                 self.auto_hop ^= row(1, format!("Autohop: {}", on(self.auto_hop))) != 0;
                 self.speed ^= row(2, format!("Mostra velocità: {}", on(self.speed))) != 0;
-                if button(&format!("Nome giocatore: {}", profile.name), 540.0, 390.0, 250.0) {
+                self.aim_mouse ^= row(3, format!("Mira assistita mouse: {}", on(self.aim_mouse))) != 0;
+                if button(&format!("Nome giocatore: {}", profile.name), 540.0, 450.0, 250.0) {
                     profile.begin_edit();
                 }
             }
@@ -184,10 +191,11 @@ impl Settings {
             5 => {
                 self.pad_sens = (self.pad_sens + row(0, format!("Sensibilità stick: {:.1}", self.pad_sens)) as f32 * 0.1).clamp(0.3, 3.0);
                 self.pad_invert ^= row(1, format!("Inverti asse verticale: {}", on(self.pad_invert))) != 0;
-                draw_text("MOVIMENTO  ·  Stick sinistro", 60.0, 390.0, 22.0, GOLD);
-                draw_text("MIRA  ·  Stick destro", 60.0, 425.0, 22.0, GOLD);
-                draw_text("FUOCO  ·  Grilletto destro", 60.0, 460.0, 22.0, GOLD);
-                draw_text("SALTO  ·  A / X", 60.0, 495.0, 22.0, GOLD);
+                self.aim_pad ^= row(2, format!("Mira assistita controller: {}", on(self.aim_pad))) != 0;
+                self.aim_strength = (self.aim_strength + row(3, format!("Intensità mira: {:.0}%", self.aim_strength * 100.0)) as f32 * 0.05).clamp(0.1, 1.0);
+                draw_text("MOVIMENTO · Stick sinistro", 60.0, 450.0, 20.0, GOLD);
+                draw_text("MIRA · Stick destro | FUOCO · RT", 60.0, 480.0, 20.0, GOLD);
+                draw_text("SALTO · A / X", 60.0, 510.0, 20.0, GOLD);
             }
             6 => {
                 let stats = Stats::load();

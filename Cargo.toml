@@ -1,6 +1,6 @@
 [package]
 name = "quacher"
-version = "0.1.0"
+version = "0.2.3"
 edition = "2024"
 default-run = "quacher"
 
@@ -12,8 +12,8 @@ sha2 = "0.10"
 [package.metadata.android]
 package_name = "com.audie.quacher"
 label = "Quacher"
-version_code = 1
-version_name = "0.1.0"
+version_code = 3
+version_name = "0.2.3"
 min_sdk_version = 26
 android_version = 35
 target_sdk_version = 35
