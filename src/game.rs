@@ -738,6 +738,7 @@ mod gameplay_regression_tests {
         let victim = w.add(false);
         let i = w.actors.iter().position(|a| a.id == victim).unwrap();
         w.actors[0].body.pos = vec3(0.0, 0.0, 0.0);
+        w.actors[0].body.on_ground = true;
         w.actors[0].yaw = 0.0;
         w.actors[0].pitch = 0.0;
         w.actors[0].weapon = 8;
