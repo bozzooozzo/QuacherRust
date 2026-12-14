@@ -224,6 +224,7 @@ pub struct Editor {
     tool: usize,
     base: i32,
     height: i32,
+    material: usize,
     start: Option<(i32, i32)>,
 }
 
@@ -231,7 +232,7 @@ impl Editor {
     pub fn open(slot: usize) -> Self {
         let t = std::fs::read_to_string(format!("maps/custom{slot}.map")).unwrap_or_default();
         let items = t.split(';').filter(|s| !s.is_empty()).map(String::from).collect();
-        Editor { items, slot, tool: 0, base: 0, height: 4, start: None }
+        Editor { items, slot, tool: 0, base: 0, height: 4, material: 0, start: None }
     }
 
     fn save(&self) {
@@ -251,8 +252,9 @@ impl Editor {
         for item in &self.items {
             let p: Vec<&str> = item.split_whitespace().collect();
             let n: Vec<f32> = p.iter().skip(1).filter_map(|v| v.parse().ok()).collect();
-            if n.len() == 6 {
-                let c = if p[0] == "r" { BLUE } else { BROWN };
+            if n.len() >= 6 {
+                let material = n.get(6).copied().unwrap_or(0.0) as usize;
+                let c = [BROWN, DARKGREEN, GRAY, PURPLE, GOLD, SKYBLUE, DARKGRAY, ORANGE, BEIGE][material.min(8)];
                 let (x, y, w, h) = (ox + n[0] * cell, oy + n[2] * cell, n[3] * cell, n[5] * cell);
                 draw_rectangle(x, y, w, h, c);
                 draw_rectangle_lines(x, y, w, h, 2.0, BLACK);
@@ -263,10 +265,9 @@ impl Editor {
         }
         let k = |key| is_key_pressed(key);
         for (i, key) in [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3].into_iter().enumerate() {
-            if k(key) {
-                self.tool = i;
-            }
+            if k(key) { self.tool = i; }
         }
+        if k(KeyCode::M) { self.material = (self.material + 1) % 9; }
         self.height = (self.height + k(KeyCode::Up) as i32 - k(KeyCode::Down) as i32).clamp(1, 16);
         self.base = (self.base + k(KeyCode::PageUp) as i32 - k(KeyCode::PageDown) as i32).clamp(0, 12);
         if inside && is_mouse_button_pressed(MouseButton::Left) {
@@ -282,7 +283,7 @@ impl Editor {
             draw_rectangle_lines(ox + x as f32 * cell, oy + z as f32 * cell, w as f32 * cell, d as f32 * cell, 3.0, ORANGE);
             if is_mouse_button_released(MouseButton::Left) {
                 let kind = if self.tool == 1 { "r" } else { "b" };
-                self.items.push(format!("{kind} {x} {} {z} {w} {} {d}", self.base, self.height));
+                self.items.push(format!("{kind} {x} {} {z} {w} {} {d} {}", self.base, self.height, self.material + 1));
                 self.start = None;
             }
         }
@@ -303,23 +304,28 @@ impl Editor {
                 self.items.remove(i);
             }
         }
-        let tool = ["blocco", "rampa (lungo X)", "spawn"][self.tool];
-        let help = [format!("Slot: Custom {}", self.slot), format!("Strumento: {tool}"), format!("Base {} / altezza {}", self.base, self.height),
-            "1 blocco  2 rampa  3 spawn".into(), "Trascina per disegnare".into(), "Su/Giù altezza".into(), "PagSu/PagGiù base".into(), "Destro: cancella".into(), "Z: annulla ultimo".into()];
+        let tool = ["blocco", "rampa", "spawn"][self.tool];
+        let help = [format!("Slot: Custom {}", self.slot), format!("Strumento: {tool}"), format!("Materiale: {}", ["Cemento", "Legno", "Pietra", "Neon", "Oro", "Vetro", "Metallo", "Mattone", "Tecnico"][self.material]), format!("Base {} / altezza {}", self.base, self.height),
+            "1 blocco  2 rampa  3 spawn".into(), "Trascina per disegnare".into(), "Su/Giù altezza".into(), "PagSu/PagGiù base".into(), "M: cambia materiale".into(), "Destro: cancella · Z annulla".into()];
         for (i, line) in help.iter().enumerate() {
             draw_text(line, 12.0, 30.0 + i as f32 * 26.0, 22.0, WHITE);
         }
-        if button("Cambia slot", 12.0, 270.0, 220.0) {
+        panel(12.0, 285.0, 250.0, 230.0);
+        if button("▰  Blocco", 22.0, 300.0, 220.0) { self.tool = 0; }
+        if button("◢  Rampa", 22.0, 354.0, 220.0) { self.tool = 1; }
+        if button("◎  Spawn", 22.0, 408.0, 220.0) { self.tool = 2; }
+        if button("Materiale  ↻", 22.0, 462.0, 220.0) { self.material = (self.material + 1) % 9; }
+        if button("Cambia slot", 12.0, 530.0, 220.0) {
             *self = Self::open(self.slot % 4 + 1);
         }
-        if button("Salva", 12.0, 325.0, 220.0) {
+        if button("Salva", 12.0, 585.0, 220.0) {
             self.save();
         }
-        if button("Salva e prova", 12.0, 380.0, 220.0) {
+        if button("Salva e prova", 12.0, 640.0, 220.0) {
             self.save();
             return 2;
         }
-        button("Esci", 12.0, 435.0, 220.0) as u8
+        button("Esci", 12.0, 695.0, 220.0) as u8
     }
 }
 
