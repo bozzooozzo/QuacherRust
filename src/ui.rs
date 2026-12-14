@@ -208,12 +208,12 @@ impl Editor {
     /// Vista dall'alto. 0 = resta, 1 = esci, 2 = prova la mappa.
     pub fn frame(&mut self) -> u8 {
         clear_background(Color::new(0.08, 0.09, 0.12, 1.0));
-        let cell = (screen_height() - 20.0) / 80.0;
-        let (ox, oy) = (300.0 + cell * 40.0, 10.0 + cell * 40.0);
+        let cell = (screen_height() - 20.0) / 112.0;
+        let (ox, oy) = (300.0 + cell * 56.0, 10.0 + cell * 56.0);
         let m = mouse_position();
         let at = (((m.0 - ox) / cell).floor() as i32, ((m.1 - oy) / cell).floor() as i32);
-        let inside = at.0.abs() < 40 && at.1.abs() < 40;
-        draw_rectangle_lines(ox - 40.0 * cell, oy - 40.0 * cell, 80.0 * cell, 80.0 * cell, 2.0, GRAY);
+        let inside = at.0.abs() < 56 && at.1.abs() < 56;
+        draw_rectangle_lines(ox - 56.0 * cell, oy - 56.0 * cell, 112.0 * cell, 112.0 * cell, 2.0, GRAY);
         for item in &self.items {
             let p: Vec<&str> = item.split_whitespace().collect();
             let n: Vec<f32> = p.iter().skip(1).filter_map(|v| v.parse().ok()).collect();
