@@ -2,7 +2,7 @@ use crate::physics::{trace, Brush, Input, Player, TICK};
 use macroquad::math::{vec3, Vec3};
 use macroquad::rand::gen_range;
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Mode { Practice, Deathmatch, Host }
 
 #[derive(Default)]
