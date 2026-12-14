@@ -763,6 +763,19 @@ mod gameplay_regression_tests {
     }
 
     #[test]
+    fn le_munizioni_vengono_consumate_e_bloccano_il_fuoco_a_zero() {
+        let mut w = World::new(Mode::Host);
+        w.actors[0].weapon = 3;
+        w.actors[0].ammo[3] = 2;
+        w.shoot(0);
+        assert_eq!(w.actors[0].ammo[3], 1);
+        assert_eq!(w.actors[0].shots_fired, 1);
+        w.actors[0].ammo[3] = 0;
+        w.shoot(0);
+        assert_eq!(w.actors[0].shots_fired, 1);
+    }
+
+    #[test]
     fn boost_ha_ricarica_indipendente_dal_fuoco_primario() {
         let mut w = World::new(Mode::Host);
         w.start = 0.0;
