@@ -77,18 +77,19 @@ pub fn touch_input(settings: &Settings, previous: &mut std::collections::HashMap
     if !enabled { previous.clear(); return TouchInput::default(); }
     let (w, h) = (screen_width(), screen_height());
     let unit = w.min(h);
-    let radius = unit * 0.105 * settings.touch_size;
-    let button_r = unit * 0.060 * settings.touch_size;
+    let radius = unit * 0.135 * settings.touch_size;
+    let button_r = unit * 0.085 * settings.touch_size;
     let joy = vec2(w * settings.touch_move_x, h * settings.touch_move_y);
     let fire = vec2(w * settings.touch_buttons_x, h * settings.touch_buttons_y);
     let jump = vec2(w * settings.touch_jump_x, h * settings.touch_jump_y);
     let weapon = vec2(w * settings.touch_weapon_x, h * settings.touch_weapon_y);
-    let pause = vec2(w - 46.0, 42.0);
+    let pause = vec2(w - 62.0, 62.0);
     let mut result = TouchInput::default();
     let mut current = std::collections::HashMap::new();
     for touch in touches() {
         if matches!(touch.phase, TouchPhase::Ended | TouchPhase::Cancelled) { continue; }
         let p = touch.position;
+        let is_new_touch = !previous.contains_key(&touch.id);
         current.insert(touch.id, p);
         let djoy = p.distance(joy);
         if p.x < w * 0.48 && djoy < radius * 1.65 {
@@ -100,9 +101,9 @@ pub fn touch_input(settings: &Settings, previous: &mut std::collections::HashMap
         } else if p.distance(jump) < button_r * 1.2 {
             result.jump = true;
         } else if p.distance(weapon) < button_r * 1.2 {
-            result.weapon |= touch.phase == TouchPhase::Started;
-        } else if p.distance(pause) < 34.0 {
-            result.pause |= touch.phase == TouchPhase::Started;
+            result.weapon |= touch.phase == TouchPhase::Started && is_new_touch;
+        } else if p.distance(pause) < 52.0 {
+            result.pause |= touch.phase == TouchPhase::Started && is_new_touch;
         } else if p.x > w * 0.48 {
             if let Some(old) = previous.get(&touch.id) {
                 let delta = p - *old;
@@ -135,12 +136,13 @@ pub fn draw_touch_controls(settings: &Settings, input: TouchInput) {
     for (p, label, active) in [(fire, "FUOCO", input.fire), (jump, "SALTO", input.jump), (weapon, "ARMA", false)] {
         draw_circle(p.x, p.y, button_r, if active { Color::new(0.95, 0.38, 0.08, (alpha + 0.25).min(1.0)) } else { base });
         draw_circle_lines(p.x, p.y, button_r, 2.5, edge);
-        let size = measure_text(label, None, 15, 1.0);
-        draw_text(label, p.x - size.width * 0.5, p.y + 5.0, 15.0, WHITE);
+        let font_size = (20.0 * settings.touch_size).round().clamp(16.0, 36.0) as u16;
+        let size = measure_text(label, None, font_size, 1.0);
+        draw_text(label, p.x - size.width * 0.5, p.y + font_size as f32 * 0.32, font_size as f32, WHITE);
     }
-    draw_circle(w - 46.0, 42.0, 26.0, base);
-    draw_circle_lines(w - 46.0, 42.0, 26.0, 2.0, edge);
-    draw_text("Ⅱ", w - 54.0, 50.0, 22.0, WHITE);
+    draw_circle(w - 62.0, 62.0, 42.0, base);
+    draw_circle_lines(w - 62.0, 62.0, 42.0, 3.0, edge);
+    draw_text("Ⅱ", w - 76.0, 76.0, 34.0, WHITE);
 }
 
 pub const ACTIONS: [&str; 6] = ["Avanti", "Indietro", "Sinistra", "Destra", "Salto", "Ultima arma"];
@@ -201,7 +203,7 @@ impl Settings {
             }
         }
         let cross = [g(12, 0.0) as usize % 4, (g(13, 6.0) as usize).clamp(1, 20), (g(14, 4.0) as usize).min(15), g(15, 0.0) as usize % 5];
-        Settings { sens: g(0, 3.0), auto_hop: g(1, 1.0) > 0.0, speed: g(2, 1.0) > 0.0, fov: g(3, 90.0), fullscreen: g(4, 0.0) > 0.0, volume: g(5, 0.3), pad_sens: g(16, 1.0).clamp(0.3, 3.0), pad_invert: g(17, 0.0) > 0.0, aim_mouse: g(18, 0.0) > 0.0, aim_pad: g(19, 1.0) > 0.0, aim_strength: g(20, 0.45).clamp(0.1, 1.0), keys, cross, waiting: None, tab: 0, touch_size: g(21, 1.0).clamp(0.65, 1.6), touch_opacity: g(22, 0.45).clamp(0.05, 1.0), touch_move_x: g(23, 0.15).clamp(0.07, 0.4), touch_move_y: g(24, 0.80).clamp(0.45, 0.95), touch_buttons_x: g(25, 0.88).clamp(0.55, 0.95), touch_buttons_y: g(26, 0.80).clamp(0.45, 0.95), aim_touch: g(27, 1.0) > 0.0, touch_auto_jump: g(28, 0.0) > 0.0, touch_fov: g(29, 105.0).clamp(80.0, 120.0), touch_jump_x: g(30, 0.76).clamp(0.05, 0.95), touch_jump_y: g(31, 0.88).clamp(0.05, 0.95), touch_weapon_x: g(32, 0.88).clamp(0.05, 0.95), touch_weapon_y: g(33, 0.56).clamp(0.05, 0.95), touch_editor: false, touch_drag: None }
+        Settings { sens: g(0, 3.0), auto_hop: g(1, 1.0) > 0.0, speed: g(2, 1.0) > 0.0, fov: g(3, 90.0), fullscreen: g(4, 0.0) > 0.0, volume: g(5, 0.3), pad_sens: g(16, 1.0).clamp(0.3, 3.0), pad_invert: g(17, 0.0) > 0.0, aim_mouse: g(18, 0.0) > 0.0, aim_pad: g(19, 1.0) > 0.0, aim_strength: g(20, 0.45).clamp(0.1, 1.0), keys, cross, waiting: None, tab: 0, touch_size: g(21, 1.35).clamp(0.85, 2.4), touch_opacity: g(22, 0.45).clamp(0.05, 1.0), touch_move_x: g(23, 0.15).clamp(0.07, 0.4), touch_move_y: g(24, 0.80).clamp(0.45, 0.95), touch_buttons_x: g(25, 0.88).clamp(0.55, 0.95), touch_buttons_y: g(26, 0.80).clamp(0.45, 0.95), aim_touch: g(27, 1.0) > 0.0, touch_auto_jump: g(28, 0.0) > 0.0, touch_fov: g(29, 105.0).clamp(80.0, 120.0), touch_jump_x: g(30, 0.76).clamp(0.05, 0.95), touch_jump_y: g(31, 0.88).clamp(0.05, 0.95), touch_weapon_x: g(32, 0.88).clamp(0.05, 0.95), touch_weapon_y: g(33, 0.56).clamp(0.05, 0.95), touch_editor: false, touch_drag: None }
     }
 
     pub fn crosshair(&self, x: f32, y: f32) {
@@ -318,7 +320,7 @@ impl Settings {
                     draw_text(&label, 60.0, y + 28.0, 25.0, WHITE);
                     button(" -", 440.0, y, 50.0) as i32 * -1 + button(" +", 500.0, y, 50.0) as i32
                 };
-                self.touch_size = (self.touch_size + compact(0, format!("Dimensione: {:.0}%", self.touch_size * 100.0)) as f32 * 0.1).clamp(0.65, 1.6);
+                self.touch_size = (self.touch_size + compact(0, format!("Dimensione: {:.0}%", self.touch_size * 100.0)) as f32 * 0.15).clamp(0.85, 2.4);
                 self.touch_opacity = (self.touch_opacity + compact(1, format!("Opacità: {:.0}%", self.touch_opacity * 100.0)) as f32 * 0.05).clamp(0.05, 1.0);
                 self.touch_auto_jump ^= compact(2, format!("Autojump: {}", on(self.touch_auto_jump))) != 0;
                 self.touch_fov = (self.touch_fov + compact(3, format!("FOV mobile: {:.0}°", self.touch_fov)) as f32 * 5.0).clamp(80.0, 120.0);
@@ -330,7 +332,7 @@ impl Settings {
                 if self.touch_editor {
                     let (w, h) = (screen_width(), screen_height());
                     let unit = w.min(h);
-                    let rr = unit * 0.065 * self.touch_size;
+                    let rr = unit * 0.085 * self.touch_size;
                     let positions = [
                         vec2(w * self.touch_move_x, h * self.touch_move_y),
                         vec2(w * self.touch_buttons_x, h * self.touch_buttons_y),
