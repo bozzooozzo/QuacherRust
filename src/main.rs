@@ -373,7 +373,7 @@ async fn main() {
             }
             if a.flash > 0.0 && (a.weapon == 1 || a.weapon == 2 || a.weapon == 7 || a.weapon == 8) {
                 let from = p + vec3(0.0, 46.0, 0.0);
-                let (len, col) = if a.weapon == 8 { (5000.0, VIOLET) } else if a.weapon == 7 { (600.0, SKYBLUE) } else { (900.0, YELLOW) };
+                let (len, col) = if a.weapon == 8 { (5000.0, PURPLE) } else if a.weapon == 7 { (600.0, SKYBLUE) } else { (900.0, YELLOW) };
                 let dir = look(a.yaw, a.pitch);
                 let end = from + dir * len * physics::trace(from, from + dir * len, Vec3::ZERO, &s.world.map).0;
                 draw_line_3d(from + dir * 24.0, end, col);
