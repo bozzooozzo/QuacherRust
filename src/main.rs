@@ -94,6 +94,7 @@ async fn main() {
     let mut loadout_open = false;
 
     let mut set = ui::Settings::load();
+    let mut profile = ui::PlayerProfile::load();
     let mut stats = ui::Stats::load();
     let mut last_stats_save = 0.0f64;
     let mut last_shots = 0u64;
@@ -118,6 +119,7 @@ async fn main() {
     let (mut room_code, mut joining, mut ended) = (String::new(), false, None::<f64>);
     let mut parts = fx::Particles::default();
     let (mut last_seq, mut marker, mut notice, mut voting) = (0u32, (0.0f64, false), (0.0f64, ""), false);
+    let mut damage_flash = 0.0f32;
 
     let mut spawn_seen = 0;
     loop {
@@ -125,6 +127,7 @@ async fn main() {
         if is_key_pressed(KeyCode::F11) || alt_enter {
             set.toggle_fullscreen();
         }
+        if profile.open { profile.menu(); next_frame().await; continue; }
         let Some(s) = session.as_mut() else {
             if let Some(e) = editor.as_mut() {
                 match e.frame() {
@@ -141,7 +144,7 @@ async fn main() {
                 continue;
             }
             if settings_open {
-                settings_open = !set.menu();
+                settings_open = !set.menu(&mut profile);
                 next_frame().await;
                 continue;
             }
@@ -206,7 +209,7 @@ async fn main() {
             voting_category = None;
             lobby = None;
             room_code.clear();
-            let choice = draw::menu(&ip, &error);
+            let choice = draw::menu(&ip, &error, &profile.name);
             // Ctrl+V incolla il codice dell'amico
             if (is_key_down(KeyCode::LeftControl) || is_key_down(KeyCode::RightControl)) && is_key_pressed(KeyCode::V) {
                 if let Some(t) = macroquad::miniquad::window::clipboard_get() {
@@ -254,6 +257,7 @@ async fn main() {
         };
 
         stats.seconds += get_frame_time() as f64;
+        damage_flash = (damage_flash - get_frame_time() * 2.2).max(0.0);
         if get_time() - last_stats_save > 4.0 { stats.save(); last_stats_save = get_time(); }
         if is_key_pressed(KeyCode::Escape) {
             grabbed = !grabbed;
@@ -468,7 +472,7 @@ async fn main() {
                     notice = (get_time(), "HEADSHOT");
                 }
             }
-            if e.on == my_id { heard[fx::HURT] = true; }
+            if e.on == my_id { heard[fx::HURT] = true; damage_flash = 1.0; }
         }
         last_seq = s.world.events.iter().map(|e| e.seq).fold(last_seq, u32::max);
         for (i, on) in heard.iter().enumerate() {
@@ -486,6 +490,18 @@ async fn main() {
             draw::viewmodel(eye, yaw, pitch, weapon, a.flash, a.walk, a.amp * (1.0 - a.air), raise);
         }
         set_default_camera();
+        // Vignettatura rossa periferica, breve e discreta quando subisci danno.
+        if damage_flash > 0.0 {
+            for i in 0..9 {
+                let edge = i as f32 * 7.0;
+                let alpha = damage_flash * (0.055 - i as f32 * 0.0045).max(0.012);
+                let col = Color::new(0.72, 0.015, 0.025, alpha);
+                draw_rectangle(0.0, edge, screen_width(), 7.5, col);
+                draw_rectangle(0.0, screen_height() - edge - 7.5, screen_width(), 7.5, col);
+                draw_rectangle(edge, 0.0, 7.5, screen_height(), col);
+                draw_rectangle(screen_width() - edge - 7.5, 0.0, 7.5, screen_height(), col);
+            }
+        }
         // Suoni di armi e salti
         if let Some(a) = s.world.actors.iter().find(|a| a.id == my_id) {
             let now = a.flash > 0.0;
@@ -539,7 +555,7 @@ async fn main() {
             rows.sort_by(|a, b| b.kills.cmp(&a.kills).then(b.frags.cmp(&a.frags)));
             for (i, a) in rows.iter().take(14).enumerate() {
                 let y = 138.0 + i as f32 * 34.0;
-                let who = if a.id == my_id { "Tu".to_string() } else { format!("{}{}", if a.bot { "BOT " } else { "Player " }, a.id) };
+                let who = if a.id == my_id { profile.name.clone() } else { format!("{}{}", if a.bot { "BOT " } else { "Player " }, a.id) };
                 let hs = if a.kills > 0 { a.headshots as f32 * 100.0 / a.kills as f32 } else { 0.0 };
                 draw_text(&who, x + 20.0, y, 21.0, if a.id == my_id { GOLD } else { WHITE });
                 draw_text(&a.kills.to_string(), x + w - 245.0, y, 21.0, WHITE);
