@@ -412,6 +412,15 @@ async fn main() {
             // Interpolazione: niente scatti per i giocatori in rete.
             let target = a.body.pos;
             let p = if a.seen.distance(target) > 150.0 { target } else { a.seen.lerp(target, (get_frame_time() * 25.0).min(1.0)) };
+            // Proiezione sul pavimento: ombra più larga e trasparente durante i salti.
+            let shadow_from = p + vec3(0.0, 3.0, 0.0);
+            let shadow_to = shadow_from - vec3(0.0, 1200.0, 0.0);
+            let (shadow_fraction, _) = physics::trace(shadow_from, shadow_to, Vec3::ZERO, &s.world.map);
+            if shadow_fraction < 1.0 {
+                let floor = shadow_from.lerp(shadow_to, shadow_fraction) + vec3(0.0, 0.12, 0.0);
+                let altitude = (p.y - floor.y).max(0.0);
+                draw::shadow(floor, 20.0 + altitude * 0.12, 0.22 / (1.0 + altitude / 280.0));
+            }
             draw::animate(a, p, get_frame_time());
             if a.id != my_id && a.dead < 1.5 {
                 draw::soldier(p, a);
