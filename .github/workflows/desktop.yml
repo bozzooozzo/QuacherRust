@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [feature/controller-android-touch-aim-assist]
+    branches: [main, feature/controller-android-touch-aim-assist, release/0.2.3-security]
     paths:
       - "Cargo.toml"
       - "Cargo.lock"
