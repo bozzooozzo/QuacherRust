@@ -1,4 +1,24 @@
 use macroquad::prelude::*;
+use std::cell::Cell;
+
+thread_local! {
+    static NAV_INDEX: Cell<usize> = const { Cell::new(0) };
+    static NAV_SELECTED: Cell<usize> = const { Cell::new(0) };
+    static NAV_COUNT: Cell<usize> = const { Cell::new(1) };
+    static NAV_CONFIRM: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Aggiorna la navigazione dei menu con il D-pad e il tasto di conferma del controller.
+pub fn begin_ui_frame(up: bool, down: bool, confirm: bool) {
+    let count = NAV_COUNT.with(Cell::get).max(1);
+    NAV_SELECTED.with(|v| {
+        let current = v.get().min(count - 1);
+        v.set(if up { (current + count - 1) % count } else if down { (current + 1) % count } else { current });
+    });
+    NAV_INDEX.with(|v| v.set(0));
+    NAV_COUNT.with(|v| v.set(0));
+    NAV_CONFIRM.with(|v| v.set(confirm));
+}
 
 /// Sfondo sfumato con linee diagonali in movimento.
 pub fn backdrop() {
@@ -23,7 +43,10 @@ pub fn panel(x: f32, y: f32, w: f32, h: f32) {
 
 pub fn button(label: &str, x: f32, y: f32, w: f32) -> bool {
     let r = Rect::new(x, y, w, 48.0);
-    let over = r.contains(mouse_position().into());
+    let index = NAV_INDEX.with(|v| { let n = v.get(); v.set(n + 1); n });
+    NAV_COUNT.with(|v| v.set(v.get().max(index + 1)));
+    let focused = NAV_SELECTED.with(|v| v.get() == index);
+    let over = r.contains(mouse_position().into()) || focused;
     let dx = if over { 8.0 } else { 0.0 };
     let fill = if over { Color::new(1.0, 0.55, 0.1, 0.95) } else { Color::new(0.1, 0.13, 0.2, 0.9) };
     draw_rectangle(x + dx + 4.0, y + 4.0, w, 48.0, Color::new(0.0, 0.0, 0.0, 0.4));
@@ -33,7 +56,7 @@ pub fn button(label: &str, x: f32, y: f32, w: f32) -> bool {
     let size = measure_text(label, None, 28, 1.0);
     let tx = x + dx + ((w - size.width) / 2.0).max(8.0);
     draw_text(label, tx, y + 32.0, 28.0, if over { BLACK } else { WHITE });
-    over && is_mouse_button_pressed(MouseButton::Left)
+    (r.contains(mouse_position().into()) && is_mouse_button_pressed(MouseButton::Left)) || (focused && NAV_CONFIRM.with(|v| { let yes = v.get(); v.set(false); yes }))
 }
 
 pub const ACTIONS: [&str; 6] = ["Avanti", "Indietro", "Sinistra", "Destra", "Salto", "Ultima arma"];
