@@ -295,7 +295,7 @@ impl Editor {
             let hit = self.items.iter().rposition(|item| {
                 let n: Vec<i32> = item.split_whitespace().skip(1).filter_map(|v| v.parse().ok()).collect();
                 match n[..] {
-                    [x, _, z, w, _, d] => at.0 >= x && at.0 < x + w && at.1 >= z && at.1 < z + d,
+                    [x, _, z, w, _, d, ..] => at.0 >= x && at.0 < x + w && at.1 >= z && at.1 < z + d,
                     [x, z] => (at.0 - x).abs() <= 1 && (at.1 - z).abs() <= 1,
                     _ => false,
                 }
