@@ -1,4 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod chat;
 mod draw;
 mod fx;
 mod game;
@@ -90,6 +91,7 @@ async fn main() {
     }
     rand::srand(macroquad::miniquad::date::now() as u64);
     let mut session: Option<Session> = None;
+    let mut global_chat = chat::ChatClient::new();
     let (mut ip, mut error) = (String::new(), String::new());
     let (mut yaw, mut pitch, mut acc) = (std::f32::consts::FRAC_PI_2, 0.0f32, 0.0f32);
     let (mut wheel, mut click, mut grabbed) = (false, false, false);
@@ -301,15 +303,23 @@ async fn main() {
             continue;
         };
 
+        #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+        if is_key_pressed(KeyCode::Y) {
+            global_chat.toggle();
+            if global_chat.open { grabbed = false; grab(false); }
+        }
+        let chat_consumed_escape = global_chat.frame(&profile.name);
+        if global_chat.open && grabbed { grabbed = false; grab(false); }
+
         stats.seconds += get_frame_time() as f64;
         damage_flash = (damage_flash - get_frame_time() * 2.2).max(0.0);
         if get_time() - last_stats_save > 4.0 { stats.save(); last_stats_save = get_time(); }
-        if is_key_pressed(KeyCode::Escape) || pad_start_edge {
+        if !global_chat.open && !chat_consumed_escape && (is_key_pressed(KeyCode::Escape) || pad_start_edge) {
             grabbed = !grabbed;
             grab(grabbed);
             pause_settings = false;
         }
-        if is_key_pressed(KeyCode::M) && !set.keys.contains(&KeyCode::M) {
+        if !global_chat.open && is_key_pressed(KeyCode::M) && !set.keys.contains(&KeyCode::M) {
             grab(false);
             grabbed = false;
             session = None;
@@ -787,6 +797,9 @@ async fn main() {
                 }
             }
         }
+        global_chat.draw_recent();
+        global_chat.draw_button();
+        global_chat.draw();
         next_frame().await;
     }
 }
