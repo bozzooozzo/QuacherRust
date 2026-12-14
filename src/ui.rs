@@ -77,8 +77,8 @@ pub struct TouchInput {
 }
 
 #[cfg(target_os = "android")]
-pub fn touch_input(settings: &Settings, previous: &mut std::collections::HashMap<u64, Vec2>, enabled: bool) -> TouchInput {
-    if !enabled { previous.clear(); return TouchInput::default(); }
+pub fn touch_input(settings: &Settings, previous: &mut std::collections::HashMap<u64, Vec2>, fire_touches: &mut std::collections::HashSet<u64>, enabled: bool) -> TouchInput {
+    if !enabled { previous.clear(); fire_touches.clear(); return TouchInput::default(); }
     let (w, h) = (screen_width(), screen_height());
     let unit = w.min(h);
     let radius = unit * 0.135 * settings.touch_size;
@@ -96,7 +96,12 @@ pub fn touch_input(settings: &Settings, previous: &mut std::collections::HashMap
         let is_new_touch = !previous.contains_key(&touch.id);
         current.insert(touch.id, p);
         let djoy = p.distance(joy);
-        if p.x < w * 0.48 && djoy < radius * 1.65 {
+        if is_new_touch {
+            if p.distance(fire) < button_r * 1.25 { fire_touches.insert(touch.id); }
+        }
+        if fire_touches.contains(&touch.id) {
+            result.fire = true;
+        } else if p.x < w * 0.48 && djoy < radius * 1.65 {
             let axis = (p - joy) / radius;
             // Convenzione mobile: trascinare verso destra/alto produce destra/avanti.
             result.movement = vec2(axis.x, -axis.y).clamp_length_max(1.0);
@@ -107,19 +112,14 @@ pub fn touch_input(settings: &Settings, previous: &mut std::collections::HashMap
         } else if p.distance(pause) < 52.0 {
             result.pause |= touch.phase == TouchPhase::Started && is_new_touch;
         } else if p.x > w * 0.48 {
-            // Un tocco iniziato nella zona di visuale resta sempre un gesto di mira:
-            // non può diventare fuoco solo perché attraversa il pulsante sparo.
             if let Some(old) = previous.get(&touch.id) {
                 let delta = p - *old;
                 result.look += delta;
             }
-        } else if p.distance(fire) < button_r * 1.25 {
-            // Fuoco solo con una pressione iniziata sul pulsante dedicato,
-            // mai durante un trascinamento della visuale.
-            result.fire = true;
         }
     }
     previous.retain(|id, _| current.contains_key(id));
+    fire_touches.retain(|id| current.contains_key(id));
     previous.extend(current);
     result
 }
