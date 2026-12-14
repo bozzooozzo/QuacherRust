@@ -516,7 +516,8 @@ async fn main() {
                 draw_text(&a.kills.to_string(), x + w - 245.0, y, 21.0, WHITE);
                 draw_text(&a.deaths.to_string(), x + w - 195.0, y, 21.0, WHITE);
                 draw_text(&format!("{hs:.0}%"), x + w - 145.0, y, 21.0, WHITE);
-                draw_text(if a.id == my_id { "0" } else { "—" }, x + w - 85.0, y, 21.0, WHITE);
+                let ping = if a.id == my_id { s.client.as_ref().map_or(0, |c| c.ping_ms) } else { 0 };
+                draw_text(if a.id == my_id || s.server.is_some() && a.id == 0 { format!("{ping} ms").as_str() } else { "—" }, x + w - 85.0, y, 21.0, WHITE);
             }
         }
         if s.client.as_ref().is_some_and(|c| c.last.elapsed().as_secs() >= 3 || c.id == u32::MAX) {
@@ -527,9 +528,6 @@ async fn main() {
         if s.world.time_left >= 0.0 {
             let t = s.world.time_left.ceil() as u32;
             text(&format!("{}:{:02}", t / 60, t % 60), screen_width() / 2.0 - 30.0, 34.0);
-        }
-        if let Some(a) = s.world.actors.iter().find(|a| a.id == my_id && a.armor > 0) {
-            text(&format!("Scudo {}", a.armor), 28.0, screen_height() - 72.0);
         }
         let over = s.world.over();
         if over {
