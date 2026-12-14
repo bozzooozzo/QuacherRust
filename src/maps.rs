@@ -69,6 +69,15 @@ pub fn parse(text: &str) -> (Vec<Brush>, Vec<Vec3>, Vec<(Vec3, Vec3)>) {
     (map, spawns, pads)
 }
 
+/// Categoria usata nei menu e nei sottomenu di selezione.
+pub fn category(name: &str) -> &'static str {
+    if name.starts_with("Custom ") { "Personalizzate" }
+    else if name.contains("surf") || name.contains("Surf") { "Surf" }
+    else if name.contains("competitiva") { "Competitiva" }
+    else if name.contains("vuoto") { "Sandbox" }
+    else { "Arena" }
+}
+
 /// Mappe integrate più quelle salvate dall'editor.
 pub fn all() -> Vec<(String, String)> {
     let mut v: Vec<_> = BUILTIN.iter().map(|(n, t)| (n.to_string(), t.to_string())).collect();
