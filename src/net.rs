@@ -78,6 +78,7 @@ pub struct Server {
     pub nat: Nat,
     pub friends: Vec<SocketAddr>,
     pub votes: std::collections::HashMap<u32, usize>,
+    pub fill_bots: bool,
     frame: u32,
 }
 
@@ -85,7 +86,7 @@ impl Server {
     pub fn new() -> std::io::Result<Self> {
         let socket = UdpSocket::bind(("0.0.0.0", PORT))?;
         socket.set_nonblocking(true)?;
-        Ok(Server { socket, clients: vec![], nat: Nat::new(), friends: vec![], votes: Default::default(), frame: 0 })
+        Ok(Server { socket, clients: vec![], nat: Nat::new(), friends: vec![], votes: Default::default(), fill_bots: true, frame: 0 })
     }
 
     pub fn receive(&mut self, w: &mut World) {
@@ -136,6 +137,19 @@ impl Server {
             }
             alive
         });
+        // Riempie automaticamente i posti liberi con bot, fino a quattro partecipanti.
+        if self.fill_bots {
+            let desired = 4usize.saturating_sub(self.clients.len() + 1);
+            let current = w.actors.iter().filter(|a| a.bot).count();
+            if current < desired {
+                for _ in 0..(desired - current) { w.add(true); }
+            } else if current > desired {
+                let mut remove = current - desired;
+                w.actors.retain(|a| {
+                    if a.bot && remove > 0 { remove -= 1; false } else { true }
+                });
+            }
+        }
     }
 
     /// Mappa scelta dalla maggioranza dei giocatori umani, se c'è.
