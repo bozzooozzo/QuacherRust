@@ -395,7 +395,7 @@ impl Client {
 
     /// Aggiorna il mondo locale con lo stato del server.
     pub fn receive(&mut self, w: &mut World) {
-        let mut buf = [0u8; MAX_DATAGRAM];
+        let mut buf = [0u8; MAX_DATAGRAM + 1];
         while let Ok((len, from)) = self.socket.recv_from(&mut buf) {
             if self.nat.reply(&buf[..len]) || from != self.server {
                 continue;
