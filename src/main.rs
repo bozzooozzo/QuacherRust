@@ -15,7 +15,28 @@ use physics::{Brush, Input, TICK};
 use gilrs::{Axis, Button, Gilrs};
 
 fn window() -> Conf {
-    Conf { window_title: "Quacher".into(), window_width: 1280, window_height: 720, ..Default::default() }
+    Conf { window_title: "Quacher".into(), window_width: 1280, window_height: 720,
+        // VSync spento: il limite lo decide l'impostazione "Limite FPS".
+        platform: macroquad::miniquad::conf::Platform { swap_interval: Some(0), ..Default::default() },
+        ..Default::default() }
+}
+
+/// Aspetta quanto basta per rispettare il limite di FPS.
+fn limit_fps(cap: u32) {
+    use std::time::{Duration, Instant};
+    thread_local!(static LAST: std::cell::Cell<Option<Instant>> = Default::default());
+    LAST.with(|last| {
+        if let (Some(previous), true) = (last.get(), cap > 0) {
+            let next = previous + Duration::from_secs_f64(1.0 / cap as f64);
+            if let Some(wait) = next.checked_duration_since(Instant::now()) {
+                std::thread::sleep(wait.saturating_sub(Duration::from_millis(1)));
+                while Instant::now() < next {
+                    std::hint::spin_loop();
+                }
+            }
+        }
+        last.set(Some(Instant::now()));
+    });
 }
 
 fn grab(on: bool) {
@@ -135,6 +156,7 @@ async fn main() {
     let mut damage_flash = 0.0f32;
 
     let mut spawn_seen = 0;
+    let mut was_lobby = false;
     loop {
         #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
         let (pad_forward, pad_side, pad_look_x, pad_look_y, pad_jump, pad_fire, pad_alt, pad_start, pad_up, pad_down, pad_confirm, pad_weapon, pad_loadout) = {
@@ -143,7 +165,7 @@ async fn main() {
                 while g.next_event().is_some() {}
                 if let Some((_, pad)) = g.gamepads().find(|(_, p)| p.is_connected()) {
                     let dead = |v: f32| if v.abs() < 0.16 { 0.0 } else { v };
-                    values.0 = dead(-pad.value(Axis::LeftStickY));
+                    values.0 = dead(pad.value(Axis::LeftStickY));
                     values.1 = dead(pad.value(Axis::LeftStickX));
                     values.2 = dead(pad.value(Axis::RightStickX));
                     values.3 = dead(pad.value(Axis::RightStickY));
@@ -175,7 +197,7 @@ async fn main() {
         if is_key_pressed(KeyCode::F11) || alt_enter {
             set.toggle_fullscreen();
         }
-        if profile.open && session.is_none() { profile.menu(); next_frame().await; continue; }
+        if profile.open && session.is_none() { profile.menu(); limit_fps(set.fps); next_frame().await; continue; }
         let Some(s) = session.as_mut() else {
             if let Some(e) = editor.as_mut() {
                 match e.frame() {
@@ -188,12 +210,12 @@ async fn main() {
                     }
                     _ => {}
                 }
-                next_frame().await;
+                limit_fps(set.fps); next_frame().await;
                 continue;
             }
             if settings_open {
                 settings_open = !set.menu(&mut profile);
-                next_frame().await;
+                limit_fps(set.fps); next_frame().await;
                 continue;
             }
             if let Some(mode) = picking {
@@ -232,6 +254,7 @@ async fn main() {
                                 let mut world = World::new(mode);
                                 (world.level, world.limit, world.minutes) = (level, limit, minutes as f32);
                                 world.load(text);
+                                world.lobby = mode == Mode::Host;
                                 if draft_mode && mode == Mode::Host { world.start = 15.0; }
                                 session = Some(Session { world, server, client: None });
                             }
@@ -250,10 +273,11 @@ async fn main() {
                     picking = None;
                     map_category = None;
                 }
-                next_frame().await;
+                limit_fps(set.fps); next_frame().await;
                 continue;
             }
             (spawn_seen, last_seq, voting, ended) = (0, 0, false, None);
+            was_lobby = false;
             map_category = None;
             voting_category = None;
             lobby = None;
@@ -291,6 +315,7 @@ async fn main() {
                     Ok(client) => {
                         let mut world = World::new(Mode::Host);
                         world.actors.clear();
+                        world.lobby = true;
                         draft_sent = false;
                         session = Some(Session { world, server: None, client: Some(client) });
                     }
@@ -301,7 +326,7 @@ async fn main() {
                 Some(_) => break,
                 None => {}
             }
-            next_frame().await;
+            limit_fps(set.fps); next_frame().await;
             continue;
         };
 
@@ -318,16 +343,26 @@ async fn main() {
             grabbed = false;
             session = None;
             while get_char_pressed().is_some() {}
-            next_frame().await;
+            limit_fps(set.fps); next_frame().await;
             continue;
         }
+        // In lobby il mouse resta libero; all'avvio si entra subito in gioco.
+        if s.world.lobby {
+            if grabbed { grabbed = false; grab(false); }
+            loadout_open = false;
+        } else if was_lobby {
+            grabbed = true;
+            grab(true);
+            pause_settings = false;
+        }
+        was_lobby = s.world.lobby;
         click |= grabbed && is_mouse_button_pressed(MouseButton::Left);
         let delta = mouse_delta_position() * vec2(screen_width(), screen_height()) * 0.5;
         if grabbed {
             yaw -= (delta.x * set.sens * 0.022).to_radians();
             pitch = (pitch + (delta.y * set.sens * 0.022).to_radians()).clamp(-1.55, 1.55);
-            yaw -= pad_look_x * set.pad_sens * 2.0 * get_frame_time();
-            pitch = (pitch + pad_look_y * if set.pad_invert { 1.0 } else { -1.0 } * set.pad_sens * 1.8 * get_frame_time()).clamp(-1.55, 1.55);
+            yaw += pad_look_x * set.pad_sens * 2.0 * get_frame_time();
+            pitch = (pitch + pad_look_y * if set.pad_invert { -1.0 } else { 1.0 } * set.pad_sens * 1.8 * get_frame_time()).clamp(-1.55, 1.55);
         }
         #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
         let pad_connected = controller.as_ref().is_some_and(|g| g.gamepads().any(|(_, p)| p.is_connected()));
@@ -422,7 +457,7 @@ async fn main() {
             let input = Input { forward: if grabbed { (axis(set.keys[0], set.keys[1]) + pad_forward).clamp(-1.0, 1.0) } else { 0.0 }, side: if grabbed { (axis(set.keys[3], set.keys[2]) + pad_side).clamp(-1.0, 1.0) } else { 0.0 }, jump_held: grabbed && (is_key_down(set.keys[4]) || pad_jump), wheel_jump: grabbed && wheel, yaw };
             let fire = click || grabbed && (is_mouse_button_down(MouseButton::Left) || pad_fire);
             let alt = grabbed && weapon == 6 && (is_mouse_button_down(MouseButton::Right) || pad_alt);
-            let frozen = s.world.start > 0.0 || s.world.over();
+            let frozen = s.world.lobby || s.world.start > 0.0 || s.world.over();
             let mut mine = s.world.actors.iter_mut().find(|a| a.id == my_id);
             if let Some(a) = mine.as_mut() {
                 previous = a.body.pos;
@@ -756,6 +791,47 @@ async fn main() {
                 profile.menu();
             } else if pause_settings {
                 pause_settings = !set.menu(&mut profile);
+            } else if s.world.lobby {
+                ui::backdrop();
+                let x = screen_width() / 2.0 - 300.0;
+                ui::panel(x, 40.0, 600.0, screen_height() - 80.0);
+                text("LOBBY", x + 30.0, 86.0);
+                let host = s.server.is_some();
+                let waiting = s.client.as_ref().is_some_and(|c| c.id == u32::MAX || c.last.elapsed().as_secs() >= 3);
+                draw_text(&format!("Codice stanza: {room_code}"), x + 30.0, 132.0, 34.0, GOLD);
+                if ui::button("Copia codice", x + 390.0, 100.0, 180.0) {
+                    macroquad::miniquad::window::clipboard_set(&room_code);
+                }
+                let players: Vec<u32> = s.world.actors.iter().filter(|a| !a.bot).map(|a| a.id).collect();
+                draw_text(&format!("Giocatori: {}", players.len()), x + 30.0, 186.0, 26.0, LIGHTGRAY);
+                for (i, id) in players.iter().enumerate().take(8) {
+                    let mine = *id == s.client.as_ref().map_or(0, |c| c.id);
+                    let name = if mine { profile.name.clone() } else { player_name(s, *id, false) };
+                    let tag = if *id == 0 { "  (host)" } else { "" };
+                    draw_text(&format!("{name}{tag}"), x + 46.0, 224.0 + i as f32 * 32.0, 28.0, if mine { GOLD } else { WHITE });
+                }
+                let y = screen_height() - 200.0;
+                if host {
+                    let list = maps::all();
+                    let current = list.iter().position(|m| m.1 == s.world.text).unwrap_or(0);
+                    if ui::button(&format!("Mappa: {}  >", list[current].0), x + 30.0, y, 540.0) {
+                        s.world.load(&list[(current + 1) % list.len()].1);
+                    }
+                    if ui::button("AVVIA PARTITA", x + 30.0, y + 58.0, 540.0) {
+                        s.world.lobby = false;
+                        let map = s.world.text.clone();
+                        s.world.load(&map);
+                        s.world.actors.iter_mut().for_each(|a| (a.frags, a.kills, a.deaths, a.headshots) = (0, 0, 0, 0));
+                        if s.server.as_ref().is_some_and(|sv| sv.draft_mode) { s.world.start = 15.0; }
+                    }
+                } else {
+                    draw_text(if waiting { "Cerco la partita..." } else { "In attesa che l'host avvii la partita..." }, x + 30.0, y + 80.0, 28.0, WHITE);
+                }
+                if ui::button("Impostazioni", x + 30.0, y + 116.0, 260.0) { pause_settings = true; }
+                if ui::button("Esci dalla lobby", x + 310.0, y + 116.0, 260.0) {
+                    session = None;
+                    while get_char_pressed().is_some() {}
+                }
             } else if voting {
                 ui::backdrop();
                 text("Vota la prossima mappa", 30.0, 60.0);
@@ -803,6 +879,6 @@ async fn main() {
                 }
             }
         }
-        next_frame().await;
+        limit_fps(set.fps); next_frame().await;
     }
 }

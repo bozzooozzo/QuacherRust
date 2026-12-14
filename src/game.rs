@@ -132,6 +132,7 @@ pub struct Event {
 }
 
 pub struct World {
+    pub lobby: bool, // in attesa che l'host avvii la partita
     pub items: Vec<Item>,
     pub pads: Vec<(Vec3, Vec3)>,
     pub limit: i32,
@@ -153,7 +154,7 @@ pub struct World {
 
 impl World {
     pub fn new(mode: Mode) -> Self {
-        let mut w = World { items: vec![], pads: vec![], limit: 20, time_left: -1.0, minutes: 0.0, level: 2, mode, map: map(), start: if mode == Mode::Practice { 0.0 } else { 3.0 }, events: vec![], seq: 0, over: 0.0, actors: vec![], next_id: 0, shots: vec![], text: String::new(), spawns: vec![] };
+        let mut w = World { lobby: false, items: vec![], pads: vec![], limit: 20, time_left: -1.0, minutes: 0.0, level: 2, mode, map: map(), start: if mode == Mode::Practice { 0.0 } else { 3.0 }, events: vec![], seq: 0, over: 0.0, actors: vec![], next_id: 0, shots: vec![], text: String::new(), spawns: vec![] };
         w.add(false);
         let bots = match mode { Mode::Practice => 4, Mode::Deathmatch => 5, Mode::Host => 0 };
         for _ in 0..bots {
@@ -539,6 +540,9 @@ impl World {
     /// `local` è l'input dell'actor 0; gli altri umani arrivano dalla rete.
     pub fn tick(&mut self, local: &Input) {
         // Fine partita: 5 secondi di pausa, poi si ricomincia.
+        if self.lobby {
+            return;
+        }
         if self.over() {
             self.over += TICK;
             self.shots.clear();
@@ -571,7 +575,7 @@ impl World {
             }
         }
         if self.start > 0.0 {
-            self.start -= TICK;
+            self.start = (self.start - TICK).max(0.0);
             return;
         }
         self.events.retain_mut(|e| {

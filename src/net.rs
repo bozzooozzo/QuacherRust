@@ -144,11 +144,6 @@ impl Server {
                 None if self.clients.len() < 7 && (self.friends.iter().any(|f| f.ip() == from.ip())
                     || matches!(from.ip(), std::net::IpAddr::V4(ip) if ip.is_private() || ip.is_loopback())) => {
                     let id = w.add(false);
-                    if self.clients.is_empty() {
-                        // primo amico: la partita ricomincia con il conto alla rovescia
-                        w.start = 3.0;
-                        w.actors.iter_mut().for_each(|a| a.frags = 0);
-                    }
                     self.clients.push((from, id, Instant::now()));
                     id
                 }
@@ -285,7 +280,7 @@ impl Server {
             }
         }
         for &(addr, id, _) in &self.clients {
-            let mut v = vec![MAGIC, id as f32, w.actors.len() as f32, w.shots.len().min(64) as f32, w.start, w.limit as f32, w.time_left, w.items.iter().enumerate().map(|(i, x)| ((x.wait > 0.0) as u32) << i).sum::<u32>() as f32];
+            let mut v = vec![MAGIC, id as f32, w.actors.len() as f32, w.shots.len().min(64) as f32, if w.lobby { -1.0 } else { w.start.max(0.0) }, w.limit as f32, w.time_left, w.items.iter().enumerate().map(|(i, x)| ((x.wait > 0.0) as u32) << i).sum::<u32>() as f32];
             for a in &w.actors {
                 let (p, k) = (a.body.pos, a.kick);
                 v.extend([a.id as f32, p.x, p.y, p.z, a.yaw, a.pitch, a.hp as f32, a.frags as f32, a.spawn as f32, a.flash, a.weapon as f32, k.x, k.y, k.z, a.shield as u8 as f32, a.armor as f32]);
@@ -407,9 +402,9 @@ impl Client {
                 continue;
             }
             if buf[..len].starts_with(b"MAP!") {
-                if len <= 4 || len - 4 > MAX_MAP_BYTES { continue; }
+                if len - 4 > MAX_MAP_BYTES { continue; }
                 let Ok(text) = std::str::from_utf8(&buf[4..len]) else { continue; };
-                if !crate::maps::validate(text) { continue; }
+                if !text.is_empty() && !crate::maps::validate(text) { continue; }
                 if text != w.text {
                     w.load(&text);
                     self.spawn = 0;
@@ -424,7 +419,7 @@ impl Client {
             if v.len() < 8 || v[1] < 0.0 || v[1] > u32::MAX as f32 || v[1].fract() != 0.0
                 || !(0.0..=12.0).contains(&v[2]) || v[2].fract() != 0.0
                 || !(0.0..=64.0).contains(&v[3]) || v[3].fract() != 0.0
-                || v[4] < 0.0 || v[4] > 60.0 || v[5] < 0.0 || v[5] > 100_000.0
+                || v[4] < -1.0 || v[4] > 60.0 || v[5] < 0.0 || v[5] > 100_000.0
                 || v[6] < -1.0 || v[6] > 86_400.0 || v[7] < 0.0 || v[7] > 65_535.0
                 || v.len() < 8 + v[2] as usize * 29 + v[3] as usize * 7
                 || (v.len() - (8 + v[2] as usize * 29 + v[3] as usize * 7)) % 7 != 0
@@ -433,7 +428,8 @@ impl Client {
             if self.ping_waiting { self.ping_ms = self.ping_mark.elapsed().as_millis().min(u32::MAX as u128) as u32; self.ping_waiting = false; }
             self.id = v[1] as u32;
             let mut old = std::mem::take(&mut w.actors);
-            w.start = v[4];
+            w.lobby = v[4] < 0.0;
+            w.start = v[4].max(0.0);
             (w.limit, w.time_left) = (v[5] as i32, v[6]);
             for (i, item) in w.items.iter_mut().enumerate() {
                 item.wait = ((v[7] as u32 >> i) & 1) as f32;
@@ -503,6 +499,24 @@ mod loopback {
             c.receive(&mut remote);
         }
         assert_eq!(remote.actors.len(), 2);
+        // Regressione: a conto alla rovescia finito i dati devono continuare ad arrivare.
+        host.lobby = false;
+        for _ in 0..260 {
+            host.tick(&Default::default());
+        }
+        host.actors[0].frags = 7;
+        for _ in 0..3 {
+            s.send(&host);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            c.receive(&mut remote);
+        }
+        assert_eq!((remote.actors[0].frags, remote.start, remote.lobby), (7, 0.0, false));
+        // La lobby viene comunicata a chi si collega.
+        host.lobby = true;
+        s.send(&host);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        c.receive(&mut remote);
+        assert!(remote.lobby);
         assert_eq!(c.names.get(&0).map(String::as_str), Some("Simone"));
         assert_eq!(s.names.get(&c.id).map(String::as_str), Some("Niccolò"));
     }
