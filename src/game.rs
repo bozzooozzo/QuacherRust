@@ -477,6 +477,10 @@ impl World {
             if self.actors[j].hp > 0 && !self.actors[j].shield && points > 0.0 && self.visible(pos, center) {
                 let push = (center - pos).normalize_or_zero() * points * 5.2;
                 let a = &mut self.actors[j];
+                if a.id != owner {
+                    a.last_hit_by = Some(owner);
+                    a.last_hit_timer = 6.0;
+                }
                 a.kick += push;
                 a.body.vel += push;
                 if push.y > 0.0 {
@@ -709,6 +713,21 @@ mod gameplay_regression_tests {
         assert_eq!(w.actors.iter().find(|a| a.id == 0).unwrap().frags, 1);
         assert_eq!(w.actors[i].frags, 0);
         assert!(w.events.iter().any(|e| e.by == 0 && e.on == victim && e.kind == 3));
+    }
+
+    #[test]
+    fn boost_che_spinge_nel_vuoto_assegna_la_kill() {
+        let mut w = World::new(Mode::Host);
+        w.start = 0.0;
+        let victim = w.add(false);
+        let i = w.actors.iter().position(|a| a.id == victim).unwrap();
+        w.actors[i].shield = false;
+        w.actors[i].body.pos = vec3(120.0, 0.0, 0.0);
+        w.boost(vec3(0.0, 0.0, 0.0), 0);
+        assert_eq!(w.actors[i].last_hit_by, Some(0));
+        w.actors[i].body.pos.y = -501.0;
+        w.tick(&Input::default());
+        assert_eq!(w.actors.iter().find(|a| a.id == 0).unwrap().frags, 1);
     }
 
     #[test]
