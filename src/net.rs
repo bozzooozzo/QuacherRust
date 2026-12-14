@@ -89,7 +89,7 @@ fn recv(s: &UdpSocket, nat: &mut Nat, drafts: &mut Vec<(SocketAddr, String)>) ->
             }
             continue;
         }
-        if buf[..n].starts_with(b"PLAYERNAME!") && (16..=35).contains(&n) {
+        if buf[..n].starts_with(b"PLAYERNAME!") && (16..=95).contains(&n) {
             if let Ok(name) = std::str::from_utf8(&buf[15..n]) {
                 drafts.push((from, format!("\\0NAME:{name}")));
             }
@@ -425,7 +425,7 @@ impl Client {
                 || !(0.0..=12.0).contains(&v[2]) || v[2].fract() != 0.0
                 || !(0.0..=64.0).contains(&v[3]) || v[3].fract() != 0.0
                 || v[4] < 0.0 || v[4] > 60.0 || v[5] < 0.0 || v[5] > 100_000.0
-                || v[6] < 0.0 || v[6] > 86_400.0 || v[7] < 0.0 || v[7] > 65_535.0
+                || v[6] < -1.0 || v[6] > 86_400.0 || v[7] < 0.0 || v[7] > 65_535.0
                 || v.len() < 8 + v[2] as usize * 29 + v[3] as usize * 7
                 || (v.len() - (8 + v[2] as usize * 29 + v[3] as usize * 7)) % 7 != 0
                 || (v.len() - (8 + v[2] as usize * 29 + v[3] as usize * 7)) / 7 > 256 { continue; }
@@ -479,5 +479,31 @@ impl Client {
                 w.actors.push(a);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod loopback {
+    use super::*;
+
+    #[test]
+    fn chi_si_collega_riceve_stato_e_nomi_senza_limite_di_tempo() {
+        let (mut s, mut c) = (Server::new().unwrap(), Client::new(&format!("127.0.0.1:{PORT}")).unwrap());
+        s.set_host_name("Simone");
+        s.fill_bots = false;
+        let mut host = World::new(crate::game::Mode::Host);
+        let mut remote = World::new(crate::game::Mode::Host);
+        remote.actors.clear();
+        for _ in 0..150 {
+            c.send_name("Niccolò");
+            c.send(None, false);
+            std::thread::sleep(std::time::Duration::from_millis(12));
+            s.receive(&mut host);
+            s.send(&host);
+            c.receive(&mut remote);
+        }
+        assert_eq!(remote.actors.len(), 2);
+        assert_eq!(c.names.get(&0).map(String::as_str), Some("Simone"));
+        assert_eq!(s.names.get(&c.id).map(String::as_str), Some("Niccolò"));
     }
 }

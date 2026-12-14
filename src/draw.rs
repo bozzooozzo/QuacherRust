@@ -426,7 +426,7 @@ pub fn menu(ip: &str, error: &str, player_name: &str) -> Option<usize> {
     draw_rectangle(60.0, 112.0, 320.0, 4.0, ORANGE);
     draw_text(&format!("OPERATORE  {player_name}"), screen_width() - 330.0, 58.0, 22.0, GOLD);
     let mut chosen = None;
-    for (i, label) in ["Pratica", "Deathmatch FFA", "Ospita partita", "Entra con codice", "⚙ Impostazioni", "Esci"].iter().enumerate() {
+    for (i, label) in ["Pratica", "Deathmatch FFA", "Ospita partita", "Entra con codice", "Impostazioni", "Esci"].iter().enumerate() {
         if crate::ui::button(label, 60.0, 132.0 + i as f32 * 58.0, 320.0) {
             chosen = Some([0, 1, 2, 3, 5, 6][i]);
         }
@@ -437,4 +437,16 @@ pub fn menu(ip: &str, error: &str, player_name: &str) -> Option<usize> {
     draw_text(&format!("Codice stanza (scrivi o Ctrl+V): {ip}_"), 60.0, 565.0, 26.0, LIGHTGRAY);
     draw_text(error, 60.0, 600.0, 24.0, RED);
     chosen
+}
+
+pub fn sky() {
+    let drift = get_time() as f32 * 12.0;
+    for i in 0..14 {
+        let x = ((i as f32 * 977.0 + drift) % 7000.0) - 3500.0;
+        let z = ((i * 613) % 6000) as f32 - 3000.0;
+        for (dx, dz, w) in [(0.0, 0.0, 420.0), (170.0, 60.0, 260.0), (-150.0, -50.0, 220.0)] {
+            draw_cube(vec3(x + dx, 1500.0 + (i % 3) as f32 * 90.0, z + dz), vec3(w, 36.0, w * 0.5), None, Color::new(1.0, 1.0, 1.0, 0.55));
+        }
+    }
+    draw_sphere(vec3(2600.0, 2200.0, 3400.0), 220.0, None, Color::new(1.0, 0.9, 0.55, 1.0));
 }

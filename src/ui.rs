@@ -8,8 +8,15 @@ thread_local! {
     static NAV_CONFIRM: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Aggiorna la navigazione dei menu con il D-pad e il tasto di conferma del controller.
+// Aggiorna la navigazione dei menu con il D-pad e il tasto di conferma del controller.
+thread_local!(static PAD_NAV: Cell<bool> = Cell::new(false));
+
 pub fn begin_ui_frame(up: bool, down: bool, confirm: bool) {
+    if up || down || confirm {
+        PAD_NAV.with(|v| v.set(true));
+    } else if mouse_delta_position() != Vec2::ZERO || is_mouse_button_pressed(MouseButton::Left) {
+        PAD_NAV.with(|v| v.set(false));
+    }
     let count = NAV_COUNT.with(Cell::get).max(1);
     NAV_SELECTED.with(|v| {
         let current = v.get().min(count - 1);
@@ -47,7 +54,7 @@ pub fn button(label: &str, x: f32, y: f32, w: f32) -> bool {
     let r = Rect::new(x, y, w, 48.0);
     let index = NAV_INDEX.with(|v| { let n = v.get(); v.set(n + 1); n });
     NAV_COUNT.with(|v| v.set(v.get().max(index + 1)));
-    let focused = NAV_SELECTED.with(|v| v.get() == index);
+    let focused = PAD_NAV.with(Cell::get) && NAV_SELECTED.with(|v| v.get() == index);
     let over = r.contains(mouse_position().into()) || focused;
     let dx = if over { 3.0 } else { 0.0 };
     let fill = if over { Color::new(0.82, 0.36, 0.08, 0.98) } else { Color::new(0.075, 0.095, 0.145, 0.96) };
@@ -377,22 +384,23 @@ impl Editor {
                 self.items.remove(i);
             }
         }
-        let tool = ["blocco", "rampa Z / surf", "spawn", "rampa X"][self.tool];
-        let help = [format!("Slot: Custom {}", self.slot), format!("Strumento: {tool}"), format!("Materiale: {}", ["Cemento", "Legno", "Pietra", "Neon", "Oro", "Vetro", "Metallo", "Mattone", "Tecnico"][self.material]), format!("Base {} / altezza {}", self.base, self.height),
-            "1 blocco  2 rampa Z  3 spawn  4 rampa X".into(), "Trascina per disegnare".into(), "Su/Giù altezza".into(), "PagSu/PagGiù base".into(), "M: cambia materiale".into(), "Destro: cancella · Z annulla".into()];
-        for (i, line) in help.iter().enumerate() {
-            draw_text(line, 12.0, 30.0 + i as f32 * 26.0, 22.0, WHITE);
+        let material = ["Cemento", "Legno", "Pietra", "Neon", "Oro", "Vetro", "Metallo", "Mattone", "Tecnico"][self.material];
+        panel(10.0, 10.0, 282.0, screen_height() - 20.0);
+        draw_text(&format!("EDITOR · Custom {}", self.slot), 22.0, 44.0, 28.0, GOLD);
+        draw_text(&format!("Base {} · altezza {}", self.base, self.height), 22.0, 76.0, 22.0, WHITE);
+        for (i, name) in ["Blocco", "Rampa Z", "Spawn", "Rampa X"].iter().enumerate() {
+            let (x, y) = (22.0 + (i % 2) as f32 * 132.0, 92.0 + (i / 2) as f32 * 54.0);
+            if button(name, x, y, 124.0) { self.tool = i; }
+            if self.tool == i { draw_rectangle_lines(x, y, 124.0, 48.0, 4.0, GOLD); }
         }
-        panel(12.0, 270.0, 250.0, 260.0);
-        if button("▰  Blocco", 22.0, 275.0, 220.0) { self.tool = 0; }
-        if button("◢  Rampa Z", 22.0, 325.0, 220.0) { self.tool = 1; }
-        if button("◎  Spawn", 22.0, 375.0, 220.0) { self.tool = 2; }
-        if button("◣  Rampa X", 22.0, 425.0, 220.0) { self.tool = 3; }
-        if button("Materiale  ↻", 22.0, 475.0, 220.0) { self.material = (self.material + 1) % 9; }
-        if button("Cambia slot", 12.0, 525.0, 220.0) { *self = Self::open(self.slot % 4 + 1); }
-        if button("Salva", 12.0, 575.0, 220.0) { self.save(); }
-        if button("Salva e prova", 12.0, 625.0, 220.0) { self.save(); return 2; }
-        button("Esci", 12.0, 670.0, 220.0) as u8
+        if button(&format!("Materiale: {material}"), 22.0, 200.0, 256.0) { self.material = (self.material + 1) % 9; }
+        if button("Cambia slot", 22.0, 270.0, 256.0) { *self = Self::open(self.slot % 4 + 1); }
+        if button("Salva", 22.0, 324.0, 256.0) { self.save(); }
+        if button("Salva e prova", 22.0, 378.0, 256.0) { self.save(); return 2; }
+        for (i, line) in ["Trascina per disegnare", "Tasti 1-4: strumento", "Su/Giù: altezza", "PagSu/PagGiù: base", "M: materiale", "Destro: cancella", "Z: annulla"].iter().enumerate() {
+            draw_text(line, 22.0, 470.0 + i as f32 * 24.0, 19.0, LIGHTGRAY);
+        }
+        button("Esci", 22.0, screen_height() - 68.0, 256.0) as u8
     }
 }
 
