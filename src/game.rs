@@ -601,6 +601,21 @@ mod gameplay_regression_tests {
     }
 
     #[test]
+    fn bot_offline_non_condividono_lo_spawn() {
+        for mode in [Mode::Practice, Mode::Deathmatch] {
+            let w = World::new(mode);
+            let bots: Vec<_> = w.actors.iter().filter(|a| a.bot).collect();
+            for i in 0..bots.len() {
+                for j in (i + 1)..bots.len() {
+                    let d = vec3(bots[i].body.pos.x - bots[j].body.pos.x, 0.0,
+                        bots[i].body.pos.z - bots[j].body.pos.z).length();
+                    assert!(d > 100.0, "bot sovrapposti in {:?}: distanza {d}", mode);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn boost_ha_ricarica_indipendente_dal_fuoco_primario() {
         let mut w = World::new(Mode::Host);
         w.start = 0.0;
