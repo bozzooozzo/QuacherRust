@@ -336,7 +336,7 @@ async fn main() {
             if let Some(sv) = s.server.as_mut() {
                 sv.receive(&mut s.world);
             }
-            let input = Input { forward: axis(set.keys[0], set.keys[1]), side: axis(set.keys[3], set.keys[2]), jump_held: is_key_down(set.keys[4]), wheel_jump: wheel, yaw };
+            let input = Input { forward: if grabbed { axis(set.keys[0], set.keys[1]) } else { 0.0 }, side: if grabbed { axis(set.keys[3], set.keys[2]) } else { 0.0 }, jump_held: grabbed && is_key_down(set.keys[4]), wheel_jump: grabbed && wheel, yaw };
             let fire = click || grabbed && is_mouse_button_down(MouseButton::Left);
             let alt = grabbed && weapon == 6 && is_mouse_button_down(MouseButton::Right);
             let frozen = s.world.start > 0.0 || s.world.over();
