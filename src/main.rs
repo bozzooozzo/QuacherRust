@@ -318,8 +318,8 @@ async fn main() {
         if grabbed {
             yaw -= (delta.x * set.sens * 0.022).to_radians();
             pitch = (pitch + (delta.y * set.sens * 0.022).to_radians()).clamp(-1.55, 1.55);
-            yaw -= pad_look_x * set.sens * 1.35 * get_frame_time();
-            pitch = (pitch - pad_look_y * set.sens * 1.1 * get_frame_time()).clamp(-1.55, 1.55);
+            yaw -= pad_look_x * set.pad_sens * 2.0 * get_frame_time();
+            pitch = (pitch + pad_look_y * if set.pad_invert { 1.0 } else { -1.0 } * set.pad_sens * 1.8 * get_frame_time()).clamp(-1.55, 1.55);
         }
         set.auto_hop ^= is_key_pressed(KeyCode::H) && !set.keys.contains(&KeyCode::H);
         let auto_hop = set.auto_hop;
