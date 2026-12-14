@@ -408,7 +408,7 @@ pub fn menu(ip: &str, error: &str) -> Option<usize> {
     draw_text("QUACHER", 60.0, 100.0, 96.0, GOLD);
     draw_rectangle(60.0, 112.0, 320.0, 4.0, ORANGE);
     let mut chosen = None;
-    for (i, label) in ["Pratica", "Deathmatch FFA", "Ospita partita", "Entra con codice", "Impostazioni", "Esci"].iter().enumerate() {
+    for (i, label) in ["Pratica", "Deathmatch FFA", "Ospita partita", "Entra con codice", "⚙ Impostazioni", "Esci"].iter().enumerate() {
         if crate::ui::button(label, 60.0, 132.0 + i as f32 * 58.0, 320.0) {
             chosen = Some([0, 1, 2, 3, 5, 6][i]);
         }
