@@ -1,26 +1,36 @@
-name: Build Windows EXE
+name: Pubblica Quacher
 
 on:
   workflow_dispatch:
   push:
-    branches: [main, master]
+    tags: ['v*']
+
+permissions:
+  contents: write
 
 jobs:
-  build-windows:
+  windows:
     runs-on: windows-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Install stable Rust
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Build release executable
-        run: cargo build --release
-
-      - name: Upload Windows executable
-        uses: actions/upload-artifact@v4
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --release --bins
+      - name: Crea il setup
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          $v = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { 'v0.0.0' }
+          Set-Content -NoNewline version.txt $v
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$($v.TrimStart('v'))" installer\quacher.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $h = (Get-FileHash target\release\quacher.exe -Algorithm SHA256).Hash.ToLower()
+          Set-Content target\release\quacher.exe.sha256 $h
+      - uses: actions/upload-artifact@v4
         with:
-          name: quacher-windows
-          path: target/release/quacher.exe
-          if-no-files-found: error
+          name: Quacher-Setup
+          path: installer/output/Quacher-Setup-x64.exe
+      - name: Pubblica la release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create $env:GITHUB_REF_NAME installer/output/Quacher-Setup-x64.exe target/release/quacher.exe target/release/quacher.exe.sha256 --generate-notes --latest

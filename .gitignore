@@ -1,0 +1,5 @@
+target/
+version.txt
+installer/output/
+quacher.cfg
+*.zip

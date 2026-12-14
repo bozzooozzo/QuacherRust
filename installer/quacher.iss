@@ -3,7 +3,7 @@
   #define AppVersion "0.1.0"
 #endif
 #define MyAppPublisher "Quacher"
-#define MyAppExeName "quacher.exe"
+#define MyAppExeName "QuacherLauncher.exe"
 
 [Setup]
 AppId={{A3D7E2B1-7C4F-4F91-9A2D-6B8C0A4E0001}
@@ -30,10 +30,12 @@ Name: "italian"; MessagesFile: "compiler:Languages\Italian.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
-Name: "desktopicon"; Description: "Crea un collegamento sul desktop"; GroupDescription: "Collegamenti aggiuntivi:"; Flags: unchecked
+Name: "desktopicon"; Description: "Crea un collegamento sul desktop"; GroupDescription: "Collegamenti aggiuntivi:"; 
 
 [Files]
-Source: "..\target\x86_64-pc-windows-msvc\release\quacher.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\target\release\quacher.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\target\release\launcher.exe"; DestDir: "{app}"; DestName: "QuacherLauncher.exe"; Flags: ignoreversion
+Source: "..\version.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\assets\models\LEGGIMI.txt"; DestDir: "{app}\assets\models"; Flags: ignoreversion
 
 [Dirs]

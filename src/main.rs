@@ -1,3 +1,4 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod draw;
 mod fx;
 mod game;
@@ -50,6 +51,14 @@ fn draw_brush(b: &Brush, color: Color) {
 
 #[macroquad::main(window)]
 async fn main() {
+    // Cartelle (mappe, suoni, impostazioni) accanto all'eseguibile installato.
+    if !cfg!(debug_assertions) {
+        if let Some(dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())) {
+            if !dir.join("Cargo.toml").exists() && !dir.ends_with("release") {
+                let _ = std::env::set_current_dir(dir);
+            }
+        }
+    }
     rand::srand(macroquad::miniquad::date::now() as u64);
     let mut session: Option<Session> = None;
     let (mut ip, mut error) = (String::new(), String::new());
