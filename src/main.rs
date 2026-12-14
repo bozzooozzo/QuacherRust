@@ -325,7 +325,8 @@ async fn main() {
             c.receive(&mut s.world);
             if c.id != u32::MAX && !draft_sent {
                 let personal = std::fs::read_to_string("maps/custom1.map").unwrap_or_default();
-                if !personal.trim().is_empty() { c.send_map_submission(&personal); }
+                let submission = if personal.trim().is_empty() { maps::BUILTIN[0].1 } else { &personal };
+                c.send_map_submission(submission);
                 draft_sent = true;
             }
         }
