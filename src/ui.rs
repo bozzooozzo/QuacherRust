@@ -226,17 +226,30 @@ impl Settings {
 }
 
 /// Profilo locale: richiesto al primo avvio e modificabile dalle impostazioni.
-pub struct PlayerProfile { pub name: String, pub input: String, pub open: bool, pub first_run: bool }
+pub struct PlayerProfile {
+    pub name: String,
+    pub input: String,
+    pub open: bool,
+    pub first_run: bool,
+    keyboard_requested: bool,
+}
 impl PlayerProfile {
     pub fn load() -> Self {
         let path = "quacher.profile";
         let first_run = !std::path::Path::new(path).exists();
         let name = std::fs::read_to_string(path).unwrap_or_default().trim().chars().take(20).collect::<String>();
         let name = if name.is_empty() { "Player".to_string() } else { name };
-        Self { input: name.clone(), name, open: first_run, first_run }
+        Self { input: name.clone(), name, open: first_run, first_run, keyboard_requested: false }
     }
     pub fn begin_edit(&mut self) { self.input = self.name.clone(); self.open = true; }
     pub fn menu(&mut self) {
+        // La tastiera virtuale viene richiesta solo mentre il campo nome è attivo.
+        // Il flag evita di inviare la richiesta a ogni frame.
+        if !self.keyboard_requested {
+            #[cfg(target_os = "android")]
+            miniquad::window::show_keyboard(true);
+            self.keyboard_requested = true;
+        }
         backdrop();
         let w = 520.0; let x = (screen_width() - w) * 0.5; let y = (screen_height() - 300.0) * 0.5;
         panel(x, y, w, 300.0);
@@ -249,9 +262,23 @@ impl PlayerProfile {
         if is_key_pressed(KeyCode::Backspace) { self.input.pop(); }
         if button("SALVA", x + 28.0, y + 210.0, 210.0) && !self.input.trim().is_empty() {
             self.name = self.input.trim().to_string(); let _ = std::fs::write("quacher.profile", &self.name);
-            self.first_run = false; self.open = false;
+            self.first_run = false;
+            self.open = false;
+            if self.keyboard_requested {
+                #[cfg(target_os = "android")]
+                miniquad::window::show_keyboard(false);
+                self.keyboard_requested = false;
+            }
         }
-        if !self.first_run && button("ANNULLA", x + 264.0, y + 210.0, 210.0) { self.input = self.name.clone(); self.open = false; }
+        if !self.first_run && button("ANNULLA", x + 264.0, y + 210.0, 210.0) {
+            self.input = self.name.clone();
+            self.open = false;
+            if self.keyboard_requested {
+                #[cfg(target_os = "android")]
+                miniquad::window::show_keyboard(false);
+                self.keyboard_requested = false;
+            }
+        }
     }
 }
 #[derive(Default, Clone, Copy)]
