@@ -154,6 +154,9 @@ impl Server {
         // In modalità Map Draft ogni partecipante invia la propria Custom 1.
         // Si attende la fine del countdown per raccogliere le mappe di chi è entrato.
         if self.draft_mode && !self.draft_ready && w.start <= 0.0 {
+            let all_submitted = self.clients.iter().all(|c| self.draft_submissions.contains_key(&c.1));
+            if !all_submitted { w.start = 0.1; }
+            else {
             let mut maps: Vec<String> = self.draft_submissions.values().filter(|m| !m.trim().is_empty()).cloned().collect();
             if maps.is_empty() { maps.push(w.text.clone()); }
             for i in (1..maps.len()).rev() {
@@ -166,6 +169,7 @@ impl Server {
             w.actors.iter_mut().for_each(|a| a.frags = 0);
             let first = self.draft_order[0].clone();
             w.load(&first);
+            }
         }
         if self.draft_mode && self.draft_ready && w.over() {
             let since = self.draft_end.get_or_insert_with(Instant::now);
@@ -283,7 +287,7 @@ impl Client {
         if map.len() > 15000 { return; }
         let mut packet = b"MAPDRAFT!".to_vec();
         packet.extend(map.as_bytes());
-        let _ = self.socket.send_to(&packet, self.server);
+        for _ in 0..3 { let _ = self.socket.send_to(&packet, self.server); }
     }
 
     pub fn send(&mut self, a: Option<&Actor>, fire: bool) {
