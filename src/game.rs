@@ -362,10 +362,7 @@ impl World {
             return;
         }
         let head = at.is_some_and(|p| p.y - self.actors[j].body.pos.y >= 44.0);
-        if head {
-            damage *= 1.5;
-            if let Some(attacker) = self.actors.iter_mut().find(|a| a.id == owner) { attacker.headshots += 1; }
-        }
+        if head { damage *= 1.5; }
         let me = self.actors[j].id == owner;
         if me {
             damage *= 0.5;
@@ -404,7 +401,7 @@ impl World {
             a.timer = 1.5;
             a.deaths += 1;
             if let Some(k) = self.actors.iter_mut().find(|a| a.id == owner) {
-                if me { k.frags = (k.frags - 1).max(0); } else { k.frags += 1; k.kills += 1; }
+                if me { k.frags = (k.frags - 1).max(0); } else { k.frags += 1; k.kills += 1; if head { k.headshots += 1; } }
             }
         }
     }
@@ -436,6 +433,7 @@ impl World {
         if a.ray_pulse >= 0.2 && a.ammo[8] > 0 {
             a.ray_pulse -= 0.2;
             a.ammo[8] -= 1;
+            a.shots_fired += 1;
             let damage = (2.0 + ((a.ray_track - 0.2).max(0.0) / 0.2).floor() * 2.0).min(100.0);
             let impact = self.actors[j].body.pos + vec3(0.0, 30.0, 0.0);
             self.hurt(j, owner, damage, Vec3::ZERO, Some(impact));
@@ -564,10 +562,10 @@ impl World {
         for (i, victim, killer, pos) in fallen {
             self.actors[i].hp = 0;
             self.actors[i].timer = 1.5;
+            self.actors[i].deaths += 1;
             self.actors[i].frags = (self.actors[i].frags - 1).max(0);
             if let Some(owner) = killer {
                 if let Some(k) = self.actors.iter_mut().find(|a| a.id == owner) { k.frags += 1; k.kills += 1; }
-                self.actors[i].deaths += 1;
                 self.emit(3, owner, victim, pos);
             }
         }
