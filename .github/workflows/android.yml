@@ -41,13 +41,13 @@ jobs:
       - name: Configure Android NDK
         run: echo "NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
 
-      - name: Build APK
-        run: cargo quad-apk build --release
+      - name: Build Quacher APK only
+        run: cargo quad-apk build --release --bin quacher
 
-      - name: Publish APK artifact
+      - name: Publish single APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: quacher-android-arm64
-          path: target/android-artifacts/release/apk/*.apk
+          path: target/android-artifacts/release/apk/quacher.apk
           if-no-files-found: error
           retention-days: 14
