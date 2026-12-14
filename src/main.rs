@@ -92,6 +92,7 @@ async fn main() {
     rand::srand(macroquad::miniquad::date::now() as u64);
     let mut session: Option<Session> = None;
     let mut global_chat = chat::ChatClient::new();
+    let mut chat_resume_grab = false;
     let (mut ip, mut error) = (String::new(), String::new());
     let (mut yaw, mut pitch, mut acc) = (std::f32::consts::FRAC_PI_2, 0.0f32, 0.0f32);
     let (mut wheel, mut click, mut grabbed) = (false, false, false);
@@ -303,13 +304,20 @@ async fn main() {
             continue;
         };
 
+        let chat_was_open = global_chat.open;
         #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
-        if is_key_pressed(KeyCode::Y) {
-            global_chat.toggle();
-            if global_chat.open { grabbed = false; grab(false); }
+        if is_key_pressed(KeyCode::Y) { global_chat.toggle(); }
+        if !chat_was_open && global_chat.open {
+            chat_resume_grab = grabbed;
+            grabbed = false;
+            grab(false);
         }
         let chat_consumed_escape = global_chat.frame(&profile.name);
-        if global_chat.open && grabbed { grabbed = false; grab(false); }
+        if chat_was_open && !global_chat.open && chat_resume_grab {
+            grabbed = true;
+            grab(true);
+            chat_resume_grab = false;
+        }
 
         stats.seconds += get_frame_time() as f64;
         damage_flash = (damage_flash - get_frame_time() * 2.2).max(0.0);
@@ -726,7 +734,7 @@ async fn main() {
             draw_text(notice.1, cx - size.width / 2.0, cy + 80.0, 40.0, GOLD);
         }
         // Menu di pausa (la partita continua).
-        if !grabbed {
+        if !grabbed && !global_chat.open {
             if loadout_open {
                 ui::backdrop();
                 ui::panel(70.0, 55.0, screen_width() - 140.0, screen_height() - 110.0);
