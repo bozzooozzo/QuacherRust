@@ -407,7 +407,7 @@ impl World {
             (a.body.pos + vec3(0.0, 46.0, 0.0), a.id, a.yaw, a.pitch)
         };
         let dir = look(yaw, pitch);
-        let (_, hit, _) = self.ray(from, from + dir * 5000.0, owner);
+        let (fraction, hit, _) = self.ray(from, from + dir * 5000.0, owner);
         let Some(j) = hit else {
             let a = &mut self.actors[i];
             a.ray_target = None;
@@ -428,7 +428,7 @@ impl World {
         if a.ray_pulse >= 0.2 {
             a.ray_pulse -= 0.2;
             let damage = (2.0 + ((a.ray_track - 0.2).max(0.0) / 0.2).floor() * 2.0).min(100.0);
-            self.hurt(j, owner, damage, Vec3::ZERO, Some(from + dir * 5000.0));
+            self.hurt(j, owner, damage, Vec3::ZERO, Some(from + dir * (5000.0 * fraction)));
         }
     }
 
@@ -680,6 +680,53 @@ mod gameplay_regression_tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn suicidio_e_caduta_non_portano_i_frag_sotto_zero() {
+        let mut w = World::new(Mode::Host);
+        w.start = 0.0;
+        w.actors[0].shield = false;
+        w.hurt(0, 0, 500.0, Vec3::ZERO, None);
+        assert_eq!(w.actors[0].frags, 0);
+        w.actors[0].hp = 100;
+        w.actors[0].body.pos.y = -501.0;
+        w.actors[0].frags = 0;
+        w.tick(&Input::default());
+        assert_eq!(w.actors[0].frags, 0);
+    }
+
+    #[test]
+    fn la_caduta_dopo_un_colpo_assegna_la_kill() {
+        let mut w = World::new(Mode::Host);
+        w.start = 0.0;
+        let victim = w.add(false);
+        let i = w.actors.iter().position(|a| a.id == victim).unwrap();
+        w.actors[i].body.pos.y = -501.0;
+        w.actors[i].last_hit_by = Some(0);
+        w.actors[i].last_hit_timer = 3.0;
+        w.tick(&Input::default());
+        assert_eq!(w.actors.iter().find(|a| a.id == 0).unwrap().frags, 1);
+        assert_eq!(w.actors[i].frags, 0);
+        assert!(w.events.iter().any(|e| e.by == 0 && e.on == victim && e.kind == 3));
+    }
+
+    #[test]
+    fn ray_gun_danneggia_dopo_tracking_continuo() {
+        let mut w = World::new(Mode::Host);
+        w.start = 0.0;
+        let victim = w.add(false);
+        let i = w.actors.iter().position(|a| a.id == victim).unwrap();
+        w.actors[0].body.pos = vec3(0.0, 0.0, 0.0);
+        w.actors[0].yaw = 0.0;
+        w.actors[0].pitch = 0.0;
+        w.actors[0].weapon = 8;
+        w.actors[0].fire = true;
+        w.actors[0].shield = false;
+        w.actors[i].body.pos = vec3(220.0, 0.0, 0.0);
+        w.actors[i].shield = false;
+        for _ in 0..30 { w.tick(&Input::default()); }
+        assert!(w.actors[i].hp <= 94, "Ray-Gun non ha aumentato il danno: {}", w.actors[i].hp);
     }
 
     #[test]
