@@ -1,4 +1,24 @@
 use macroquad::prelude::*;
+use std::cell::Cell;
+
+thread_local! {
+    static NAV_INDEX: Cell<usize> = const { Cell::new(0) };
+    static NAV_SELECTED: Cell<usize> = const { Cell::new(0) };
+    static NAV_COUNT: Cell<usize> = const { Cell::new(1) };
+    static NAV_CONFIRM: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Aggiorna la navigazione dei menu con il D-pad e il tasto di conferma del controller.
+pub fn begin_ui_frame(up: bool, down: bool, confirm: bool) {
+    let count = NAV_COUNT.with(Cell::get).max(1);
+    NAV_SELECTED.with(|v| {
+        let current = v.get().min(count - 1);
+        v.set(if up { (current + count - 1) % count } else if down { (current + 1) % count } else { current });
+    });
+    NAV_INDEX.with(|v| v.set(0));
+    NAV_COUNT.with(|v| v.set(0));
+    NAV_CONFIRM.with(|v| v.set(confirm));
+}
 
 /// Sfondo sfumato con linee diagonali in movimento.
 pub fn backdrop() {
@@ -23,7 +43,10 @@ pub fn panel(x: f32, y: f32, w: f32, h: f32) {
 
 pub fn button(label: &str, x: f32, y: f32, w: f32) -> bool {
     let r = Rect::new(x, y, w, 48.0);
-    let over = r.contains(mouse_position().into());
+    let index = NAV_INDEX.with(|v| { let n = v.get(); v.set(n + 1); n });
+    NAV_COUNT.with(|v| v.set(v.get().max(index + 1)));
+    let focused = NAV_SELECTED.with(|v| v.get() == index);
+    let over = r.contains(mouse_position().into()) || focused;
     let dx = if over { 8.0 } else { 0.0 };
     let fill = if over { Color::new(1.0, 0.55, 0.1, 0.95) } else { Color::new(0.1, 0.13, 0.2, 0.9) };
     draw_rectangle(x + dx + 4.0, y + 4.0, w, 48.0, Color::new(0.0, 0.0, 0.0, 0.4));
@@ -33,7 +56,7 @@ pub fn button(label: &str, x: f32, y: f32, w: f32) -> bool {
     let size = measure_text(label, None, 28, 1.0);
     let tx = x + dx + ((w - size.width) / 2.0).max(8.0);
     draw_text(label, tx, y + 32.0, 28.0, if over { BLACK } else { WHITE });
-    over && is_mouse_button_pressed(MouseButton::Left)
+    (r.contains(mouse_position().into()) && is_mouse_button_pressed(MouseButton::Left)) || (focused && NAV_CONFIRM.with(|v| { let yes = v.get(); v.set(false); yes }))
 }
 
 pub const ACTIONS: [&str; 6] = ["Avanti", "Indietro", "Sinistra", "Destra", "Salto", "Ultima arma"];
@@ -50,6 +73,8 @@ pub struct Settings {
     pub fov: f32,
     pub fullscreen: bool,
     pub volume: f32,
+    pub pad_sens: f32,
+    pub pad_invert: bool,
     pub keys: [KeyCode; 6],
     cross: [usize; 4], // stile, dimensione, spazio, colore
     waiting: Option<usize>,
@@ -68,7 +93,7 @@ impl Settings {
             }
         }
         let cross = [g(12, 0.0) as usize % 4, (g(13, 6.0) as usize).clamp(1, 20), (g(14, 4.0) as usize).min(15), g(15, 0.0) as usize % 5];
-        Settings { sens: g(0, 3.0), auto_hop: g(1, 1.0) > 0.0, speed: g(2, 1.0) > 0.0, fov: g(3, 90.0), fullscreen: g(4, 0.0) > 0.0, volume: g(5, 0.3), keys, cross, waiting: None, tab: 0 }
+        Settings { sens: g(0, 3.0), auto_hop: g(1, 1.0) > 0.0, speed: g(2, 1.0) > 0.0, fov: g(3, 90.0), fullscreen: g(4, 0.0) > 0.0, volume: g(5, 0.3), pad_sens: g(16, 1.0).clamp(0.3, 3.0), pad_invert: g(17, 0.0) > 0.0, keys, cross, waiting: None, tab: 0 }
     }
 
     pub fn crosshair(&self, x: f32, y: f32) {
@@ -95,6 +120,7 @@ impl Settings {
         for c in self.cross {
             s += &format!(" {c}");
         }
+        s += &format!(" {} {}", self.pad_sens, self.pad_invert as u8);
         let _ = std::fs::write("quacher.cfg", s);
     }
 
@@ -108,13 +134,12 @@ impl Settings {
     }
 
     /// Ritorna true quando si preme Indietro (e salva).
-    pub fn menu(&mut self) -> bool {
+    pub fn menu(&mut self, profile: &mut PlayerProfile) -> bool {
         backdrop();
         panel(40.0, 40.0, 780.0, 600.0);
-        for (i, name) in ["Gioco", "Video", "Audio", "Tasti", "Mirino"].iter().enumerate() {
-            if button(name, 60.0 + i as f32 * 150.0, 60.0, 140.0) { self.tab = i; }
+        for (i, name) in ["Gioco", "Video", "Audio", "Tasti", "Mirino", "Pad", "Stats"].iter().enumerate() {
+            if button(name, 60.0 + i as f32 * 105.0, 60.0, 100.0) { self.tab = i; }
         }
-        if button("⚙ Stats", 670.0, 60.0, 130.0) { self.tab = 5; }
         let row = |i: usize, label: String| {
             let y = 160.0 + i as f32 * 60.0;
             draw_text(&label, 60.0, y + 31.0, 30.0, WHITE);
@@ -126,6 +151,9 @@ impl Settings {
                 self.sens = (self.sens + row(0, format!("Sensibilità: {:.2}", self.sens)) as f32 * 0.25).clamp(0.25, 12.0);
                 self.auto_hop ^= row(1, format!("Autohop: {}", on(self.auto_hop))) != 0;
                 self.speed ^= row(2, format!("Mostra velocità: {}", on(self.speed))) != 0;
+                if button(&format!("Nome giocatore: {}", profile.name), 540.0, 390.0, 250.0) {
+                    profile.begin_edit();
+                }
             }
             1 => {
                 self.fov = (self.fov + row(0, format!("Campo visivo: {}", self.fov)) as f32 * 5.0).clamp(60.0, 120.0);
@@ -154,6 +182,14 @@ impl Settings {
                 }
             }
             5 => {
+                self.pad_sens = (self.pad_sens + row(0, format!("Sensibilità stick: {:.1}", self.pad_sens)) as f32 * 0.1).clamp(0.3, 3.0);
+                self.pad_invert ^= row(1, format!("Inverti asse verticale: {}", on(self.pad_invert))) != 0;
+                draw_text("MOVIMENTO  ·  Stick sinistro", 60.0, 390.0, 22.0, GOLD);
+                draw_text("MIRA  ·  Stick destro", 60.0, 425.0, 22.0, GOLD);
+                draw_text("FUOCO  ·  Grilletto destro", 60.0, 460.0, 22.0, GOLD);
+                draw_text("SALTO  ·  A / X", 60.0, 495.0, 22.0, GOLD);
+            }
+            6 => {
                 let stats = Stats::load();
                 draw_text("STATISTICHE GENERALI", 60.0, 165.0, 30.0, GOLD);
                 draw_text(&format!("Ore giocate: {:.2}", stats.seconds / 3600.0), 60.0, 225.0, 28.0, WHITE);
@@ -181,6 +217,35 @@ impl Settings {
     }
 }
 
+/// Profilo locale: richiesto al primo avvio e modificabile dalle impostazioni.
+pub struct PlayerProfile { pub name: String, pub input: String, pub open: bool, pub first_run: bool }
+impl PlayerProfile {
+    pub fn load() -> Self {
+        let path = "quacher.profile";
+        let first_run = !std::path::Path::new(path).exists();
+        let name = std::fs::read_to_string(path).unwrap_or_default().trim().chars().take(20).collect::<String>();
+        let name = if name.is_empty() { "Player".to_string() } else { name };
+        Self { input: name.clone(), name, open: first_run, first_run }
+    }
+    pub fn begin_edit(&mut self) { self.input = self.name.clone(); self.open = true; }
+    pub fn menu(&mut self) {
+        backdrop();
+        let w = 520.0; let x = (screen_width() - w) * 0.5; let y = (screen_height() - 300.0) * 0.5;
+        panel(x, y, w, 300.0);
+        draw_text(if self.first_run { "BENVENUTO IN QUACHER" } else { "NOME GIOCATORE" }, x + 28.0, y + 54.0, 32.0, GOLD);
+        draw_text("Scegli il nome che ti rappresenterà in partita.", x + 28.0, y + 92.0, 19.0, LIGHTGRAY);
+        draw_rectangle(x + 28.0, y + 120.0, w - 56.0, 54.0, Color::new(0.02, 0.03, 0.06, 1.0));
+        draw_rectangle_lines(x + 28.0, y + 120.0, w - 56.0, 54.0, 2.0, ORANGE);
+        draw_text(&format!("{}_", self.input), x + 44.0, y + 155.0, 28.0, WHITE);
+        while let Some(c) = get_char_pressed() { if !c.is_control() && self.input.chars().count() < 20 && (c.is_alphanumeric() || c == ' ' || c == '_' || c == '-') { self.input.push(c); } }
+        if is_key_pressed(KeyCode::Backspace) { self.input.pop(); }
+        if button("SALVA", x + 28.0, y + 210.0, 210.0) && !self.input.trim().is_empty() {
+            self.name = self.input.trim().to_string(); let _ = std::fs::write("quacher.profile", &self.name);
+            self.first_run = false; self.open = false;
+        }
+        if !self.first_run && button("ANNULLA", x + 264.0, y + 210.0, 210.0) { self.input = self.name.clone(); self.open = false; }
+    }
+}
 #[derive(Default, Clone, Copy)]
 pub struct Stats {
     pub seconds: f64,

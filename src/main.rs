@@ -11,6 +11,8 @@ mod ui;
 use game::{apply_pads, look, Mode, World, LEVELS, WEAPONS};
 use macroquad::prelude::*;
 use physics::{Brush, Input, TICK};
+#[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+use gilrs::{Axis, Button, Gilrs};
 
 fn window() -> Conf {
     Conf { window_title: "Quacher".into(), window_width: 1280, window_height: 720, ..Default::default() }
@@ -94,6 +96,11 @@ async fn main() {
     let mut loadout_open = false;
 
     let mut set = ui::Settings::load();
+    #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+    let mut controller = Gilrs::new().ok();
+    #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+    let (mut pad_start_prev, mut pad_up_prev, mut pad_down_prev, mut pad_confirm_prev, mut pad_weapon_prev, mut pad_loadout_prev) = (false, false, false, false, false, false);
+    let mut profile = ui::PlayerProfile::load();
     let mut stats = ui::Stats::load();
     let mut last_stats_save = 0.0f64;
     let mut last_shots = 0u64;
@@ -118,13 +125,50 @@ async fn main() {
     let (mut room_code, mut joining, mut ended) = (String::new(), false, None::<f64>);
     let mut parts = fx::Particles::default();
     let (mut last_seq, mut marker, mut notice, mut voting) = (0u32, (0.0f64, false), (0.0f64, ""), false);
+    let mut damage_flash = 0.0f32;
 
     let mut spawn_seen = 0;
     loop {
+        #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+        let (pad_forward, pad_side, pad_look_x, pad_look_y, pad_jump, pad_fire, pad_alt, pad_start, pad_up, pad_down, pad_confirm, pad_weapon, pad_loadout) = {
+            let mut values = (0.0f32, 0.0f32, 0.0f32, 0.0f32, false, false, false, false, false, false, false, false, false);
+            if let Some(g) = controller.as_mut() {
+                while g.next_event().is_some() {}
+                if let Some((_, pad)) = g.gamepads().find(|(_, p)| p.is_connected()) {
+                    let dead = |v: f32| if v.abs() < 0.16 { 0.0 } else { v };
+                    values.0 = dead(-pad.value(Axis::LeftStickY));
+                    values.1 = dead(pad.value(Axis::LeftStickX));
+                    values.2 = dead(pad.value(Axis::RightStickX));
+                    values.3 = dead(pad.value(Axis::RightStickY));
+                    values.4 = pad.is_pressed(Button::South);
+                    values.5 = pad.is_pressed(Button::RightTrigger2);
+                    values.6 = pad.is_pressed(Button::LeftTrigger2);
+                    values.7 = pad.is_pressed(Button::Start);
+                    values.8 = pad.is_pressed(Button::DPadUp);
+                    values.9 = pad.is_pressed(Button::DPadDown);
+                    values.10 = pad.is_pressed(Button::South);
+                    values.11 = pad.is_pressed(Button::RightTrigger);
+                    values.12 = pad.is_pressed(Button::West);
+                }
+            }
+            values
+        };
+        #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
+        let (pad_forward, pad_side, pad_look_x, pad_look_y, pad_jump, pad_fire, pad_alt, pad_start, pad_up, pad_down, pad_confirm, pad_weapon, pad_loadout) = (0.0f32, 0.0f32, 0.0f32, 0.0f32, false, false, false, false, false, false, false, false, false);
+        #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+        let (pad_start_edge, pad_up_edge, pad_down_edge, pad_confirm_edge, pad_weapon_edge, pad_loadout_edge) = {
+            let edges = (pad_start && !pad_start_prev, pad_up && !pad_up_prev, pad_down && !pad_down_prev, pad_confirm && !pad_confirm_prev, pad_weapon && !pad_weapon_prev, pad_loadout && !pad_loadout_prev);
+            (pad_start_prev, pad_up_prev, pad_down_prev, pad_confirm_prev, pad_weapon_prev, pad_loadout_prev) = (pad_start, pad_up, pad_down, pad_confirm, pad_weapon, pad_loadout);
+            edges
+        };
+        #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
+        let (pad_start_edge, pad_up_edge, pad_down_edge, pad_confirm_edge, pad_weapon_edge, pad_loadout_edge) = (false, false, false, false, false, false);
+        ui::begin_ui_frame(pad_up_edge, pad_down_edge, pad_confirm_edge);
         let alt_enter = (is_key_down(KeyCode::LeftAlt) || is_key_down(KeyCode::RightAlt)) && is_key_pressed(KeyCode::Enter);
         if is_key_pressed(KeyCode::F11) || alt_enter {
             set.toggle_fullscreen();
         }
+        if profile.open { profile.menu(); next_frame().await; continue; }
         let Some(s) = session.as_mut() else {
             if let Some(e) = editor.as_mut() {
                 match e.frame() {
@@ -141,7 +185,7 @@ async fn main() {
                 continue;
             }
             if settings_open {
-                settings_open = !set.menu();
+                settings_open = !set.menu(&mut profile);
                 next_frame().await;
                 continue;
             }
@@ -169,7 +213,7 @@ async fn main() {
                     let filtered: Vec<_> = list.iter().filter(|m| maps::category(&m.0) == category).collect();
                     let names: Vec<String> = filtered.iter().map(|m| m.0.clone()).collect();
                     if let Some((_, text)) = ui::grid(&names, 145.0).and_then(|i| filtered.get(i)) {
-                        let server = if mode == Mode::Host { net::Server::new().map(|mut server| { server.fill_bots = fill_bots; server.draft_mode = draft_mode; if draft_mode { let own = std::fs::read_to_string("maps/custom1.map").unwrap_or_default(); server.set_host_draft(if own.trim().is_empty() { text } else { &own }); } Some(server) }) } else { Ok(None) };
+                        let server = if mode == Mode::Host { net::Server::new().map(|mut server| { server.set_host_name(&profile.name); server.fill_bots = fill_bots; server.draft_mode = draft_mode; if draft_mode { let own = std::fs::read_to_string("maps/custom1.map").unwrap_or_default(); server.set_host_draft(if own.trim().is_empty() { text } else { &own }); } Some(server) }) } else { Ok(None) };
                         match server {
                             Ok(server) => {
                                 if server.is_some() {
@@ -206,7 +250,7 @@ async fn main() {
             voting_category = None;
             lobby = None;
             room_code.clear();
-            let choice = draw::menu(&ip, &error);
+            let choice = draw::menu(&ip, &error, &profile.name);
             // Ctrl+V incolla il codice dell'amico
             if (is_key_down(KeyCode::LeftControl) || is_key_down(KeyCode::RightControl)) && is_key_pressed(KeyCode::V) {
                 if let Some(t) = macroquad::miniquad::window::clipboard_get() {
@@ -254,8 +298,9 @@ async fn main() {
         };
 
         stats.seconds += get_frame_time() as f64;
+        damage_flash = (damage_flash - get_frame_time() * 2.2).max(0.0);
         if get_time() - last_stats_save > 4.0 { stats.save(); last_stats_save = get_time(); }
-        if is_key_pressed(KeyCode::Escape) {
+        if is_key_pressed(KeyCode::Escape) || pad_start_edge {
             grabbed = !grabbed;
             grab(grabbed);
             pause_settings = false;
@@ -273,6 +318,8 @@ async fn main() {
         if grabbed {
             yaw -= (delta.x * set.sens * 0.022).to_radians();
             pitch = (pitch + (delta.y * set.sens * 0.022).to_radians()).clamp(-1.55, 1.55);
+            yaw -= pad_look_x * set.pad_sens * 2.0 * get_frame_time();
+            pitch = (pitch + pad_look_y * if set.pad_invert { 1.0 } else { -1.0 } * set.pad_sens * 1.8 * get_frame_time()).clamp(-1.55, 1.55);
         }
         set.auto_hop ^= is_key_pressed(KeyCode::H) && !set.keys.contains(&KeyCode::H);
         let auto_hop = set.auto_hop;
@@ -308,13 +355,14 @@ async fn main() {
             }
         }
         let _ = upnp.as_ref().map(|r: &std::sync::mpsc::Receiver<String>| r.try_recv());
-        if is_key_pressed(KeyCode::B) && !set.keys.contains(&KeyCode::B) {
+        if (is_key_pressed(KeyCode::B) && !set.keys.contains(&KeyCode::B)) || pad_loadout_edge {
             loadout_open = !loadout_open;
             if loadout_open { grabbed = false; grab(false); }
         }
         wheel |= mouse_wheel().1 != 0.0;
         let slots = [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3];
         let slot_pick = slots.iter().position(|&k| is_key_pressed(k)).or_else(|| is_key_pressed(set.keys[5]).then_some((weapon_slot + 1) % weapon_loadout.len()));
+        if pad_weapon_edge { weapon_slot = (weapon_slot + 1) % weapon_loadout.len(); weapon = weapon_loadout[weapon_slot]; }
         if let Some(slot) = slot_pick {
             weapon_slot = slot.min(weapon_loadout.len() - 1);
             weapon = weapon_loadout[weapon_slot];
@@ -336,9 +384,9 @@ async fn main() {
             if let Some(sv) = s.server.as_mut() {
                 sv.receive(&mut s.world);
             }
-            let input = Input { forward: if grabbed { axis(set.keys[0], set.keys[1]) } else { 0.0 }, side: if grabbed { axis(set.keys[3], set.keys[2]) } else { 0.0 }, jump_held: grabbed && is_key_down(set.keys[4]), wheel_jump: grabbed && wheel, yaw };
-            let fire = click || grabbed && is_mouse_button_down(MouseButton::Left);
-            let alt = grabbed && weapon == 6 && is_mouse_button_down(MouseButton::Right);
+            let input = Input { forward: if grabbed { (axis(set.keys[0], set.keys[1]) + pad_forward).clamp(-1.0, 1.0) } else { 0.0 }, side: if grabbed { (axis(set.keys[3], set.keys[2]) + pad_side).clamp(-1.0, 1.0) } else { 0.0 }, jump_held: grabbed && (is_key_down(set.keys[4]) || pad_jump), wheel_jump: grabbed && wheel, yaw };
+            let fire = click || grabbed && (is_mouse_button_down(MouseButton::Left) || pad_fire);
+            let alt = grabbed && weapon == 6 && (is_mouse_button_down(MouseButton::Right) || pad_alt);
             let frozen = s.world.start > 0.0 || s.world.over();
             let mut mine = s.world.actors.iter_mut().find(|a| a.id == my_id);
             if let Some(a) = mine.as_mut() {
@@ -352,8 +400,10 @@ async fn main() {
                         a.body.tick(&input, &s.world.map);
                         apply_pads(&s.world.pads, &mut a.body);
                     }
+                    c.send_name(&profile.name);
                     c.send(Some(a), fire);
                 } else {
+                    c.send_name(&profile.name);
                     c.send(None, false);
                 }
             } else {
@@ -408,6 +458,15 @@ async fn main() {
             // Interpolazione: niente scatti per i giocatori in rete.
             let target = a.body.pos;
             let p = if a.seen.distance(target) > 150.0 { target } else { a.seen.lerp(target, (get_frame_time() * 25.0).min(1.0)) };
+            // Proiezione sul pavimento: ombra più larga e trasparente durante i salti.
+            let shadow_from = p + vec3(0.0, 3.0, 0.0);
+            let shadow_to = shadow_from - vec3(0.0, 1200.0, 0.0);
+            let (shadow_fraction, _) = physics::trace(shadow_from, shadow_to, Vec3::ZERO, &s.world.map);
+            if shadow_fraction < 1.0 {
+                let floor = shadow_from.lerp(shadow_to, shadow_fraction) + vec3(0.0, 0.12, 0.0);
+                let altitude = (p.y - floor.y).max(0.0);
+                draw::shadow(floor, 20.0 + altitude * 0.12, 0.22 / (1.0 + altitude / 280.0));
+            }
             draw::animate(a, p, get_frame_time());
             if a.id != my_id && a.dead < 1.5 {
                 draw::soldier(p, a);
@@ -468,7 +527,7 @@ async fn main() {
                     notice = (get_time(), "HEADSHOT");
                 }
             }
-            if e.on == my_id { heard[fx::HURT] = true; }
+            if e.on == my_id { heard[fx::HURT] = true; damage_flash = 1.0; }
         }
         last_seq = s.world.events.iter().map(|e| e.seq).fold(last_seq, u32::max);
         for (i, on) in heard.iter().enumerate() {
@@ -486,6 +545,18 @@ async fn main() {
             draw::viewmodel(eye, yaw, pitch, weapon, a.flash, a.walk, a.amp * (1.0 - a.air), raise);
         }
         set_default_camera();
+        // Vignettatura rossa periferica, breve e discreta quando subisci danno.
+        if damage_flash > 0.0 {
+            for i in 0..9 {
+                let edge = i as f32 * 7.0;
+                let alpha = damage_flash * (0.055 - i as f32 * 0.0045).max(0.012);
+                let col = Color::new(0.72, 0.015, 0.025, alpha);
+                draw_rectangle(0.0, edge, screen_width(), 7.5, col);
+                draw_rectangle(0.0, screen_height() - edge - 7.5, screen_width(), 7.5, col);
+                draw_rectangle(edge, 0.0, 7.5, screen_height(), col);
+                draw_rectangle(screen_width() - edge - 7.5, 0.0, 7.5, screen_height(), col);
+            }
+        }
         // Suoni di armi e salti
         if let Some(a) = s.world.actors.iter().find(|a| a.id == my_id) {
             let now = a.flash > 0.0;
@@ -503,22 +574,24 @@ async fn main() {
         }
         if let Some(a) = s.world.actors.iter().find(|a| a.id == my_id) {
             let h = screen_height();
-            ui::panel(16.0, h - 142.0, 320.0, 126.0);
-            // Icona stilizzata dell'arma attiva.
-            let ix = 38.0; let iy = h - 112.0;
-            draw_rectangle(ix, iy, 76.0, 28.0, Color::new(0.12, 0.14, 0.19, 1.0));
-            draw_rectangle(ix + 14.0, iy - 8.0, 38.0, 10.0, GOLD);
-            draw_rectangle(ix + 54.0, iy + 7.0, 18.0, 7.0, LIGHTGRAY);
-            draw_rectangle(ix + 23.0, iy + 25.0, 13.0, 12.0, DARKGRAY);
-            draw_text(WEAPONS[weapon].0, 126.0, h - 99.0, 25.0, WHITE);
-            draw_text(&format!("{} / 3  ·  {} colpi", weapon_slot + 1, a.ammo[weapon]), 126.0, h - 72.0, 20.0, GOLD);
-            draw_text("VITA", 28.0, h - 42.0, 16.0, LIGHTGRAY);
-            draw_rectangle(78.0, h - 54.0, 148.0, 13.0, DARKGRAY);
-            draw_rectangle(78.0, h - 54.0, 148.0 * a.hp.clamp(0, 100) as f32 / 100.0, 13.0, if a.hp > 50 { GREEN } else if a.hp > 25 { GOLD } else { RED });
-            draw_text("SCUDO", 28.0, h - 19.0, 16.0, LIGHTGRAY);
-            draw_rectangle(78.0, h - 31.0, 148.0, 13.0, DARKGRAY);
-            draw_rectangle(78.0, h - 31.0, 148.0 * a.armor.clamp(0, 100) as f32 / 100.0, 13.0, SKYBLUE);
-            draw_text(&format!("{} frag", a.frags), 244.0, h - 19.0, 19.0, WHITE);
+            let w = screen_width();
+            // HUD arena: stato del giocatore in basso a sinistra, arma e munizioni a destra.
+            ui::panel(18.0, h - 104.0, 254.0, 86.0);
+            draw_rectangle(32.0, h - 82.0, 18.0, 18.0, RED);
+            draw_rectangle(38.0, h - 88.0, 6.0, 30.0, RED);
+            draw_text(&profile.name, 62.0, h - 72.0, 22.0, GOLD);
+            draw_text("HP", 32.0, h - 42.0, 16.0, LIGHTGRAY);
+            draw_rectangle(66.0, h - 54.0, 112.0, 13.0, DARKGRAY);
+            draw_rectangle(66.0, h - 54.0, 112.0 * a.hp.clamp(0, 100) as f32 / 100.0, 13.0, if a.hp > 50 { GREEN } else if a.hp > 25 { GOLD } else { RED });
+            draw_text("AR", 188.0, h - 42.0, 16.0, LIGHTGRAY);
+            draw_rectangle(214.0, h - 54.0, 42.0, 13.0, DARKGRAY);
+            draw_rectangle(214.0, h - 54.0, 42.0 * a.armor.clamp(0, 100) as f32 / 100.0, 13.0, SKYBLUE);
+            ui::panel(w - 292.0, h - 104.0, 274.0, 86.0);
+            draw_text(WEAPONS[weapon].0, w - 274.0, h - 72.0, 21.0, WHITE);
+            draw_text(&format!("SLOT {} / 3", weapon_slot + 1), w - 274.0, h - 42.0, 16.0, GOLD);
+            draw_text(&format!("{}", a.ammo[weapon]), w - 112.0, h - 43.0, 34.0, GOLD);
+            draw_text("AMMO", w - 274.0, h - 23.0, 13.0, LIGHTGRAY);
+            draw_text(&format!("FRAG  {}", a.frags), w - 150.0, 34.0, 20.0, GOLD);
         }
         if set.speed {
             if let Some((_, _, _, vel)) = me {
@@ -539,7 +612,11 @@ async fn main() {
             rows.sort_by(|a, b| b.kills.cmp(&a.kills).then(b.frags.cmp(&a.frags)));
             for (i, a) in rows.iter().take(14).enumerate() {
                 let y = 138.0 + i as f32 * 34.0;
-                let who = if a.id == my_id { "Tu".to_string() } else { format!("{}{}", if a.bot { "BOT " } else { "Player " }, a.id) };
+                let remote_name = s.client.as_ref().and_then(|c| c.names.get(&a.id))
+                    .or_else(|| s.server.as_ref().and_then(|sv| sv.names.get(&a.id)));
+                let who = if a.id == my_id { profile.name.clone() }
+                    else if a.bot { format!("BOT {}", a.id) }
+                    else { remote_name.cloned().unwrap_or_else(|| format!("Player {}", a.id)) };
                 let hs = if a.kills > 0 { a.headshots as f32 * 100.0 / a.kills as f32 } else { 0.0 };
                 draw_text(&who, x + 20.0, y, 21.0, if a.id == my_id { GOLD } else { WHITE });
                 draw_text(&a.kills.to_string(), x + w - 245.0, y, 21.0, WHITE);
@@ -572,7 +649,10 @@ async fn main() {
             draw_text(title, (w - size.width) / 2.0, 110.0, 80.0, if won { GOLD } else { RED });
             ui::panel(w / 2.0 - 200.0, 140.0, 400.0, ranking.len().min(12) as f32 * 32.0 + 20.0);
             for (i, (frags, id)) in ranking.iter().take(12).enumerate() {
-                let who = if *id == my_id { "Tu".into() } else { format!("Giocatore #{id}") };
+                let remote_name = s.client.as_ref().and_then(|c| c.names.get(id))
+                    .or_else(|| s.server.as_ref().and_then(|sv| sv.names.get(id)));
+                let who = if *id == my_id { profile.name.clone() }
+                    else { remote_name.cloned().unwrap_or_else(|| format!("Giocatore #{id}")) };
                 let y = 172.0 + i as f32 * 32.0;
                 draw_text(&format!("{}. {who}", i + 1), w / 2.0 - 180.0, y, 28.0, if *id == my_id { GOLD } else { WHITE });
                 draw_text(&format!("{frags}"), w / 2.0 + 150.0, y, 28.0, WHITE);
@@ -629,7 +709,7 @@ async fn main() {
                 }
                 draw_text(&format!("Selezionate: {} / 3 · Tasti 1, 2, 3 per cambiare", weapon_loadout.len()), 100.0, screen_height() - 35.0, 20.0, LIGHTGRAY);
             } else if pause_settings {
-                pause_settings = !set.menu();
+                pause_settings = !set.menu(&mut profile);
             } else if voting {
                 ui::backdrop();
                 text("Vota la prossima mappa", 30.0, 60.0);
