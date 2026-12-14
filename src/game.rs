@@ -626,6 +626,15 @@ mod gameplay_regression_tests {
         let shot = w.shots.iter().find(|shot| shot.kind == BOOST).expect("boost non sparato");
         assert!((shot.vel.length() - 1300.0).abs() < 0.1);
         assert!(w.actors[0].cooldown > 0.4, "il boost ha alterato il cooldown primario");
+
+        // Viceversa, il cooldown del boost non deve impedire il lancio del razzo normale.
+        w.actors[0].alt = false;
+        w.actors[0].fire = true;
+        w.actors[0].cooldown = 0.0;
+        w.actors[0].alt_cooldown = 0.5;
+        w.tick(&Input::default());
+        assert!(w.shots.iter().any(|shot| shot.kind == 6), "fuoco primario bloccato dal boost");
+        assert!(w.actors[0].alt_cooldown > 0.4, "il fuoco primario ha alterato il cooldown boost");
     }
 }
 
