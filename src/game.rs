@@ -204,6 +204,7 @@ impl World {
 
     pub fn load(&mut self, text: &str) {
         self.text = text.into();
+        self.over = 0.0;
         (self.map, self.spawns, self.pads) = if text.is_empty() { (map(), vec![], vec![]) } else { crate::maps::parse(text) };
         self.place_items();
         self.time_left = if self.minutes > 0.0 { self.minutes * 60.0 } else { -1.0 };
