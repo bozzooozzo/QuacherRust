@@ -108,7 +108,7 @@ impl Settings {
     }
 
     /// Ritorna true quando si preme Indietro (e salva).
-    pub fn menu(&mut self) -> bool {
+    pub fn menu(&mut self, profile: &mut PlayerProfile) -> bool {
         backdrop();
         panel(40.0, 40.0, 780.0, 600.0);
         for (i, name) in ["Gioco", "Video", "Audio", "Tasti", "Mirino"].iter().enumerate() {
@@ -126,6 +126,9 @@ impl Settings {
                 self.sens = (self.sens + row(0, format!("Sensibilità: {:.2}", self.sens)) as f32 * 0.25).clamp(0.25, 12.0);
                 self.auto_hop ^= row(1, format!("Autohop: {}", on(self.auto_hop))) != 0;
                 self.speed ^= row(2, format!("Mostra velocità: {}", on(self.speed))) != 0;
+                if button(&format!("Nome giocatore: {}", profile.name), 540.0, 160.0, 250.0) {
+                    profile.begin_edit();
+                }
             }
             1 => {
                 self.fov = (self.fov + row(0, format!("Campo visivo: {}", self.fov)) as f32 * 5.0).clamp(60.0, 120.0);
@@ -181,6 +184,35 @@ impl Settings {
     }
 }
 
+/// Profilo locale: richiesto al primo avvio e modificabile dalle impostazioni.
+pub struct PlayerProfile { pub name: String, pub input: String, pub open: bool, pub first_run: bool }
+impl PlayerProfile {
+    pub fn load() -> Self {
+        let path = "quacher.profile";
+        let first_run = !std::path::Path::new(path).exists();
+        let name = std::fs::read_to_string(path).unwrap_or_default().trim().chars().take(20).collect::<String>();
+        let name = if name.is_empty() { "Player".to_string() } else { name };
+        Self { input: name.clone(), name, open: first_run, first_run }
+    }
+    pub fn begin_edit(&mut self) { self.input = self.name.clone(); self.open = true; }
+    pub fn menu(&mut self) {
+        backdrop();
+        let w = 520.0; let x = (screen_width() - w) * 0.5; let y = (screen_height() - 300.0) * 0.5;
+        panel(x, y, w, 300.0);
+        draw_text(if self.first_run { "BENVENUTO IN QUACHER" } else { "NOME GIOCATORE" }, x + 28.0, y + 54.0, 32.0, GOLD);
+        draw_text("Scegli il nome che ti rappresenterà in partita.", x + 28.0, y + 92.0, 19.0, LIGHTGRAY);
+        draw_rectangle(x + 28.0, y + 120.0, w - 56.0, 54.0, Color::new(0.02, 0.03, 0.06, 1.0));
+        draw_rectangle_lines(x + 28.0, y + 120.0, w - 56.0, 54.0, 2.0, ORANGE);
+        draw_text(&format!("{}_", self.input), x + 44.0, y + 155.0, 28.0, WHITE);
+        while let Some(c) = get_char_pressed() { if !c.is_control() && self.input.chars().count() < 20 && (c.is_alphanumeric() || c == ' ' || c == '_' || c == '-') { self.input.push(c); } }
+        if is_key_pressed(KeyCode::Backspace) { self.input.pop(); }
+        if button("SALVA", x + 28.0, y + 210.0, 210.0) && !self.input.trim().is_empty() {
+            self.name = self.input.trim().to_string(); let _ = std::fs::write("quacher.profile", &self.name);
+            self.first_run = false; self.open = false;
+        }
+        if !self.first_run && button("ANNULLA", x + 264.0, y + 210.0, 210.0) { self.input = self.name.clone(); self.open = false; }
+    }
+}
 #[derive(Default, Clone, Copy)]
 pub struct Stats {
     pub seconds: f64,
