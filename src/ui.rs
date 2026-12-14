@@ -85,6 +85,13 @@ pub struct Settings {
     cross: [usize; 4], // stile, dimensione, spazio, colore
     waiting: Option<usize>,
     tab: usize,
+    pub touch_size: f32,
+    pub touch_opacity: f32,
+    pub touch_move_x: f32,
+    pub touch_move_y: f32,
+    pub touch_buttons_x: f32,
+    pub touch_buttons_y: f32,
+    pub aim_touch: bool,
 }
 
 impl Settings {
@@ -99,7 +106,7 @@ impl Settings {
             }
         }
         let cross = [g(12, 0.0) as usize % 4, (g(13, 6.0) as usize).clamp(1, 20), (g(14, 4.0) as usize).min(15), g(15, 0.0) as usize % 5];
-        Settings { sens: g(0, 3.0), auto_hop: g(1, 1.0) > 0.0, speed: g(2, 1.0) > 0.0, fov: g(3, 90.0), fullscreen: g(4, 0.0) > 0.0, volume: g(5, 0.3), pad_sens: g(16, 1.0).clamp(0.3, 3.0), pad_invert: g(17, 0.0) > 0.0, aim_mouse: g(18, 0.0) > 0.0, aim_pad: g(19, 1.0) > 0.0, aim_strength: g(20, 0.45).clamp(0.1, 1.0), keys, cross, waiting: None, tab: 0 }
+        Settings { sens: g(0, 3.0), auto_hop: g(1, 1.0) > 0.0, speed: g(2, 1.0) > 0.0, fov: g(3, 90.0), fullscreen: g(4, 0.0) > 0.0, volume: g(5, 0.3), pad_sens: g(16, 1.0).clamp(0.3, 3.0), pad_invert: g(17, 0.0) > 0.0, aim_mouse: g(18, 0.0) > 0.0, aim_pad: g(19, 1.0) > 0.0, aim_strength: g(20, 0.45).clamp(0.1, 1.0), keys, cross, waiting: None, tab: 0, touch_size: g(21, 1.0).clamp(0.65, 1.6), touch_opacity: g(22, 0.45).clamp(0.15, 0.9), touch_move_x: g(23, 0.15).clamp(0.07, 0.4), touch_move_y: g(24, 0.80).clamp(0.45, 0.95), touch_buttons_x: g(25, 0.88).clamp(0.55, 0.95), touch_buttons_y: g(26, 0.80).clamp(0.45, 0.95), aim_touch: g(27, 1.0) > 0.0 }
     }
 
     pub fn crosshair(&self, x: f32, y: f32) {
@@ -143,7 +150,8 @@ impl Settings {
     pub fn menu(&mut self, profile: &mut PlayerProfile) -> bool {
         backdrop();
         panel(40.0, 40.0, 780.0, 600.0);
-        for (i, name) in ["Gioco", "Video", "Audio", "Tasti", "Mirino", "Pad", "Stats"].iter().enumerate() {
+        let tabs: &[&str] = if cfg!(target_os = "android") { &["Gioco", "Video", "Audio", "Tasti", "Mirino", "Pad", "Stats", "Touch"] } else { &["Gioco", "Video", "Audio", "Tasti", "Mirino", "Pad", "Stats"] };
+        for (i, name) in tabs.iter().enumerate() {
             if button(name, 60.0 + i as f32 * 105.0, 60.0, 100.0) { self.tab = i; }
         }
         let row = |i: usize, label: String| {
