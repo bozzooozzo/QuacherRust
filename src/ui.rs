@@ -62,6 +62,85 @@ pub fn button(label: &str, x: f32, y: f32, w: f32) -> bool {
     (r.contains(mouse_position().into()) && is_mouse_button_pressed(MouseButton::Left)) || (focused && NAV_CONFIRM.with(|v| { let yes = v.get(); v.set(false); yes }))
 }
 
+#[derive(Default, Clone, Copy)]
+pub struct TouchInput {
+    pub movement: Vec2,
+    pub look: Vec2,
+    pub fire: bool,
+    pub jump: bool,
+    pub weapon: bool,
+    pub pause: bool,
+}
+
+#[cfg(target_os = "android")]
+pub fn touch_input(settings: &Settings, previous: &mut std::collections::HashMap<u64, Vec2>, enabled: bool) -> TouchInput {
+    if !enabled { previous.clear(); return TouchInput::default(); }
+    let (w, h) = (screen_width(), screen_height());
+    let unit = w.min(h);
+    let radius = unit * 0.105 * settings.touch_size;
+    let button_r = unit * 0.060 * settings.touch_size;
+    let joy = vec2(w * settings.touch_move_x, h * settings.touch_move_y);
+    let fire = vec2(w * settings.touch_buttons_x, h * settings.touch_buttons_y);
+    let jump = fire + vec2(-button_r * 2.0, button_r * 0.42);
+    let weapon = fire + vec2(-button_r * 0.95, -button_r * 2.0);
+    let pause = vec2(w - 46.0, 42.0);
+    let mut result = TouchInput::default();
+    let mut current = std::collections::HashMap::new();
+    for touch in touches() {
+        if matches!(touch.phase, TouchPhase::Ended | TouchPhase::Cancelled) { continue; }
+        let p = touch.position;
+        current.insert(touch.id, p);
+        let djoy = p.distance(joy);
+        if p.x < w * 0.48 && djoy < radius * 1.65 {
+            result.movement = ((p - joy) / radius).clamp_length_max(1.0);
+        } else if p.distance(fire) < button_r * 1.25 {
+            result.fire = true;
+        } else if p.distance(jump) < button_r * 1.2 {
+            result.jump = true;
+        } else if p.distance(weapon) < button_r * 1.2 {
+            result.weapon |= touch.phase == TouchPhase::Started;
+        } else if p.distance(pause) < 34.0 {
+            result.pause |= touch.phase == TouchPhase::Started;
+        } else if p.x > w * 0.48 {
+            if let Some(old) = previous.get(&touch.id) {
+                let delta = p - *old;
+                result.look += delta;
+            }
+        }
+    }
+    previous.retain(|id, _| current.contains_key(id));
+    previous.extend(current);
+    result
+}
+
+#[cfg(target_os = "android")]
+pub fn draw_touch_controls(settings: &Settings, input: TouchInput) {
+    let (w, h) = (screen_width(), screen_height());
+    let unit = w.min(h);
+    let radius = unit * 0.105 * settings.touch_size;
+    let button_r = unit * 0.060 * settings.touch_size;
+    let joy = vec2(w * settings.touch_move_x, h * settings.touch_move_y);
+    let fire = vec2(w * settings.touch_buttons_x, h * settings.touch_buttons_y);
+    let jump = fire + vec2(-button_r * 2.0, button_r * 0.42);
+    let weapon = fire + vec2(-button_r * 0.95, -button_r * 2.0);
+    let alpha = settings.touch_opacity;
+    let base = Color::new(0.06, 0.08, 0.12, alpha);
+    let edge = Color::new(1.0, 0.58, 0.20, (alpha + 0.2).min(1.0));
+    draw_circle(joy.x, joy.y, radius, base);
+    draw_circle_lines(joy.x, joy.y, radius, 3.0, edge);
+    let knob = joy + input.movement * radius * 0.58;
+    draw_circle(knob.x, knob.y, radius * 0.40, Color::new(0.95, 0.48, 0.12, (alpha + 0.12).min(1.0)));
+    for (p, label, active) in [(fire, "FUOCO", input.fire), (jump, "SALTO", input.jump), (weapon, "ARMA", false)] {
+        draw_circle(p.x, p.y, button_r, if active { Color::new(0.95, 0.38, 0.08, (alpha + 0.25).min(1.0)) } else { base });
+        draw_circle_lines(p.x, p.y, button_r, 2.5, edge);
+        let size = measure_text(label, None, 15, 1.0);
+        draw_text(label, p.x - size.width * 0.5, p.y + 5.0, 15.0, WHITE);
+    }
+    draw_circle(w - 46.0, 42.0, 26.0, base);
+    draw_circle_lines(w - 46.0, 42.0, 26.0, 2.0, edge);
+    draw_text("Ⅱ", w - 54.0, 50.0, 22.0, WHITE);
+}
+
 pub const ACTIONS: [&str; 6] = ["Avanti", "Indietro", "Sinistra", "Destra", "Salto", "Ultima arma"];
 use KeyCode as K;
 const KEYS: [KeyCode; 46] = [K::W, K::S, K::A, K::D, K::Space, K::Q, K::E, K::R, K::F, K::C, K::V, K::X, K::Z, K::B, K::G, K::H, K::I, K::J, K::K, K::L, K::M, K::N, K::O, K::P, K::T, K::U, K::Y,
