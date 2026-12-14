@@ -395,7 +395,7 @@ impl World {
         a.hp -= damage as i32 - absorbed;
         let (dead, on, pos) = (a.hp <= 0, a.id, at.unwrap_or(a.body.pos + vec3(0.0, 30.0, 0.0)));
         if !me {
-            self.emit(if dead { 3 } else { 1 } + head as u8, owner, on, pos);
+            self.emit((if dead { 3 } else { 1 }) + head as u8, owner, on, pos);
         }
         let a = &mut self.actors[j];
         if dead {
