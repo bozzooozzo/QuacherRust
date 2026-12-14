@@ -1,4 +1,4 @@
-name: Pubblica Quacher
+name: Build Windows installer
 
 on:
   workflow_dispatch:
@@ -6,7 +6,7 @@ on:
     tags: ['v*']
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   windows:
@@ -14,23 +14,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo build --release --bins
-      - name: Crea il setup
+      - name: Build game and launcher
+        run: cargo build --release --bins
+      - name: Create complete installer
         shell: pwsh
         run: |
           choco install innosetup -y --no-progress
-          $v = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { 'v0.0.0' }
+          $v = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { 'v' + (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"').Matches.Groups[1].Value }
+          $appVersion = $v.TrimStart('v')
           Set-Content -NoNewline version.txt $v
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$($v.TrimStart('v'))" installer\quacher.iss
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$appVersion" installer\quacher.iss
           if ($LASTEXITCODE -ne 0) { exit 1 }
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item installer\output\Quacher-Setup-$appVersion-x64.exe dist\
+          Copy-Item target\release\quacher.exe dist\
           $h = (Get-FileHash target\release\quacher.exe -Algorithm SHA256).Hash.ToLower()
-          Set-Content target\release\quacher.exe.sha256 $h
+          Set-Content -NoNewline dist\quacher.exe.sha256 $h
       - uses: actions/upload-artifact@v4
         with:
-          name: Quacher-Setup
-          path: installer/output/Quacher-Setup-x64.exe
-      - name: Pubblica la release
-        if: github.ref_type == 'tag'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release create $env:GITHUB_REF_NAME installer/output/Quacher-Setup-x64.exe target/release/quacher.exe target/release/quacher.exe.sha256 --generate-notes --latest
+          name: windows-release
+          path: dist/*
+          if-no-files-found: error
