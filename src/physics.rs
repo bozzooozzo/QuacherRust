@@ -23,6 +23,7 @@ pub struct Brush {
     pub min: Vec3,
     pub max: Vec3,
     pub ramp: bool,
+    pub ramp_axis: u8,
     pub material: usize,
 }
 
@@ -30,7 +31,7 @@ impl Brush {
     pub fn block(min: Vec3, max: Vec3) -> Self {
         let planes = vec![(Vec3::X, max.x), (-Vec3::X, -min.x), (Vec3::Y, max.y),
             (-Vec3::Y, -min.y), (Vec3::Z, max.z), (-Vec3::Z, -min.z)];
-        Brush { planes, min, max, ramp: false, material: 0 }
+        Brush { planes, min, max, ramp: false, ramp_axis: 0, material: 0 }
     }
     /// Rampa da surf: prisma triangolare lungo X.
     pub fn ramp(min: Vec3, max: Vec3) -> Self {
@@ -44,6 +45,18 @@ impl Brush {
         let top = vec3(min.x, max.y, min.z);
         b.planes.push((n, n.dot(top)));
         b.ramp = true;
+        b.ramp_axis = 2;
+        b
+    }
+    /// Rampa inclinata lungo X, utile per rampe di accesso e salti normali.
+    pub fn ramp_x(min: Vec3, max: Vec3) -> Self {
+        let mut b = Self::block(min, max);
+        b.planes.retain(|(normal, _)| *normal != Vec3::Y);
+        let n = vec3(max.y - min.y, max.x - min.x, 0.0).normalize();
+        let top = vec3(min.x, max.y, min.z);
+        b.planes.push((n, n.dot(top)));
+        b.ramp = true;
+        b.ramp_axis = 1;
         b
     }
 }
