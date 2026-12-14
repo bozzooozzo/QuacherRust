@@ -1,0 +1,19 @@
+Metti qui i tuoi modelli OBJ e riavvia il gioco. Se un file manca, resta il modello integrato.
+
+soldato.obj  tutti i giocatori e i bot
+arma1.obj    Piccozza
+arma2.obj    Schioppo
+arma3.obj    Doppia canna
+arma4.obj    Sparachiodi
+arma5.obj    Perforatore
+arma6.obj    Lanciagranate
+arma7.obj    Lanciarazzi
+arma8.obj    Folgoratore
+
+Misure (1 unità Blender = 1 unità di gioco):
+- soldato: alto 56, largo circa 32, origine tra i piedi.
+- armi: lunghe circa 20, origine al centro, canna in avanti.
+Blender > Export > Wavefront OBJ: Forward Axis = Z, Up Axis = Y.
+In Blender il davanti del modello guarda verso +Y. Se in gioco è al contrario, ruotalo di 180 gradi.
+
+Per ora: un solo colore (i soldati prendono il colore della squadra), niente texture né animazioni, massimo 20000 triangoli.
