@@ -97,6 +97,7 @@ async fn main() {
     let mut stats = ui::Stats::load();
     let mut last_stats_save = 0.0f64;
     let mut last_shots = 0u64;
+    let mut last_deaths = 0u64;
     set_fullscreen(set.fullscreen);
     let audio = fx::sounds().await;
     draw::load_models();
@@ -384,6 +385,9 @@ async fn main() {
             let now = a.shots_fired as u64;
             if now >= last_shots { stats.shots += now - last_shots; }
             last_shots = now;
+            let deaths = a.deaths as u64;
+            if deaths >= last_deaths { stats.deaths += deaths - last_deaths; }
+            last_deaths = deaths;
         }
         let pos = me.map_or(vec3(0.0, 300.0, 0.0), |(p, ..)| {
             if previous.distance(p) > 100.0 { p } else { previous.lerp(p, acc / TICK) }
@@ -464,10 +468,7 @@ async fn main() {
                     notice = (get_time(), "HEADSHOT");
                 }
             }
-            if e.on == my_id {
-                if e.kind >= 3 { stats.deaths += 1; }
-                heard[fx::HURT] = true;
-            }
+            if e.on == my_id { heard[fx::HURT] = true; }
         }
         last_seq = s.world.events.iter().map(|e| e.seq).fold(last_seq, u32::max);
         for (i, on) in heard.iter().enumerate() {
