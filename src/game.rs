@@ -734,6 +734,7 @@ mod gameplay_regression_tests {
     #[test]
     fn ray_gun_danneggia_dopo_tracking_continuo() {
         let mut w = World::new(Mode::Host);
+        w.map.clear(); // il test misura il tracking senza ostacoli estranei
         w.start = 0.0;
         let victim = w.add(false);
         let i = w.actors.iter().position(|a| a.id == victim).unwrap();
