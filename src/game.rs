@@ -567,7 +567,8 @@ mod tests {
         assert!(p.pos.y > 180.0, "scale: {}", p.pos);
         // surf: velocità lungo la rampa, premendo contro il pendio
         let mut p = Player { pos: vec3(-800.0, 200.0, 930.0), vel: vec3(500.0, 0.0, 0.0), ..Default::default() };
-        let i = Input { side: 1.0, yaw: 0.0, ..Default::default() };
+        // Entra nella faccia inclinata dal lato alto: così la gravità mantiene il contatto.
+        let i = Input { side: -1.0, yaw: 0.0, ..Default::default() };
         for _ in 0..144 {
             p.tick(&i, &map);
         }
