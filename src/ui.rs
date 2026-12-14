@@ -100,8 +100,6 @@ pub fn touch_input(settings: &Settings, previous: &mut std::collections::HashMap
             let axis = (p - joy) / radius;
             // Convenzione mobile: trascinare verso destra/alto produce destra/avanti.
             result.movement = vec2(axis.x, -axis.y).clamp_length_max(1.0);
-        } else if p.distance(fire) < button_r * 1.25 {
-            result.fire = true;
         } else if p.distance(jump) < button_r * 1.2 {
             result.jump = true;
         } else if p.distance(weapon) < button_r * 1.2 {
@@ -109,10 +107,16 @@ pub fn touch_input(settings: &Settings, previous: &mut std::collections::HashMap
         } else if p.distance(pause) < 52.0 {
             result.pause |= touch.phase == TouchPhase::Started && is_new_touch;
         } else if p.x > w * 0.48 {
+            // Un tocco iniziato nella zona di visuale resta sempre un gesto di mira:
+            // non può diventare fuoco solo perché attraversa il pulsante sparo.
             if let Some(old) = previous.get(&touch.id) {
                 let delta = p - *old;
                 result.look += delta;
             }
+        } else if p.distance(fire) < button_r * 1.25 {
+            // Fuoco solo con una pressione iniziata sul pulsante dedicato,
+            // mai durante un trascinamento della visuale.
+            result.fire = true;
         }
     }
     previous.retain(|id, _| current.contains_key(id));
