@@ -2,6 +2,11 @@ name: Pubblica Quacher
 
 on:
   workflow_dispatch:
+    inputs:
+      version:
+        description: "Versione (es. 0.3.0-rc1)"
+        required: false
+        default: "0.3.0-rc1"
   push:
     tags: ['v*']
 
@@ -10,16 +15,18 @@ permissions:
 
 jobs:
   windows:
+    name: Windows x64
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo build --release --bins
-      - name: Crea il setup
+      - name: Compila
+        run: cargo build --release --bins --locked
+      - name: Crea setup e checksum
         shell: pwsh
         run: |
           choco install innosetup -y --no-progress
-          $v = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { 'v0.0.0' }
+          $v = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } elseif ($env:INPUT_VERSION) { "v$env:INPUT_VERSION" } else { 'v0.3.0-rc1' }
           Set-Content -NoNewline version.txt $v
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$($v.TrimStart('v'))" installer\quacher.iss
           if ($LASTEXITCODE -ne 0) { exit 1 }
@@ -27,10 +34,50 @@ jobs:
           Set-Content target\release\quacher.exe.sha256 $h
       - uses: actions/upload-artifact@v4
         with:
-          name: Quacher-Setup
-          path: installer/output/Quacher-Setup-x64.exe
-      - name: Pubblica la release
-        if: github.ref_type == 'tag'
+          name: Quacher-Windows-x64
+          path: |
+            installer/output/Quacher-Setup-x64.exe
+            target/release/quacher.exe
+            target/release/quacher.exe.sha256
+
+  linux:
+    name: Linux x64
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dipendenze native
+        run: sudo apt-get update && sudo apt-get install -y pkg-config libudev-dev libasound2-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Compila
+        run: cargo build --release --bins --locked
+      - name: Crea archivio e checksum
+        run: |
+          mkdir -p dist/Quacher
+          cp target/release/quacher dist/Quacher/
+          if [ -f target/release/launcher ]; then cp target/release/launcher dist/Quacher/; fi
+          cp -r assets dist/Quacher/
+          if [ -d maps ]; then cp -r maps dist/Quacher/; fi
+          tar -czf Quacher-Linux-x64.tar.gz -C dist Quacher
+          sha256sum Quacher-Linux-x64.tar.gz > Quacher-Linux-x64.tar.gz.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Quacher-Linux-x64
+          path: |
+            Quacher-Linux-x64.tar.gz
+            Quacher-Linux-x64.tar.gz.sha256
+
+  release:
+    name: Pubblica release GitHub
+    if: github.ref_type == 'tag'
+    needs: [windows, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Quacher-*
+          merge-multiple: true
+          path: dist
+      - name: Pubblica
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create $env:GITHUB_REF_NAME installer/output/Quacher-Setup-x64.exe target/release/quacher.exe target/release/quacher.exe.sha256 --generate-notes --latest
+        run: gh release create "$GITHUB_REF_NAME" dist/* --generate-notes --latest
