@@ -264,7 +264,7 @@ impl Editor {
             }
         }
         let k = |key| is_key_pressed(key);
-        for (i, key) in [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3].into_iter().enumerate() {
+        for (i, key) in [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3, KeyCode::Key4].into_iter().enumerate() {
             if k(key) { self.tool = i; }
         }
         if k(KeyCode::M) { self.material = (self.material + 1) % 9; }
@@ -282,7 +282,7 @@ impl Editor {
             let (w, d) = ((a.0 - at.0).abs() + 1, (a.1 - at.1).abs() + 1);
             draw_rectangle_lines(ox + x as f32 * cell, oy + z as f32 * cell, w as f32 * cell, d as f32 * cell, 3.0, ORANGE);
             if is_mouse_button_released(MouseButton::Left) {
-                let kind = if self.tool == 1 { "r" } else { "b" };
+                let kind = if self.tool == 1 { "r" } else if self.tool == 3 { "q" } else { "b" };
                 self.items.push(format!("{kind} {x} {} {z} {w} {} {d} {}", self.base, self.height, self.material + 1));
                 self.start = None;
             }
@@ -304,28 +304,22 @@ impl Editor {
                 self.items.remove(i);
             }
         }
-        let tool = ["blocco", "rampa", "spawn"][self.tool];
+        let tool = ["blocco", "rampa Z / surf", "spawn", "rampa X"][self.tool];
         let help = [format!("Slot: Custom {}", self.slot), format!("Strumento: {tool}"), format!("Materiale: {}", ["Cemento", "Legno", "Pietra", "Neon", "Oro", "Vetro", "Metallo", "Mattone", "Tecnico"][self.material]), format!("Base {} / altezza {}", self.base, self.height),
-            "1 blocco  2 rampa  3 spawn".into(), "Trascina per disegnare".into(), "Su/Giù altezza".into(), "PagSu/PagGiù base".into(), "M: cambia materiale".into(), "Destro: cancella · Z annulla".into()];
+            "1 blocco  2 rampa Z  3 spawn  4 rampa X".into(), "Trascina per disegnare".into(), "Su/Giù altezza".into(), "PagSu/PagGiù base".into(), "M: cambia materiale".into(), "Destro: cancella · Z annulla".into()];
         for (i, line) in help.iter().enumerate() {
             draw_text(line, 12.0, 30.0 + i as f32 * 26.0, 22.0, WHITE);
         }
-        panel(12.0, 285.0, 250.0, 230.0);
-        if button("▰  Blocco", 22.0, 300.0, 220.0) { self.tool = 0; }
-        if button("◢  Rampa", 22.0, 354.0, 220.0) { self.tool = 1; }
-        if button("◎  Spawn", 22.0, 408.0, 220.0) { self.tool = 2; }
-        if button("Materiale  ↻", 22.0, 462.0, 220.0) { self.material = (self.material + 1) % 9; }
-        if button("Cambia slot", 12.0, 515.0, 220.0) {
-            *self = Self::open(self.slot % 4 + 1);
-        }
-        if button("Salva", 12.0, 565.0, 220.0) {
-            self.save();
-        }
-        if button("Salva e prova", 12.0, 615.0, 220.0) {
-            self.save();
-            return 2;
-        }
-        button("Esci", 12.0, 665.0, 220.0) as u8
+        panel(12.0, 270.0, 250.0, 220.0);
+        if button("▰  Blocco", 22.0, 275.0, 220.0) { self.tool = 0; }
+        if button("◢  Rampa Z", 22.0, 325.0, 220.0) { self.tool = 1; }
+        if button("◎  Spawn", 22.0, 375.0, 220.0) { self.tool = 2; }
+        if button("◣  Rampa X", 22.0, 425.0, 220.0) { self.tool = 3; }
+        if button("Materiale  ↻", 22.0, 475.0, 220.0) { self.material = (self.material + 1) % 9; }
+        if button("Cambia slot", 12.0, 525.0, 220.0) { *self = Self::open(self.slot % 4 + 1); }
+        if button("Salva", 12.0, 575.0, 220.0) { self.save(); }
+        if button("Salva e prova", 12.0, 625.0, 220.0) { self.save(); return 2; }
+        button("Esci", 12.0, 675.0, 220.0) as u8
     }
 }
 
