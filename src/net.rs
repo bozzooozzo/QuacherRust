@@ -58,11 +58,13 @@ fn pack(v: &[f32]) -> Vec<u8> {
     v.iter().flat_map(|f| f.to_le_bytes()).collect()
 }
 
-fn recv(s: &UdpSocket, nat: &mut Nat) -> Option<(Vec<f32>, SocketAddr)> {
-    let mut buf = [0u8; 4096];
+fn recv(s: &UdpSocket, nat: &mut Nat, drafts: &mut Vec<(SocketAddr, String)>) -> Option<(Vec<f32>, SocketAddr)> {
+    let mut buf = [0u8; 16000];
     loop {
         let (n, from) = s.recv_from(&mut buf).ok()?;
-        if nat.reply(&buf[..n]) {
+        if nat.reply(&buf[..n]) { continue; }
+        if buf[..n].starts_with(b"MAPDRAFT!") {
+            drafts.push((from, String::from_utf8_lossy(&buf[9..n]).into_owned()));
             continue;
         }
         let v: Vec<f32> = buf[..n].chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
@@ -79,6 +81,12 @@ pub struct Server {
     pub friends: Vec<SocketAddr>,
     pub votes: std::collections::HashMap<u32, usize>,
     pub fill_bots: bool,
+    pub draft_mode: bool,
+    draft_submissions: std::collections::HashMap<u32, String>,
+    draft_order: Vec<String>,
+    draft_index: usize,
+    draft_ready: bool,
+    draft_end: Option<Instant>,
     frame: u32,
 }
 
@@ -86,11 +94,12 @@ impl Server {
     pub fn new() -> std::io::Result<Self> {
         let socket = UdpSocket::bind(("0.0.0.0", PORT))?;
         socket.set_nonblocking(true)?;
-        Ok(Server { socket, clients: vec![], nat: Nat::new(), friends: vec![], votes: Default::default(), fill_bots: true, frame: 0 })
+        Ok(Server { socket, clients: vec![], nat: Nat::new(), friends: vec![], votes: Default::default(), fill_bots: true, draft_mode: false, draft_submissions: Default::default(), draft_order: vec![], draft_index: 0, draft_ready: false, draft_end: None, frame: 0 })
     }
 
     pub fn receive(&mut self, w: &mut World) {
-        while let Some((v, from)) = recv(&self.socket, &mut self.nat) {
+        let mut incoming_drafts = Vec::new();
+        while let Some((v, from)) = recv(&self.socket, &mut self.nat, &mut incoming_drafts) {
             if v.len() != 10 {
                 continue;
             }
@@ -137,6 +146,44 @@ impl Server {
             }
             alive
         });
+        for (from, map) in incoming_drafts {
+            if let Some((_, id, _)) = self.clients.iter().find(|c| c.0 == from) {
+                if !map.trim().is_empty() { self.draft_submissions.insert(*id, map); }
+            }
+        }
+        // In modalità Map Draft ogni partecipante invia la propria Custom 1.
+        // Si attende la fine del countdown per raccogliere le mappe di chi è entrato.
+        if self.draft_mode && !self.draft_ready && w.start <= 0.0 {
+            let mut maps: Vec<String> = self.draft_submissions.values().filter(|m| !m.trim().is_empty()).cloned().collect();
+            if maps.is_empty() { maps.push(w.text.clone()); }
+            for i in (1..maps.len()).rev() {
+                let j = macroquad::rand::gen_range(0, i + 1);
+                maps.swap(i, j);
+            }
+            self.draft_order = maps;
+            self.draft_index = 0;
+            self.draft_ready = true;
+            w.actors.iter_mut().for_each(|a| a.frags = 0);
+            let first = self.draft_order[0].clone();
+            w.load(&first);
+        }
+        if self.draft_mode && self.draft_ready && w.over() {
+            let since = self.draft_end.get_or_insert_with(Instant::now);
+            if since.elapsed().as_secs_f32() >= 5.0 {
+                self.draft_index += 1;
+                self.draft_end = None;
+                w.actors.iter_mut().for_each(|a| a.frags = 0);
+                if let Some(next) = self.draft_order.get(self.draft_index).cloned() {
+                    w.load(&next);
+                } else {
+                    self.draft_mode = false;
+                    let current = w.text.clone();
+                    w.load(&current);
+                }
+            }
+        } else if !w.over() {
+            self.draft_end = None;
+        }
         // Riempie automaticamente i posti liberi con bot, fino a quattro partecipanti.
         if self.fill_bots {
             let desired = 4usize.saturating_sub(self.clients.len() + 1);
@@ -150,6 +197,10 @@ impl Server {
                 });
             }
         }
+    }
+
+    pub fn set_host_draft(&mut self, map: &str) {
+        if !map.trim().is_empty() { self.draft_submissions.insert(0, map.to_string()); }
     }
 
     /// Mappa scelta dalla maggioranza dei giocatori umani, se c'è.
@@ -226,6 +277,13 @@ impl Client {
 
     pub fn connect(&mut self, addr: SocketAddr) {
         self.server = addr;
+    }
+
+    pub fn send_map_submission(&self, map: &str) {
+        if map.len() > 15000 { return; }
+        let mut packet = b"MAPDRAFT!".to_vec();
+        packet.extend(map.as_bytes());
+        let _ = self.socket.send_to(&packet, self.server);
     }
 
     pub fn send(&mut self, a: Option<&Actor>, fire: bool) {
