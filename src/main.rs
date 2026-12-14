@@ -99,7 +99,7 @@ async fn main() {
     #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
     let mut controller = Gilrs::new().ok();
     #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
-    let (mut pad_start_prev, mut pad_up_prev, mut pad_down_prev, mut pad_confirm_prev, mut pad_weapon_prev) = (false, false, false, false, false);
+    let (mut pad_start_prev, mut pad_up_prev, mut pad_down_prev, mut pad_confirm_prev, mut pad_weapon_prev, mut pad_loadout_prev) = (false, false, false, false, false, false);
     let mut profile = ui::PlayerProfile::load();
     let mut stats = ui::Stats::load();
     let mut last_stats_save = 0.0f64;
@@ -156,13 +156,13 @@ async fn main() {
         #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
         let (pad_forward, pad_side, pad_look_x, pad_look_y, pad_jump, pad_fire, pad_alt, pad_start, pad_up, pad_down, pad_confirm, pad_weapon, pad_loadout) = (0.0f32, 0.0f32, 0.0f32, 0.0f32, false, false, false, false, false, false, false, false, false);
         #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
-        let (pad_start_edge, pad_up_edge, pad_down_edge, pad_confirm_edge, pad_weapon_edge) = {
-            let edges = (pad_start && !pad_start_prev, pad_up && !pad_up_prev, pad_down && !pad_down_prev, pad_confirm && !pad_confirm_prev, pad_weapon && !pad_weapon_prev);
-            (pad_start_prev, pad_up_prev, pad_down_prev, pad_confirm_prev, pad_weapon_prev) = (pad_start, pad_up, pad_down, pad_confirm, pad_weapon);
+        let (pad_start_edge, pad_up_edge, pad_down_edge, pad_confirm_edge, pad_weapon_edge, pad_loadout_edge) = {
+            let edges = (pad_start && !pad_start_prev, pad_up && !pad_up_prev, pad_down && !pad_down_prev, pad_confirm && !pad_confirm_prev, pad_weapon && !pad_weapon_prev, pad_loadout && !pad_loadout_prev);
+            (pad_start_prev, pad_up_prev, pad_down_prev, pad_confirm_prev, pad_weapon_prev, pad_loadout_prev) = (pad_start, pad_up, pad_down, pad_confirm, pad_weapon, pad_loadout);
             edges
         };
         #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
-        let (pad_start_edge, pad_up_edge, pad_down_edge, pad_confirm_edge, pad_weapon_edge) = (false, false, false, false, false);
+        let (pad_start_edge, pad_up_edge, pad_down_edge, pad_confirm_edge, pad_weapon_edge, pad_loadout_edge) = (false, false, false, false, false, false);
         ui::begin_ui_frame(pad_up_edge, pad_down_edge, pad_confirm_edge);
         let alt_enter = (is_key_down(KeyCode::LeftAlt) || is_key_down(KeyCode::RightAlt)) && is_key_pressed(KeyCode::Enter);
         if is_key_pressed(KeyCode::F11) || alt_enter {
@@ -355,7 +355,7 @@ async fn main() {
             }
         }
         let _ = upnp.as_ref().map(|r: &std::sync::mpsc::Receiver<String>| r.try_recv());
-        if (is_key_pressed(KeyCode::B) && !set.keys.contains(&KeyCode::B)) || pad_loadout {
+        if (is_key_pressed(KeyCode::B) && !set.keys.contains(&KeyCode::B)) || pad_loadout_edge {
             loadout_open = !loadout_open;
             if loadout_open { grabbed = false; grab(false); }
         }
