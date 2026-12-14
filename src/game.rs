@@ -746,7 +746,7 @@ mod gameplay_regression_tests {
         w.actors[0].shield = false;
         w.actors[i].body.pos = vec3(220.0, 0.0, 0.0);
         w.actors[i].shield = false;
-        for _ in 0..30 { w.tick(&Input::default()); }
+        for _ in 0..30 { w.ray_fire(0); }
         assert!(w.actors[i].hp <= 94, "Ray-Gun non ha aumentato il danno: {}", w.actors[i].hp);
     }
 
