@@ -33,13 +33,12 @@ jobs:
         with:
           targets: aarch64-linux-android
 
-      - name: Install cargo-quad-apk
-        run: cargo install --git https://github.com/notfl3/cargo-quad-apk
+      - name: Install cargo-quad-apk (Rust 2024 compatible)
+        run: cargo +1.95.0 install --git https://github.com/hoklims/cargo-quad-apk
 
       - name: Build APK
         env:
-          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
-          ANDROID_NDK_ROOT: ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
+          NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
         run: cargo quad-apk build --release
 
       - name: Publish APK artifact
