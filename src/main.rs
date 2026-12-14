@@ -105,6 +105,8 @@ async fn main() {
     #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
     let (mut pad_start_prev, mut pad_up_prev, mut pad_down_prev, mut pad_confirm_prev, mut pad_weapon_prev, mut pad_loadout_prev) = (false, false, false, false, false, false);
     let mut profile = ui::PlayerProfile::load();
+    #[cfg(target_os = "android")]
+    let mut touch_previous = std::collections::HashMap::<u64, Vec2>::new();
     let mut stats = ui::Stats::load();
     let mut last_stats_save = 0.0f64;
     let mut last_shots = 0u64;
@@ -168,6 +170,11 @@ async fn main() {
         #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
         let (pad_start_edge, pad_up_edge, pad_down_edge, pad_confirm_edge, pad_weapon_edge, pad_loadout_edge) = (false, false, false, false, false, false);
         ui::begin_ui_frame(pad_up_edge, pad_down_edge, pad_confirm_edge);
+        #[cfg(target_os = "android")]
+        let touch = ui::touch_input(&set, &mut touch_previous, grabbed);
+        #[cfg(not(target_os = "android"))]
+        let touch = ui::TouchInput::default();
+        if touch.pause { grabbed = false; grab(false); }
         let alt_enter = (is_key_down(KeyCode::LeftAlt) || is_key_down(KeyCode::RightAlt)) && is_key_pressed(KeyCode::Enter);
         if is_key_pressed(KeyCode::F11) || alt_enter {
             set.toggle_fullscreen();
@@ -317,11 +324,14 @@ async fn main() {
             next_frame().await;
             continue;
         }
-        click |= grabbed && is_mouse_button_pressed(MouseButton::Left);
+        #[cfg(not(target_os = "android"))]
+        { click |= grabbed && is_mouse_button_pressed(MouseButton::Left); }
         let delta = mouse_delta_position() * vec2(screen_width(), screen_height()) * 0.5;
         if grabbed {
             yaw -= (delta.x * set.sens * 0.022).to_radians();
             pitch = (pitch + (delta.y * set.sens * 0.022).to_radians()).clamp(-1.55, 1.55);
+            yaw -= (touch.look.x * set.sens * 0.022).to_radians();
+            pitch = (pitch - touch.look.y * set.sens * 0.022).to_radians().clamp(-1.55, 1.55);
             yaw -= pad_look_x * set.pad_sens * 2.0 * get_frame_time();
             pitch = (pitch + pad_look_y * if set.pad_invert { 1.0 } else { -1.0 } * set.pad_sens * 1.8 * get_frame_time()).clamp(-1.55, 1.55);
         }
@@ -329,7 +339,8 @@ async fn main() {
         let pad_connected = controller.as_ref().is_some_and(|g| g.gamepads().any(|(_, p)| p.is_connected()));
         #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
         let pad_connected = false;
-        if grabbed && ((pad_connected && set.aim_pad) || (!pad_connected && set.aim_mouse)) {
+        let aim_enabled = if pad_connected { set.aim_pad } else if cfg!(target_os = "android") { set.aim_touch } else { set.aim_mouse };
+        if grabbed && aim_enabled {
             let my_id_for_aim = s.client.as_ref().map_or(0, |c| c.id);
             if let Some(origin) = s.world.actors.iter().find(|a| a.id == my_id_for_aim).map(|a| a.body.pos + vec3(0.0, 46.0, 0.0)) {
                 let max_angle = if pad_connected { 0.22 } else { 0.12 };
@@ -393,7 +404,7 @@ async fn main() {
         wheel |= mouse_wheel().1 != 0.0;
         let slots = [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3];
         let slot_pick = slots.iter().position(|&k| is_key_pressed(k)).or_else(|| is_key_pressed(set.keys[5]).then_some((weapon_slot + 1) % weapon_loadout.len()));
-        if pad_weapon_edge { weapon_slot = (weapon_slot + 1) % weapon_loadout.len(); weapon = weapon_loadout[weapon_slot]; }
+        if pad_weapon_edge || touch.weapon { weapon_slot = (weapon_slot + 1) % weapon_loadout.len(); weapon = weapon_loadout[weapon_slot]; }
         if let Some(slot) = slot_pick {
             weapon_slot = slot.min(weapon_loadout.len() - 1);
             weapon = weapon_loadout[weapon_slot];
@@ -415,8 +426,8 @@ async fn main() {
             if let Some(sv) = s.server.as_mut() {
                 sv.receive(&mut s.world);
             }
-            let input = Input { forward: if grabbed { (axis(set.keys[0], set.keys[1]) + pad_forward).clamp(-1.0, 1.0) } else { 0.0 }, side: if grabbed { (axis(set.keys[3], set.keys[2]) + pad_side).clamp(-1.0, 1.0) } else { 0.0 }, jump_held: grabbed && (is_key_down(set.keys[4]) || pad_jump), wheel_jump: grabbed && wheel, yaw };
-            let fire = click || grabbed && (is_mouse_button_down(MouseButton::Left) || pad_fire);
+            let input = Input { forward: ((if grabbed { axis(set.keys[0], set.keys[1]) + pad_forward } else { 0.0 }) + touch.movement.y).clamp(-1.0, 1.0), side: ((if grabbed { axis(set.keys[3], set.keys[2]) + pad_side } else { 0.0 }) + touch.movement.x).clamp(-1.0, 1.0), jump_held: grabbed && (is_key_down(set.keys[4]) || pad_jump) || touch.jump, wheel_jump: grabbed && wheel, yaw };
+            let fire = click || grabbed && (is_mouse_button_down(MouseButton::Left) || pad_fire) || touch.fire;
             let alt = grabbed && weapon == 6 && (is_mouse_button_down(MouseButton::Right) || pad_alt);
             let frozen = s.world.start > 0.0 || s.world.over();
             let mut mine = s.world.actors.iter_mut().find(|a| a.id == my_id);
@@ -576,6 +587,8 @@ async fn main() {
             draw::viewmodel(eye, yaw, pitch, weapon, a.flash, a.walk, a.amp * (1.0 - a.air), raise);
         }
         set_default_camera();
+        #[cfg(target_os = "android")]
+        if grabbed && !pad_connected { ui::draw_touch_controls(&set, touch); }
         // Vignettatura rossa periferica, breve e discreta quando subisci danno.
         if damage_flash > 0.0 {
             for i in 0..9 {
