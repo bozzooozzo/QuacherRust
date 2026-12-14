@@ -72,7 +72,10 @@ async fn main() {
     let (mut yaw, mut pitch, mut acc) = (std::f32::consts::FRAC_PI_2, 0.0f32, 0.0f32);
     let (mut wheel, mut click, mut grabbed) = (false, false, false);
     let mut previous = Vec3::ZERO;
-    let (mut weapon, mut last_weapon) = (6usize, 3usize);
+    let mut weapon_loadout = vec![6usize, 3usize, 8usize];
+    let mut weapon_slot = 0usize;
+    let mut weapon = 6usize;
+    let mut loadout_open = false;
 
     let mut set = ui::Settings::load();
     set_fullscreen(set.fullscreen);
@@ -277,14 +280,16 @@ async fn main() {
             }
         }
         let _ = upnp.as_ref().map(|r: &std::sync::mpsc::Receiver<String>| r.try_recv());
-        if (is_key_pressed(KeyCode::B) && !set.keys.contains(&KeyCode::B)) && s.client.is_none() && s.world.actors.len() < 12 {
-            s.world.add(true);
+        if is_key_pressed(KeyCode::B) && !set.keys.contains(&KeyCode::B) {
+            loadout_open = !loadout_open;
+            if loadout_open { grabbed = false; grab(false); }
         }
         wheel |= mouse_wheel().1 != 0.0;
-        let keys = [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3, KeyCode::Key4, KeyCode::Key5, KeyCode::Key6, KeyCode::Key7, KeyCode::Key8, KeyCode::Key9];
-        let pick = keys.iter().position(|&k| is_key_pressed(k)).or(is_key_pressed(set.keys[5]).then_some(last_weapon));
-        if let Some(w) = pick.filter(|&w| w != weapon) {
-            (last_weapon, weapon) = (weapon, w);
+        let slots = [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3];
+        let slot_pick = slots.iter().position(|&k| is_key_pressed(k)).or_else(|| is_key_pressed(set.keys[5]).then_some((weapon_slot + 1) % weapon_loadout.len()));
+        if let Some(slot) = slot_pick {
+            weapon_slot = slot.min(weapon_loadout.len() - 1);
+            weapon = weapon_loadout[weapon_slot];
         }
 
         let axis = |p, m| (is_key_down(p) as i32 - is_key_down(m) as i32) as f32;
@@ -454,31 +459,51 @@ async fn main() {
         }
         if online {
         }
-        if let Some((_, hp, frags, vel)) = me {
-            let (w, h) = (screen_width(), screen_height());
-            ui::panel(16.0, h - 62.0, 250.0, 50.0);
-            let health = hp.clamp(0, 100) as f32;
-            let tint = if hp > 50 { GREEN } else if hp > 25 { GOLD } else { RED };
-            draw_rectangle(80.0, h - 45.0, health * 1.7, 16.0, tint);
-            text(&format!("{}", hp.max(0)), 28.0, h - 29.0);
-            for (i, info) in WEAPONS.iter().enumerate() {
-                let x = w / 2.0 - WEAPONS.len() as f32 * 23.5 + i as f32 * 47.0;
-                ui::panel(x, h - 58.0, 43.0, 43.0);
-                if i == weapon {
-                    draw_rectangle(x, h - 58.0, 43.0, 43.0, Color::new(1.0, 0.55, 0.1, 0.85));
-                    let size = measure_text(info.0, None, 28, 1.0);
-                    text(info.0, (w - size.width) / 2.0, h - 68.0);
-                }
-                draw_text(&format!("{}", i + 1), x + 16.0, h - 29.0, 28.0, WHITE);
-            }
-            ui::panel(w - 196.0, h - 62.0, 180.0, 50.0);
-            let ups = if set.speed { format!("{:.0} ups", vel.x.hypot(vel.z)) } else { String::new() };
-            draw_text(&format!("{frags} frag  {ups}"), w - 184.0, h - 29.0, 24.0, WHITE);
+        if let Some(a) = s.world.actors.iter().find(|a| a.id == my_id) {
+            let h = screen_height();
+            ui::panel(16.0, h - 142.0, 320.0, 126.0);
+            // Icona stilizzata dell'arma attiva.
+            let ix = 38.0; let iy = h - 112.0;
+            draw_rectangle(ix, iy, 76.0, 28.0, Color::new(0.12, 0.14, 0.19, 1.0));
+            draw_rectangle(ix + 14.0, iy - 8.0, 38.0, 10.0, GOLD);
+            draw_rectangle(ix + 54.0, iy + 7.0, 18.0, 7.0, LIGHTGRAY);
+            draw_rectangle(ix + 23.0, iy + 25.0, 13.0, 12.0, DARKGRAY);
+            draw_text(WEAPONS[weapon].0, 126.0, h - 99.0, 25.0, WHITE);
+            draw_text(&format!("{} / 3  ·  {} colpi", weapon_slot + 1, a.ammo[weapon]), 126.0, h - 72.0, 20.0, GOLD);
+            draw_text("VITA", 28.0, h - 42.0, 16.0, LIGHTGRAY);
+            draw_rectangle(78.0, h - 54.0, 148.0, 13.0, DARKGRAY);
+            draw_rectangle(78.0, h - 54.0, 148.0 * a.hp.clamp(0, 100) as f32 / 100.0, 13.0, if a.hp > 50 { GREEN } else if a.hp > 25 { GOLD } else { RED });
+            draw_text("SCUDO", 28.0, h - 19.0, 16.0, LIGHTGRAY);
+            draw_rectangle(78.0, h - 31.0, 148.0, 13.0, DARKGRAY);
+            draw_rectangle(78.0, h - 31.0, 148.0 * a.armor.clamp(0, 100) as f32 / 100.0, 13.0, SKYBLUE);
+            draw_text(&format!("{} frag", a.frags), 244.0, h - 19.0, 19.0, WHITE);
         }
-        if s.world.mode != Mode::Practice {
-            for (i, a) in s.world.actors.iter().enumerate() {
-                let who = if a.id == my_id { "Tu".into() } else { format!("#{}{}", a.id, if a.bot { " bot" } else { "" }) };
-                text(&format!("{who}: {}", a.frags), screen_width() - 160.0, 30.0 + i as f32 * 26.0);
+        if set.speed {
+            if let Some((_, _, _, vel)) = me {
+                draw_text(&format!("{:.0} ups", vel.x.hypot(vel.z)), screen_width() - 110.0, screen_height() - 28.0, 20.0, WHITE);
+            }
+        }
+        // La scoreboard è nascosta durante il gioco e appare solo tenendo TAB.
+        if is_key_down(KeyCode::Tab) && s.world.mode != Mode::Practice {
+            let w = screen_width().min(760.0);
+            let x = (screen_width() - w) * 0.5;
+            ui::panel(x, 70.0, w, (s.world.actors.len().min(14) as f32 * 34.0) + 82.0);
+            draw_text("GIOCATORE", x + 20.0, 105.0, 19.0, GOLD);
+            draw_text("K", x + w - 245.0, 105.0, 19.0, GOLD);
+            draw_text("D", x + w - 195.0, 105.0, 19.0, GOLD);
+            draw_text("HS%", x + w - 145.0, 105.0, 19.0, GOLD);
+            draw_text("PING", x + w - 85.0, 105.0, 19.0, GOLD);
+            let mut rows: Vec<_> = s.world.actors.iter().collect();
+            rows.sort_by(|a, b| b.kills.cmp(&a.kills).then(b.frags.cmp(&a.frags)));
+            for (i, a) in rows.iter().take(14).enumerate() {
+                let y = 138.0 + i as f32 * 34.0;
+                let who = if a.id == my_id { "Tu".to_string() } else { format!("{}{}", if a.bot { "BOT " } else { "Player " }, a.id) };
+                let hs = if a.kills > 0 { a.headshots as f32 * 100.0 / a.kills as f32 } else { 0.0 };
+                draw_text(&who, x + 20.0, y, 21.0, if a.id == my_id { GOLD } else { WHITE });
+                draw_text(&a.kills.to_string(), x + w - 245.0, y, 21.0, WHITE);
+                draw_text(&a.deaths.to_string(), x + w - 195.0, y, 21.0, WHITE);
+                draw_text(&format!("{hs:.0}%"), x + w - 145.0, y, 21.0, WHITE);
+                draw_text(if a.id == my_id { "0" } else { "—" }, x + w - 85.0, y, 21.0, WHITE);
             }
         }
         if s.client.as_ref().is_some_and(|c| c.last.elapsed().as_secs() >= 3 || c.id == u32::MAX) {
@@ -540,7 +565,29 @@ async fn main() {
         }
         // Menu di pausa (la partita continua).
         if !grabbed {
-            if pause_settings {
+            if loadout_open {
+                ui::backdrop();
+                ui::panel(70.0, 55.0, screen_width() - 140.0, screen_height() - 110.0);
+                text("ARSENALE · massimo 3 armi", 100.0, 100.0);
+                for (i, info) in WEAPONS.iter().enumerate() {
+                    let x = 100.0 + (i % 3) as f32 * 330.0;
+                    let y = 135.0 + (i / 3) as f32 * 78.0;
+                    let selected = weapon_loadout.contains(&i);
+                    if ui::button(&format!("{}{}", if selected { "✓  " } else { "＋  " }, info.0), x, y, 300.0) {
+                        if let Some(slot) = weapon_loadout.iter().position(|&v| v == i) { weapon_slot = slot; weapon = i; }
+                        else if weapon_loadout.len() < 3 { weapon_loadout.push(i); weapon_slot = weapon_loadout.len() - 1; weapon = i; }
+                    }
+                }
+                if ui::button("Rimuovi arma attiva", 100.0, screen_height() - 105.0, 250.0) && weapon_loadout.len() > 1 {
+                    weapon_loadout.remove(weapon_slot.min(weapon_loadout.len() - 1));
+                    weapon_slot = weapon_slot.min(weapon_loadout.len() - 1);
+                    weapon = weapon_loadout[weapon_slot];
+                }
+                if ui::button("Conferma e torna al gioco", screen_width() - 410.0, screen_height() - 105.0, 300.0) {
+                    loadout_open = false; grabbed = true; grab(true);
+                }
+                draw_text(&format!("Selezionate: {} / 3 · Tasti 1, 2, 3 per cambiare", weapon_loadout.len()), 100.0, screen_height() - 35.0, 20.0, LIGHTGRAY);
+            } else if pause_settings {
                 pause_settings = !set.menu();
             } else if voting {
                 ui::backdrop();
