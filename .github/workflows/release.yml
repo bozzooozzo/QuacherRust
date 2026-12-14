@@ -1,0 +1,111 @@
+name: Release Quacher (Android, Windows, Linux)
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  android:
+    name: Android ARM64 APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-35 build-tools;35.0.0 ndk;27.2.12479018"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - name: Install cargo-quad-apk
+        run: cargo +1.95.0 install --git https://github.com/hoklims/cargo-quad-apk cargo-quad-apk
+      - name: Configure NDK
+        run: echo "NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+      - name: Build APK
+        run: cargo quad-apk build --release --bin quacher
+      - name: Prepare APK
+        run: |
+          mkdir -p dist
+          cp target/android-artifacts/release/apk/quacher.apk "dist/Quacher-Android-${GITHUB_REF_NAME#v}.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-release
+          path: dist/*
+          if-no-files-found: error
+
+  windows:
+    name: Windows x64 installer
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build game and launcher
+        run: cargo build --release --bins
+      - name: Create complete installer and updater files
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          $version = $env:GITHUB_REF_NAME.TrimStart('v')
+          Set-Content -NoNewline version.txt $env:GITHUB_REF_NAME
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$version" installer\quacher.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item "installer\output\Quacher-Setup-$version-x64.exe" dist\
+          Copy-Item target\release\quacher.exe dist\
+          $hash = (Get-FileHash target\release\quacher.exe -Algorithm SHA256).Hash.ToLower()
+          Set-Content -NoNewline dist\quacher.exe.sha256 $hash
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-release
+          path: dist/*
+          if-no-files-found: error
+
+  linux:
+    name: Linux x86_64 package
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install native dependencies
+        run: sudo apt-get update && sudo apt-get install -y pkg-config libudev-dev libasound2-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build game
+        run: cargo build --release --bin quacher
+      - name: Assemble complete Linux package
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          mkdir -p "dist/Quacher-Linux-$version/maps"
+          cp target/release/quacher "dist/Quacher-Linux-$version/"
+          cp -a assets "dist/Quacher-Linux-$version/"
+          cat > "dist/Quacher-Linux-$version/README.txt" <<'EOF'
+          Quacher Linux x86_64
+          Avvio: ./quacher
+          Requisiti runtime: OpenGL e ALSA (libasound2).
+          La cartella assets deve rimanere accanto all'eseguibile.
+          EOF
+          tar -C dist -czf "dist/Quacher-Linux-$version.tar.gz" "Quacher-Linux-$version"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-release
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  publish:
+    name: Publish unified GitHub release
+    needs: [android, windows, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Generate checksums
+        run: |
+          cd dist
+          sha256sum * > SHA256SUMS.txt
+      - name: Publish all platforms from this tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --generate-notes --latest

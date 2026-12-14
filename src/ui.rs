@@ -1,11 +1,17 @@
 use macroquad::prelude::*;
 use std::cell::Cell;
+#[cfg(target_os = "android")]
+use std::cell::RefCell;
+#[cfg(target_os = "android")]
+use std::collections::HashSet;
 
 thread_local! {
     static NAV_INDEX: Cell<usize> = const { Cell::new(0) };
     static NAV_SELECTED: Cell<usize> = const { Cell::new(0) };
     static NAV_COUNT: Cell<usize> = const { Cell::new(1) };
     static NAV_CONFIRM: Cell<bool> = const { Cell::new(false) };
+    #[cfg(target_os = "android")]
+    static TOUCH_BUTTONS_DOWN: RefCell<HashSet<u64>> = RefCell::new(HashSet::new());
 }
 
 /// Aggiorna la navigazione dei menu con il D-pad e il tasto di conferma del controller.
@@ -59,7 +65,124 @@ pub fn button(label: &str, x: f32, y: f32, w: f32) -> bool {
     let size = measure_text(label, None, font_size, 1.0);
     let tx = x + dx + ((w - size.width) / 2.0).max(8.0);
     draw_text(label, tx, y + 31.0, font_size as f32, WHITE);
-    (r.contains(mouse_position().into()) && is_mouse_button_pressed(MouseButton::Left)) || (focused && NAV_CONFIRM.with(|v| { let yes = v.get(); v.set(false); yes }))
+    #[cfg(target_os = "android")]
+    let touch_pressed = {
+        let active = touches();
+        TOUCH_BUTTONS_DOWN.with(|seen| {
+            let mut seen = seen.borrow_mut();
+            seen.retain(|id| active.iter().any(|t| t.id == *id && !matches!(t.phase, TouchPhase::Ended | TouchPhase::Cancelled)));
+            active.iter().any(|t| t.phase == TouchPhase::Started && r.contains(t.position) && seen.insert(t.id))
+        })
+    };
+    #[cfg(not(target_os = "android"))]
+    let touch_pressed = false;
+    (r.contains(mouse_position().into()) && is_mouse_button_pressed(MouseButton::Left)) || touch_pressed || (focused && NAV_CONFIRM.with(|v| { let yes = v.get(); v.set(false); yes }))
+}
+
+#[derive(Default, Clone, Copy)]
+pub struct TouchInput {
+    pub movement: Vec2,
+    pub look: Vec2,
+    pub fire: bool,
+    pub jump: bool,
+    pub weapon: bool,
+    pub pause: bool,
+}
+
+#[cfg(target_os = "android")]
+pub fn touch_input(settings: &Settings, previous: &mut std::collections::HashMap<u64, Vec2>, fire_touches: &mut std::collections::HashSet<u64>, enabled: bool) -> TouchInput {
+    if !enabled { previous.clear(); fire_touches.clear(); return TouchInput::default(); }
+    let (w, h) = (screen_width(), screen_height());
+    let unit = w.min(h);
+    let radius = unit * 0.135 * settings.touch_size;
+    let button_r = unit * 0.085 * settings.touch_size;
+    let joy = vec2(w * settings.touch_move_x, h * settings.touch_move_y);
+    let fire = vec2(w * settings.touch_buttons_x, h * settings.touch_buttons_y);
+    let jump = vec2(w * settings.touch_jump_x, h * settings.touch_jump_y);
+    let weapon = vec2(w * settings.touch_weapon_x, h * settings.touch_weapon_y);
+    let pause = vec2(w - 62.0, 62.0);
+    let mut result = TouchInput::default();
+    let mut current = std::collections::HashMap::new();
+    for touch in touches() {
+        if matches!(touch.phase, TouchPhase::Ended | TouchPhase::Cancelled) { continue; }
+        let p = touch.position;
+        let is_new_touch = !previous.contains_key(&touch.id);
+        current.insert(touch.id, p);
+        let djoy = p.distance(joy);
+        if is_new_touch {
+            if p.distance(fire) < button_r * 1.25 { fire_touches.insert(touch.id); }
+        }
+        if fire_touches.contains(&touch.id) {
+            result.fire = true;
+        } else if p.x < w * 0.48 && djoy < radius * 1.65 {
+            let axis = (p - joy) / radius;
+            // Convenzione mobile: trascinare verso destra/alto produce destra/avanti.
+            result.movement = vec2(axis.x, -axis.y).clamp_length_max(1.0);
+        } else if p.distance(jump) < button_r * 1.2 {
+            result.jump = true;
+        } else if p.distance(weapon) < button_r * 1.2 {
+            result.weapon |= touch.phase == TouchPhase::Started && is_new_touch;
+        } else if p.distance(pause) < 52.0 {
+            result.pause |= touch.phase == TouchPhase::Started && is_new_touch;
+        } else if p.x > w * 0.48 {
+            if let Some(old) = previous.get(&touch.id) {
+                let delta = p - *old;
+                result.look += delta;
+            }
+        }
+    }
+    previous.retain(|id, _| current.contains_key(id));
+    fire_touches.retain(|id| current.contains_key(id));
+    previous.extend(current);
+    result
+}
+
+#[cfg(target_os = "android")]
+pub fn draw_touch_controls(settings: &Settings, input: TouchInput) {
+    let (w, h) = (screen_width(), screen_height());
+    let unit = w.min(h);
+    // Le dimensioni visuali devono coincidere con le aree di tocco.
+    let radius = unit * 0.135 * settings.touch_size;
+    let button_r = unit * 0.085 * settings.touch_size;
+    let joy = vec2(w * settings.touch_move_x, h * settings.touch_move_y);
+    let fire = vec2(w * settings.touch_buttons_x, h * settings.touch_buttons_y);
+    let jump = vec2(w * settings.touch_jump_x, h * settings.touch_jump_y);
+    let weapon = vec2(w * settings.touch_weapon_x, h * settings.touch_weapon_y);
+    let alpha = settings.touch_opacity;
+    let base = Color::new(0.06, 0.08, 0.12, alpha);
+    let edge = Color::new(1.0, 0.58, 0.20, (alpha + 0.2).min(1.0));
+    draw_circle(joy.x, joy.y, radius, base);
+    draw_circle_lines(joy.x, joy.y, radius, 3.0, edge);
+    let knob = joy + input.movement * radius * 0.58;
+    draw_circle(knob.x, knob.y, radius * 0.40, Color::new(0.95, 0.48, 0.12, (alpha + 0.12).min(1.0)));
+    for (p, label, active) in [(fire, "FUOCO", input.fire), (jump, "SALTO", input.jump), (weapon, "ARMA", false)] {
+        draw_circle(p.x, p.y, button_r, if active { Color::new(0.95, 0.38, 0.08, (alpha + 0.25).min(1.0)) } else { base });
+        draw_circle_lines(p.x, p.y, button_r, 2.5, edge);
+        let font_size = (15.0 * settings.touch_size).round().clamp(13.0, 28.0) as u16;
+        let size = measure_text(label, None, font_size, 1.0);
+        draw_text(label, p.x - size.width * 0.5, p.y + button_r * 0.72, font_size as f32, WHITE);
+        match label {
+            "FUOCO" => {
+                draw_circle(p.x, p.y - button_r * 0.18, button_r * 0.22, ORANGE);
+                draw_triangle(vec2(p.x - button_r*0.13, p.y - button_r*0.12), vec2(p.x + button_r*0.13, p.y - button_r*0.12), vec2(p.x, p.y - button_r*0.62), YELLOW);
+            }
+            "SALTO" => {
+                draw_line(p.x, p.y + button_r*0.18, p.x, p.y - button_r*0.42, 4.0, WHITE);
+                draw_line(p.x, p.y - button_r*0.42, p.x - button_r*0.22, p.y - button_r*0.18, 4.0, WHITE);
+                draw_line(p.x, p.y - button_r*0.42, p.x + button_r*0.22, p.y - button_r*0.18, 4.0, WHITE);
+            }
+            _ => {
+                draw_rectangle(p.x - button_r*0.30, p.y - button_r*0.10, button_r*0.60, button_r*0.20, WHITE);
+                draw_rectangle(p.x + button_r*0.18, p.y - button_r*0.18, button_r*0.16, button_r*0.36, ORANGE);
+            }
+        }
+    }
+    // Icone disegnate con primitive: non dipendono dai glifi del font Android.
+    let pause = vec2(w - 62.0, 62.0);
+    draw_circle(pause.x, pause.y, button_r, base);
+    draw_circle_lines(pause.x, pause.y, button_r, 3.0, edge);
+    draw_rectangle(pause.x - 11.0, pause.y - 13.0, 7.0, 26.0, WHITE);
+    draw_rectangle(pause.x + 4.0, pause.y - 13.0, 7.0, 26.0, WHITE);
 }
 
 pub const ACTIONS: [&str; 6] = ["Avanti", "Indietro", "Sinistra", "Destra", "Salto", "Ultima arma"];
@@ -85,11 +208,32 @@ pub struct Settings {
     cross: [usize; 4], // stile, dimensione, spazio, colore
     waiting: Option<usize>,
     tab: usize,
+    pub touch_size: f32,
+    pub touch_opacity: f32,
+    pub touch_move_x: f32,
+    pub touch_move_y: f32,
+    pub touch_buttons_x: f32,
+    pub touch_buttons_y: f32,
+    pub aim_touch: bool,
+    pub touch_auto_jump: bool,
+    pub touch_fov: f32,
+    pub touch_jump_x: f32,
+    pub touch_jump_y: f32,
+    pub touch_weapon_x: f32,
+    pub touch_weapon_y: f32,
+    touch_editor: bool,
+    touch_drag: Option<(u64, u8)>,
 }
 
 impl Settings {
+    fn path() -> std::path::PathBuf {
+        #[cfg(target_os = "android")]
+        { std::path::PathBuf::from("/data/user/0/com.audie.quacher/files/quacher.cfg") }
+        #[cfg(not(target_os = "android"))]
+        { std::path::PathBuf::from("quacher.cfg") }
+    }
     pub fn load() -> Self {
-        let t = std::fs::read_to_string("quacher.cfg").unwrap_or_default();
+        let t = std::fs::read_to_string(Self::path()).unwrap_or_default();
         let v: Vec<f32> = t.split_whitespace().filter_map(|x| x.parse().ok()).collect();
         let g = |i: usize, d: f32| v.get(i).copied().unwrap_or(d);
         let mut keys = [K::W, K::S, K::A, K::D, K::Space, K::Q];
@@ -99,7 +243,7 @@ impl Settings {
             }
         }
         let cross = [g(12, 0.0) as usize % 4, (g(13, 6.0) as usize).clamp(1, 20), (g(14, 4.0) as usize).min(15), g(15, 0.0) as usize % 5];
-        Settings { sens: g(0, 3.0), auto_hop: g(1, 1.0) > 0.0, speed: g(2, 1.0) > 0.0, fov: g(3, 90.0), fullscreen: g(4, 0.0) > 0.0, volume: g(5, 0.3), pad_sens: g(16, 1.0).clamp(0.3, 3.0), pad_invert: g(17, 0.0) > 0.0, aim_mouse: g(18, 0.0) > 0.0, aim_pad: g(19, 1.0) > 0.0, aim_strength: g(20, 0.45).clamp(0.1, 1.0), keys, cross, waiting: None, tab: 0 }
+        Settings { sens: g(0, 3.0), auto_hop: g(1, 1.0) > 0.0, speed: g(2, 1.0) > 0.0, fov: g(3, 90.0), fullscreen: g(4, 0.0) > 0.0, volume: g(5, 0.3), pad_sens: g(16, 1.0).clamp(0.3, 3.0), pad_invert: g(17, 0.0) > 0.0, aim_mouse: g(18, 0.0) > 0.0, aim_pad: g(19, 1.0) > 0.0, aim_strength: g(20, 0.45).clamp(0.1, 1.0), keys, cross, waiting: None, tab: 0, touch_size: g(21, 1.35).clamp(0.85, 2.4), touch_opacity: g(22, 0.45).clamp(0.05, 1.0), touch_move_x: g(23, 0.15).clamp(0.07, 0.4), touch_move_y: g(24, 0.80).clamp(0.45, 0.95), touch_buttons_x: g(25, 0.88).clamp(0.55, 0.95), touch_buttons_y: g(26, 0.80).clamp(0.45, 0.95), aim_touch: g(27, 1.0) > 0.0, touch_auto_jump: g(28, 0.0) > 0.0, touch_fov: g(29, 105.0).clamp(80.0, 120.0), touch_jump_x: g(30, 0.76).clamp(0.05, 0.95), touch_jump_y: g(31, 0.88).clamp(0.05, 0.95), touch_weapon_x: g(32, 0.88).clamp(0.05, 0.95), touch_weapon_y: g(33, 0.56).clamp(0.05, 0.95), touch_editor: false, touch_drag: None }
     }
 
     pub fn crosshair(&self, x: f32, y: f32) {
@@ -126,8 +270,10 @@ impl Settings {
         for c in self.cross {
             s += &format!(" {c}");
         }
-        s += &format!(" {} {} {} {} {}", self.pad_sens, self.pad_invert as u8, self.aim_mouse as u8, self.aim_pad as u8, self.aim_strength);
-        let _ = std::fs::write("quacher.cfg", s);
+        s += &format!(" {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}", self.pad_sens, self.pad_invert as u8, self.aim_mouse as u8, self.aim_pad as u8, self.aim_strength, self.touch_size, self.touch_opacity, self.touch_move_x, self.touch_move_y, self.touch_buttons_x, self.touch_buttons_y, self.aim_touch as u8, self.touch_auto_jump as u8, self.touch_fov, self.touch_jump_x, self.touch_jump_y, self.touch_weapon_x, self.touch_weapon_y);
+        let path = Self::path();
+        if let Some(parent) = path.parent() { let _ = std::fs::create_dir_all(parent); }
+        let _ = std::fs::write(path, s);
     }
 
     pub fn toggle_fullscreen(&mut self) {
@@ -143,7 +289,8 @@ impl Settings {
     pub fn menu(&mut self, profile: &mut PlayerProfile) -> bool {
         backdrop();
         panel(40.0, 40.0, 780.0, 600.0);
-        for (i, name) in ["Gioco", "Video", "Audio", "Tasti", "Mirino", "Pad", "Stats"].iter().enumerate() {
+        let tabs: &[&str] = if cfg!(target_os = "android") { &["Gioco", "Video", "Audio", "Tasti", "Mirino", "Pad", "Stats", "Touch"] } else { &["Gioco", "Video", "Audio", "Tasti", "Mirino", "Pad", "Stats"] };
+        for (i, name) in tabs.iter().enumerate() {
             if button(name, 60.0 + i as f32 * 105.0, 60.0, 100.0) { self.tab = i; }
         }
         let row = |i: usize, label: String| {
@@ -207,6 +354,62 @@ impl Settings {
                 draw_text(&format!("Colpi sparati: {}", stats.shots), 60.0, 375.0, 28.0, WHITE);
                 draw_text("Statistiche salvate in locale", 60.0, 430.0, 20.0, LIGHTGRAY);
             }
+            7 if cfg!(target_os = "android") => {
+                let compact = |i: usize, label: String| {
+                    let y = 145.0 + i as f32 * 48.0;
+                    draw_text(&label, 60.0, y + 28.0, 25.0, WHITE);
+                    button(" -", 440.0, y, 50.0) as i32 * -1 + button(" +", 500.0, y, 50.0) as i32
+                };
+                self.touch_size = (self.touch_size + compact(0, format!("Dimensione: {:.0}%", self.touch_size * 100.0)) as f32 * 0.15).clamp(0.85, 2.4);
+                self.touch_opacity = (self.touch_opacity + compact(1, format!("Opacità: {:.0}%", self.touch_opacity * 100.0)) as f32 * 0.05).clamp(0.05, 1.0);
+                self.touch_auto_jump ^= compact(2, format!("Autojump: {}", on(self.touch_auto_jump))) != 0;
+                self.touch_fov = (self.touch_fov + compact(3, format!("FOV mobile: {:.0}°", self.touch_fov)) as f32 * 5.0).clamp(80.0, 120.0);
+                self.aim_touch ^= compact(4, format!("Mira assistita touch: {}", on(self.aim_touch))) != 0;
+                if button(if self.touch_editor { "Chiudi editor comandi" } else { "Apri editor comandi" }, 540.0, 150.0, 250.0) {
+                    self.touch_editor = !self.touch_editor;
+                    self.touch_drag = None;
+                }
+                if self.touch_editor {
+                    let (w, h) = (screen_width(), screen_height());
+                    let unit = w.min(h);
+                    let rr = unit * 0.085 * self.touch_size;
+                    let positions = [
+                        vec2(w * self.touch_move_x, h * self.touch_move_y),
+                        vec2(w * self.touch_buttons_x, h * self.touch_buttons_y),
+                        vec2(w * self.touch_jump_x, h * self.touch_jump_y),
+                        vec2(w * self.touch_weapon_x, h * self.touch_weapon_y),
+                    ];
+                    for t in touches() {
+                        if matches!(t.phase, TouchPhase::Ended | TouchPhase::Cancelled) {
+                            if self.touch_drag.is_some_and(|(id, _)| id == t.id) { self.touch_drag = None; }
+                            continue;
+                        }
+                        if let Some((id, which)) = self.touch_drag {
+                            if id == t.id {
+                                let nx = (t.position.x / w).clamp(0.05, 0.95);
+                                let ny = (t.position.y / h).clamp(0.05, 0.95);
+                                match which { 0 => { self.touch_move_x = nx; self.touch_move_y = ny; }, 1 => { self.touch_buttons_x = nx; self.touch_buttons_y = ny; }, 2 => { self.touch_jump_x = nx; self.touch_jump_y = ny; }, _ => { self.touch_weapon_x = nx; self.touch_weapon_y = ny; } }
+                            }
+                        } else if t.phase == TouchPhase::Started {
+                            if let Some((i, _)) = positions.iter().enumerate().map(|(i,p)|(i,p.distance(t.position))).filter(|(_,d)| *d < rr * 1.8).min_by(|a,b| a.1.total_cmp(&b.1)) {
+                                self.touch_drag = Some((t.id, i as u8));
+                            }
+                        }
+                    }
+                    draw_text("TRASCINA I CERCHI PER SPOSTARE I COMANDI", 540.0, 235.0, 17.0, GOLD);
+                    for (i, p) in positions.iter().enumerate() {
+                        let c = [SKYBLUE, ORANGE, GREEN, PURPLE][i];
+                        draw_circle(p.x, p.y, rr, Color::new(c.r, c.g, c.b, self.touch_opacity));
+                        draw_circle_lines(p.x, p.y, rr, 3.0, WHITE);
+                        let label = ["MOVE", "FUOCO", "SALTO", "ARMA"][i];
+                        let z = measure_text(label, None, 16, 1.0);
+                        draw_text(label, p.x-z.width/2.0, p.y+5.0, 16.0, WHITE);
+                    }
+                } else {
+                    draw_text("Trascina il dito a destra per mirare.", 60.0, 430.0, 20.0, GOLD);
+                    draw_text("Editor: sposta separatamente joystick, fuoco, salto e arma.", 60.0, 465.0, 18.0, LIGHTGRAY);
+                }
+            }
             _ => {
                 let [st, size, gap, col] = self.cross;
                 self.cross[0] = (st as i32 + row(0, format!("Forma: {}", STYLES[st]))).rem_euclid(4) as usize;
@@ -217,7 +420,8 @@ impl Settings {
                 self.crosshair(710.0, 270.0);
             }
         }
-        let back = button("Indietro", 60.0, 560.0, 200.0);
+        let back_y = if cfg!(target_os = "android") && self.tab == 7 { 590.0 } else { 560.0 };
+        let back = button("Indietro", 60.0, back_y, 200.0);
         if back {
             self.save();
         }
@@ -226,17 +430,45 @@ impl Settings {
 }
 
 /// Profilo locale: richiesto al primo avvio e modificabile dalle impostazioni.
-pub struct PlayerProfile { pub name: String, pub input: String, pub open: bool, pub first_run: bool }
+pub struct PlayerProfile {
+    pub name: String,
+    pub input: String,
+    pub open: bool,
+    pub first_run: bool,
+    keyboard_requested: bool,
+}
 impl PlayerProfile {
+    fn path() -> std::path::PathBuf {
+        #[cfg(target_os = "android")]
+        { std::path::PathBuf::from("/data/user/0/com.audie.quacher/files/quacher.profile") }
+        #[cfg(not(target_os = "android"))]
+        { std::path::PathBuf::from("quacher.profile") }
+    }
     pub fn load() -> Self {
-        let path = "quacher.profile";
-        let first_run = !std::path::Path::new(path).exists();
-        let name = std::fs::read_to_string(path).unwrap_or_default().trim().chars().take(20).collect::<String>();
-        let name = if name.is_empty() { "Player".to_string() } else { name };
-        Self { input: name.clone(), name, open: first_run, first_run }
+        let path = Self::path();
+        #[cfg(target_os = "android")]
+        let stored = std::fs::read_to_string(&path).or_else(|_| std::fs::read_to_string("quacher.profile")).unwrap_or_default();
+        #[cfg(not(target_os = "android"))]
+        let stored = std::fs::read_to_string(&path).unwrap_or_default();
+        let stored = stored.trim().chars().take(20).collect::<String>();
+        let first_run = stored.is_empty();
+        let name = if first_run { "Player".to_string() } else { stored };
+        Self { input: name.clone(), name, open: first_run, first_run, keyboard_requested: false }
+    }
+    fn save(&self) {
+        let path = Self::path();
+        if let Some(parent) = path.parent() { let _ = std::fs::create_dir_all(parent); }
+        let _ = std::fs::write(path, &self.name);
     }
     pub fn begin_edit(&mut self) { self.input = self.name.clone(); self.open = true; }
     pub fn menu(&mut self) {
+        // La tastiera virtuale viene richiesta solo mentre il campo nome è attivo.
+        // Il flag evita di inviare la richiesta a ogni frame.
+        if !self.keyboard_requested {
+            #[cfg(target_os = "android")]
+            miniquad::window::show_keyboard(true);
+            self.keyboard_requested = true;
+        }
         backdrop();
         let w = 520.0; let x = (screen_width() - w) * 0.5; let y = (screen_height() - 300.0) * 0.5;
         panel(x, y, w, 300.0);
@@ -248,10 +480,24 @@ impl PlayerProfile {
         while let Some(c) = get_char_pressed() { if !c.is_control() && self.input.chars().count() < 20 && (c.is_alphanumeric() || c == ' ' || c == '_' || c == '-') { self.input.push(c); } }
         if is_key_pressed(KeyCode::Backspace) { self.input.pop(); }
         if button("SALVA", x + 28.0, y + 210.0, 210.0) && !self.input.trim().is_empty() {
-            self.name = self.input.trim().to_string(); let _ = std::fs::write("quacher.profile", &self.name);
-            self.first_run = false; self.open = false;
+            self.name = self.input.trim().to_string(); self.save();
+            self.first_run = false;
+            self.open = false;
+            if self.keyboard_requested {
+                #[cfg(target_os = "android")]
+                miniquad::window::show_keyboard(false);
+                self.keyboard_requested = false;
+            }
         }
-        if !self.first_run && button("ANNULLA", x + 264.0, y + 210.0, 210.0) { self.input = self.name.clone(); self.open = false; }
+        if !self.first_run && button("ANNULLA", x + 264.0, y + 210.0, 210.0) {
+            self.input = self.name.clone();
+            self.open = false;
+            if self.keyboard_requested {
+                #[cfg(target_os = "android")]
+                miniquad::window::show_keyboard(false);
+                self.keyboard_requested = false;
+            }
+        }
     }
 }
 #[derive(Default, Clone, Copy)]

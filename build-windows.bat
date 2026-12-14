@@ -7,7 +7,7 @@ where cargo >nul 2>nul || (
   pause
   exit /b 1
 )
-cargo build --release --target x86_64-pc-windows-msvc
+cargo build --release --bins
 if errorlevel 1 goto error
 where ISCC.exe >nul 2>nul
 if errorlevel 1 (
@@ -15,11 +15,14 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
+for /f "tokens=3 delims= " %%V in ('findstr /b "version =" Cargo.toml') do set VERSION=%%~V
+set VERSION=%VERSION:"=%
+echo v%VERSION%>version.txt
 if not exist installer\output mkdir installer\output
-ISCC.exe /DAppVersion=0.1.0 installer\quacher.iss
+ISCC.exe /DAppVersion=%VERSION% installer\quacher.iss
 if errorlevel 1 goto error
 echo.
-echo Installer creato in: installer\output\Quacher-Setup-x64.exe
+echo Installer creato in: installer\output\Quacher-Setup-%VERSION%-x64.exe
 pause
 exit /b 0
 :error

@@ -82,7 +82,10 @@ pub fn load_textures() {
     let _ = std::fs::create_dir_all("assets/textures");
     let list = TEXTURES.iter().enumerate().map(|(k, name)| {
         let path = format!("assets/textures/{name}.png");
-        if !std::path::Path::new(&path).exists() {
+        #[cfg(target_os = "android")]
+        let t = {
+            // Su Android gli asset dell'APK non sono file normali accessibili
+            // con std::fs. Generiamo le texture direttamente in memoria.
             let mut img = Image::gen_image_color(32, 32, WHITE);
             for y in 0..32 {
                 for x in 0..32 {
@@ -90,10 +93,23 @@ pub fn load_textures() {
                     img.set_pixel(x, y, Color::new(v, v, v, 1.0));
                 }
             }
-            img.export_png(&path);
-        }
-        let bytes = std::fs::read(&path).unwrap_or_default();
-        let t = Texture2D::from_file_with_format(&bytes, Some(ImageFormat::Png));
+            Texture2D::from_image(&img)
+        };
+        #[cfg(not(target_os = "android"))]
+        let t = {
+            if !std::path::Path::new(&path).exists() {
+                let mut img = Image::gen_image_color(32, 32, WHITE);
+                for y in 0..32 {
+                    for x in 0..32 {
+                        let v = pattern(k, x, y);
+                        img.set_pixel(x, y, Color::new(v, v, v, 1.0));
+                    }
+                }
+                img.export_png(&path);
+            }
+            let bytes = std::fs::read(&path).unwrap_or_default();
+            Texture2D::from_file_with_format(&bytes, Some(ImageFormat::Png))
+        };
         t.set_filter(FilterMode::Nearest);
         t
     }).collect();
