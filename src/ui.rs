@@ -1,11 +1,17 @@
 use macroquad::prelude::*;
 use std::cell::Cell;
+#[cfg(target_os = "android")]
+use std::cell::RefCell;
+#[cfg(target_os = "android")]
+use std::collections::HashSet;
 
 thread_local! {
     static NAV_INDEX: Cell<usize> = const { Cell::new(0) };
     static NAV_SELECTED: Cell<usize> = const { Cell::new(0) };
     static NAV_COUNT: Cell<usize> = const { Cell::new(1) };
     static NAV_CONFIRM: Cell<bool> = const { Cell::new(false) };
+    #[cfg(target_os = "android")]
+    static TOUCH_BUTTONS_DOWN: RefCell<HashSet<u64>> = RefCell::new(HashSet::new());
 }
 
 /// Aggiorna la navigazione dei menu con il D-pad e il tasto di conferma del controller.
@@ -60,7 +66,14 @@ pub fn button(label: &str, x: f32, y: f32, w: f32) -> bool {
     let tx = x + dx + ((w - size.width) / 2.0).max(8.0);
     draw_text(label, tx, y + 31.0, font_size as f32, WHITE);
     #[cfg(target_os = "android")]
-    let touch_pressed = touches().iter().any(|t| t.phase == TouchPhase::Started && r.contains(t.position));
+    let touch_pressed = {
+        let active = touches();
+        TOUCH_BUTTONS_DOWN.with(|seen| {
+            let mut seen = seen.borrow_mut();
+            seen.retain(|id| active.iter().any(|t| t.id == *id && !matches!(t.phase, TouchPhase::Ended | TouchPhase::Cancelled)));
+            active.iter().any(|t| t.phase == TouchPhase::Started && r.contains(t.position) && seen.insert(t.id))
+        })
+    };
     #[cfg(not(target_os = "android"))]
     let touch_pressed = false;
     (r.contains(mouse_position().into()) && is_mouse_button_pressed(MouseButton::Left)) || touch_pressed || (focused && NAV_CONFIRM.with(|v| { let yes = v.get(); v.set(false); yes }))
