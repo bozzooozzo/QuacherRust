@@ -3,7 +3,12 @@
 use crate::game::{Actor, Event, Shot, World};
 use macroquad::math::vec3;
 use std::net::{SocketAddr, UdpSocket};
-use std::time::Instant;
+use std::time::{Duration, Instant};
+
+const MAX_DATAGRAM: usize = 16_000;
+const MAX_MAP_BYTES: usize = 15_000;
+const MAX_PACKETS_PER_TICK: usize = 128;
+const MIN_CLIENT_PACKET_INTERVAL: Duration = Duration::from_millis(8);
 
 pub const PORT: u16 = 27500;
 const MAGIC: f32 = 1234.0;
@@ -54,28 +59,47 @@ impl Nat {
     }
 }
 
+fn valid_client_packet(v: &[f32]) -> bool {
+    v.len() == 10
+        && v[0] == MAGIC
+        && v.iter().all(|n| n.is_finite())
+        && v[1] >= 0.0 && v[1] <= u32::MAX as f32 && v[1].fract() == 0.0
+        && v[2].abs() <= 100_000.0 && v[3].abs() <= 100_000.0 && v[4].abs() <= 100_000.0
+        && v[5].abs() <= 1000.0 && v[6].abs() <= 1000.0
+        && (0.0..=3.0).contains(&v[7]) && v[7].fract() == 0.0
+        && (0.0..=8.0).contains(&v[8]) && v[8].fract() == 0.0
+        && (0.0..=32.0).contains(&v[9]) && v[9].fract() == 0.0
+}
+
 fn pack(v: &[f32]) -> Vec<u8> {
     v.iter().flat_map(|f| f.to_le_bytes()).collect()
 }
 
 fn recv(s: &UdpSocket, nat: &mut Nat, drafts: &mut Vec<(SocketAddr, String)>) -> Option<(Vec<f32>, SocketAddr)> {
-    let mut buf = [0u8; 16000];
-    loop {
+    let mut buf = [0u8; MAX_DATAGRAM + 1];
+    for _ in 0..MAX_PACKETS_PER_TICK {
         let (n, from) = s.recv_from(&mut buf).ok()?;
+        if n == 0 || n > MAX_DATAGRAM { continue; }
         if nat.reply(&buf[..n]) { continue; }
         if buf[..n].starts_with(b"MAPDRAFT!") {
-            drafts.push((from, String::from_utf8_lossy(&buf[9..n]).into_owned()));
+            if n > 9 && n - 9 <= MAX_MAP_BYTES && drafts.len() < 32 {
+                if let Ok(map) = std::str::from_utf8(&buf[9..n]) {
+                    if crate::maps::validate(map) { drafts.push((from, map.to_owned())); }
+                }
+            }
             continue;
         }
-        if buf[..n].starts_with(b"PLAYERNAME!") && n > 15 {
-            drafts.push((from, format!("\\0NAME:{}", String::from_utf8_lossy(&buf[15..n]))));
+        if buf[..n].starts_with(b"PLAYERNAME!") && (16..=35).contains(&n) {
+            if let Ok(name) = std::str::from_utf8(&buf[15..n]) {
+                drafts.push((from, format!("\\0NAME:{name}")));
+            }
             continue;
         }
+        if n != 40 { continue; }
         let v: Vec<f32> = buf[..n].chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
-        if v.first() == Some(&MAGIC) && v.iter().all(|f| f.is_finite()) {
-            return Some((v, from));
-        }
+        if valid_client_packet(&v) { return Some((v, from)); }
     }
+    None
 }
 
 pub struct Server {
@@ -104,16 +128,18 @@ impl Server {
 
     pub fn receive(&mut self, w: &mut World) {
         let mut incoming_drafts = Vec::new();
-        while let Some((v, from)) = recv(&self.socket, &mut self.nat, &mut incoming_drafts) {
-            if v.len() != 10 {
-                continue;
-            }
-            let known = self.clients.iter_mut().find(|c| c.0 == from).map(|c| {
-                c.2 = Instant::now();
-                c.1
-            });
-            let id = match known {
-                Some(id) => id,
+        let mut processed = 0usize;
+        while processed < MAX_PACKETS_PER_TICK {
+            let Some((v, from)) = recv(&self.socket, &mut self.nat, &mut incoming_drafts) else { break; };
+            processed += 1;
+            let now = Instant::now();
+            let known_index = self.clients.iter().position(|c| c.0 == from);
+            let id = match known_index {
+                Some(index) => {
+                    if self.clients[index].2.elapsed() < MIN_CLIENT_PACKET_INTERVAL { continue; }
+                    self.clients[index].2 = now;
+                    self.clients[index].1
+                },
                 // entra solo chi ha il codice (annunciato nella stanza) o è nella stessa rete
                 None if self.clients.len() < 7 && (self.friends.iter().any(|f| f.ip() == from.ip())
                     || matches!(from.ip(), std::net::IpAddr::V4(ip) if ip.is_private() || ip.is_loopback())) => {
@@ -128,9 +154,8 @@ impl Server {
                 }
                 None => continue,
             };
-            if v[9] >= 1.0 {
-                self.votes.insert(id, v[9] as usize - 1);
-            }
+            if v[9] >= 1.0 { self.votes.insert(id, v[9] as usize - 1); }
+            else { self.votes.remove(&id); }
             if let Some(a) = w.actors.iter_mut().find(|a| a.id == id) {
                 if v[1] as u32 == a.spawn {
                     a.body.pos = vec3(v[2], v[3], v[4]);
@@ -156,7 +181,7 @@ impl Server {
                 if let Some(name) = payload.strip_prefix("\\0NAME:") {
                     let clean: String = name.chars().filter(|c| !c.is_control()).take(20).collect();
                     if !clean.trim().is_empty() { self.names.insert(*id, clean); }
-                } else if !payload.trim().is_empty() {
+                } else if !payload.trim().is_empty() && payload.len() <= MAX_MAP_BYTES && crate::maps::validate(&payload) {
                     self.draft_submissions.insert(*id, payload);
                 }
             }
@@ -222,7 +247,7 @@ impl Server {
     }
 
     pub fn set_host_draft(&mut self, map: &str) {
-        if !map.trim().is_empty() { self.draft_submissions.insert(0, map.to_string()); }
+        if !map.trim().is_empty() && map.len() <= MAX_MAP_BYTES && crate::maps::validate(map) { self.draft_submissions.insert(0, map.to_string()); }
     }
 
     /// Mappa scelta dalla maggioranza dei giocatori umani, se c'è.
@@ -278,6 +303,31 @@ impl Server {
     }
 }
 
+
+#[cfg(test)]
+mod security_tests {
+    use super::*;
+
+    #[test]
+    fn client_packets_require_exact_shape_and_safe_values() {
+        let valid = [MAGIC, 2.0, 100.0, 20.0, -50.0, 1.0, 0.5, 3.0, 8.0, 4.0];
+        assert!(valid_client_packet(&valid));
+        let mut bad = valid;
+        bad[2] = f32::NAN;
+        assert!(!valid_client_packet(&bad));
+        let mut bad = valid;
+        bad[7] = 4.0;
+        assert!(!valid_client_packet(&bad));
+        let mut bad = valid;
+        bad[8] = 99.0;
+        assert!(!valid_client_packet(&bad));
+        let mut bad = valid;
+        bad[9] = 1.5;
+        assert!(!valid_client_packet(&bad));
+        assert!(!valid_client_packet(&valid[..9]));
+    }
+}
+
 pub struct Client {
     socket: UdpSocket,
     server: SocketAddr,
@@ -314,7 +364,7 @@ impl Client {
     }
 
     pub fn send_map_submission(&self, map: &str) {
-        if map.len() > 15000 { return; }
+        if map.len() > MAX_MAP_BYTES || !crate::maps::validate(map) { return; }
         let mut packet = b"MAPDRAFT!".to_vec();
         packet.extend(map.as_bytes());
         for _ in 0..3 { let _ = self.socket.send_to(&packet, self.server); }
@@ -345,7 +395,7 @@ impl Client {
 
     /// Aggiorna il mondo locale con lo stato del server.
     pub fn receive(&mut self, w: &mut World) {
-        let mut buf = [0u8; 16000];
+        let mut buf = [0u8; MAX_DATAGRAM + 1];
         while let Ok((len, from)) = self.socket.recv_from(&mut buf) {
             if self.nat.reply(&buf[..len]) || from != self.server {
                 continue;
@@ -357,20 +407,28 @@ impl Client {
                 continue;
             }
             if buf[..len].starts_with(b"MAP!") {
-                let text = String::from_utf8_lossy(&buf[4..len]);
+                if len <= 4 || len - 4 > MAX_MAP_BYTES { continue; }
+                let Ok(text) = std::str::from_utf8(&buf[4..len]) else { continue; };
+                if !crate::maps::validate(text) { continue; }
                 if text != w.text {
                     w.load(&text);
                     self.spawn = 0;
                 }
                 continue;
             }
+            if len == 0 || len > MAX_DATAGRAM || len % 4 != 0 { continue; }
             let v: Vec<f32> = buf[..len].chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
             if v.first() != Some(&MAGIC) || !v.iter().all(|f| f.is_finite()) {
                 continue;
             }
-            if v.len() < 8 || v.len() < 8 + v[2] as usize * 29 + v[3] as usize * 7 {
-                continue;
-            }
+            if v.len() < 8 || v[1] < 0.0 || v[1] > u32::MAX as f32 || v[1].fract() != 0.0
+                || !(0.0..=12.0).contains(&v[2]) || v[2].fract() != 0.0
+                || !(0.0..=64.0).contains(&v[3]) || v[3].fract() != 0.0
+                || v[4] < 0.0 || v[4] > 60.0 || v[5] < 0.0 || v[5] > 100_000.0
+                || v[6] < 0.0 || v[6] > 86_400.0 || v[7] < 0.0 || v[7] > 65_535.0
+                || v.len() < 8 + v[2] as usize * 29 + v[3] as usize * 7
+                || (v.len() - (8 + v[2] as usize * 29 + v[3] as usize * 7)) % 7 != 0
+                || (v.len() - (8 + v[2] as usize * 29 + v[3] as usize * 7)) / 7 > 256 { continue; }
             self.last = Instant::now();
             if self.ping_waiting { self.ping_ms = self.ping_mark.elapsed().as_millis().min(u32::MAX as u128) as u32; self.ping_waiting = false; }
             self.id = v[1] as u32;
