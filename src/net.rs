@@ -203,6 +203,9 @@ pub struct Client {
     pub id: u32,
     pub spawn: u32,
     pub vote: f32,
+    pub ping_ms: u32,
+    ping_mark: Instant,
+    ping_waiting: bool,
 }
 
 impl Client {
@@ -218,7 +221,7 @@ impl Client {
             .find(SocketAddr::is_ipv4)
             .ok_or_else(|| std::io::Error::other("indirizzo IPv4 non trovato"))?;
         socket.set_nonblocking(true)?;
-        Ok(Client { socket, server: addr, nat: Nat::new(), last: Instant::now(), id: u32::MAX, spawn: 0, vote: 0.0 })
+        Ok(Client { socket, server: addr, nat: Nat::new(), last: Instant::now(), id: u32::MAX, spawn: 0, vote: 0.0, ping_ms: 0, ping_mark: Instant::now(), ping_waiting: false })
     }
 
     pub fn connect(&mut self, addr: SocketAddr) {
@@ -227,6 +230,7 @@ impl Client {
 
     pub fn send(&mut self, a: Option<&Actor>, fire: bool) {
         self.nat.ask(&self.socket);
+        if self.ping_mark.elapsed().as_millis() >= 1000 { self.ping_mark = Instant::now(); self.ping_waiting = true; }
         let mut v = vec![MAGIC, self.spawn as f32, 0.0, 0.0, 0.0, 0.0, 0.0, (fire as u8 + 2 * a.is_some_and(|a| a.alt) as u8) as f32, 6.0, self.vote];
         if let Some(a) = a {
             let p = a.body.pos;
@@ -259,6 +263,7 @@ impl Client {
                 continue;
             }
             self.last = Instant::now();
+            if self.ping_waiting { self.ping_ms = self.ping_mark.elapsed().as_millis().min(u32::MAX as u128) as u32; self.ping_waiting = false; }
             self.id = v[1] as u32;
             let mut old = std::mem::take(&mut w.actors);
             w.start = v[4];
