@@ -565,14 +565,17 @@ mod tests {
             p.tick(&i, &map);
         }
         assert!(p.pos.y > 180.0, "scale: {}", p.pos);
-        // surf: velocità lungo la rampa, premendo contro il pendio
-        let mut p = Player { pos: vec3(-300.0, 200.0, 930.0), vel: vec3(500.0, 0.0, 0.0), ..Default::default() };
-        // Avanza lungo la rampa e verifica lo scivolamento prima del bordo.
+
+        // Surf sulla stessa geometria inclinata usata dalle mappe integrate.
+        let surf_text = crate::maps::BUILTIN.iter().find(|m| m.0 == "Scivolo (surf)").unwrap().1;
+        let (surf_map, _, _) = crate::maps::parse(surf_text);
+        let mut p = Player { pos: vec3(0.0, 453.0, -640.0), vel: vec3(500.0, 0.0, 0.0), ..Default::default() };
         let i = Input { forward: 1.0, yaw: 0.0, ..Default::default() };
-        for _ in 0..60 {
-            p.tick(&i, &map);
+        for _ in 0..36 {
+            p.tick(&i, &surf_map);
         }
-        assert!(p.pos.x > 0.0 && p.pos.y > 40.0 && !p.on_ground && p.surfing, "surf: {} {}", p.pos, p.vel);
+        assert!(p.pos.x > 100.0 && p.pos.y > 40.0 && !p.on_ground && p.surfing,
+            "surf: {} {} grounded={} surfing={}", p.pos, p.vel, p.on_ground, p.surfing);
     }
 }
 
