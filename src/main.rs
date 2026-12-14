@@ -572,22 +572,24 @@ async fn main() {
         }
         if let Some(a) = s.world.actors.iter().find(|a| a.id == my_id) {
             let h = screen_height();
-            ui::panel(16.0, h - 142.0, 320.0, 126.0);
-            // Icona stilizzata dell'arma attiva.
-            let ix = 38.0; let iy = h - 112.0;
-            draw_rectangle(ix, iy, 76.0, 28.0, Color::new(0.12, 0.14, 0.19, 1.0));
-            draw_rectangle(ix + 14.0, iy - 8.0, 38.0, 10.0, GOLD);
-            draw_rectangle(ix + 54.0, iy + 7.0, 18.0, 7.0, LIGHTGRAY);
-            draw_rectangle(ix + 23.0, iy + 25.0, 13.0, 12.0, DARKGRAY);
-            draw_text(WEAPONS[weapon].0, 126.0, h - 99.0, 25.0, WHITE);
-            draw_text(&format!("{} / 3  ·  {} colpi", weapon_slot + 1, a.ammo[weapon]), 126.0, h - 72.0, 20.0, GOLD);
-            draw_text("VITA", 28.0, h - 42.0, 16.0, LIGHTGRAY);
-            draw_rectangle(78.0, h - 54.0, 148.0, 13.0, DARKGRAY);
-            draw_rectangle(78.0, h - 54.0, 148.0 * a.hp.clamp(0, 100) as f32 / 100.0, 13.0, if a.hp > 50 { GREEN } else if a.hp > 25 { GOLD } else { RED });
-            draw_text("SCUDO", 28.0, h - 19.0, 16.0, LIGHTGRAY);
-            draw_rectangle(78.0, h - 31.0, 148.0, 13.0, DARKGRAY);
-            draw_rectangle(78.0, h - 31.0, 148.0 * a.armor.clamp(0, 100) as f32 / 100.0, 13.0, SKYBLUE);
-            draw_text(&format!("{} frag", a.frags), 244.0, h - 19.0, 19.0, WHITE);
+            let w = screen_width();
+            // HUD arena: stato del giocatore in basso a sinistra, arma e munizioni a destra.
+            ui::panel(18.0, h - 104.0, 254.0, 86.0);
+            draw_rectangle(32.0, h - 82.0, 18.0, 18.0, RED);
+            draw_rectangle(38.0, h - 88.0, 6.0, 30.0, RED);
+            draw_text(&profile.name, 62.0, h - 72.0, 22.0, GOLD);
+            draw_text("HP", 32.0, h - 42.0, 16.0, LIGHTGRAY);
+            draw_rectangle(66.0, h - 54.0, 112.0, 13.0, DARKGRAY);
+            draw_rectangle(66.0, h - 54.0, 112.0 * a.hp.clamp(0, 100) as f32 / 100.0, 13.0, if a.hp > 50 { GREEN } else if a.hp > 25 { GOLD } else { RED });
+            draw_text("AR", 188.0, h - 42.0, 16.0, LIGHTGRAY);
+            draw_rectangle(214.0, h - 54.0, 42.0, 13.0, DARKGRAY);
+            draw_rectangle(214.0, h - 54.0, 42.0 * a.armor.clamp(0, 100) as f32 / 100.0, 13.0, SKYBLUE);
+            ui::panel(w - 292.0, h - 104.0, 274.0, 86.0);
+            draw_text(WEAPONS[weapon].0, w - 274.0, h - 72.0, 21.0, WHITE);
+            draw_text(&format!("SLOT {} / 3", weapon_slot + 1), w - 274.0, h - 42.0, 16.0, GOLD);
+            draw_text(&format!("{}", a.ammo[weapon]), w - 112.0, h - 43.0, 34.0, GOLD);
+            draw_text("AMMO", w - 274.0, h - 23.0, 13.0, LIGHTGRAY);
+            draw_text(&format!("FRAG  {}", a.frags), w - 150.0, 34.0, 20.0, GOLD);
         }
         if set.speed {
             if let Some((_, _, _, vel)) = me {
