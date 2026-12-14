@@ -34,6 +34,9 @@ impl Brush {
     /// Rampa da surf: prisma triangolare lungo X.
     pub fn ramp(min: Vec3, max: Vec3) -> Self {
         let mut b = Self::block(min, max);
+        // La faccia superiore orizzontale del box è ridondante nel solido,
+        // ma la sua espansione AABB creerebbe una piattaforma invisibile sopra il surf.
+        b.planes.retain(|(normal, _)| *normal != Vec3::Y);
         // Un'unica faccia inclinata: alta a z=min, bassa a z=max.
         // Il volume risultante è un prisma triangolare, non una cresta a due falde.
         let n = vec3(0.0, max.z - min.z, max.y - min.y).normalize();
