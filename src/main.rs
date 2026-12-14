@@ -92,6 +92,7 @@ async fn main() {
     let mut editor: Option<ui::Editor> = None;
     let (mut settings_open, mut picking) = (false, None::<Mode>);
     let (mut level, mut limit, mut minutes) = (2usize, 20i32, 10i32);
+    let mut fill_bots = true;
     let mut upnp = None;
     let (mut airborne, mut shooting) = (false, false);
     let mut lobby: Option<room::Room> = None;
@@ -130,9 +131,8 @@ async fn main() {
                 draw_text("Scegli la mappa", 30.0, 60.0, 48.0, ORANGE);
                 if mode != Mode::Practice {
                     let y = screen_height() - 70.0;
-                    if mode == Mode::Deathmatch && ui::button(&format!("Bot: {}", LEVELS[level].0), 30.0, y, 260.0) {
-                        level = (level + 1) % 5;
-                    }
+                    if mode == Mode::Deathmatch && ui::button(&format!("Bot: {}", LEVELS[level].0), 30.0, y, 260.0) { level = (level + 1) % 5; }
+                    if mode == Mode::Host && ui::button(&format!("Riempimento bot: {}", if fill_bots { "ON" } else { "OFF" }), 30.0, y - 54.0, 260.0) { fill_bots = !fill_bots; }
                     if ui::button(&format!("Kill: {limit}"), 310.0, y, 160.0) {
                         limit = [10, 20, 30, 50, 100][([10, 20, 30, 50, 100].iter().position(|&v| v == limit).unwrap_or(0) + 1) % 5];
                     }
@@ -148,7 +148,7 @@ async fn main() {
                     let filtered: Vec<_> = list.iter().filter(|m| maps::category(&m.0) == category).collect();
                     let names: Vec<String> = filtered.iter().map(|m| m.0.clone()).collect();
                     if let Some((_, text)) = ui::grid(&names, 145.0).and_then(|i| filtered.get(i)) {
-                        let server = if mode == Mode::Host { net::Server::new().map(Some) } else { Ok(None) };
+                        let server = if mode == Mode::Host { net::Server::new().map(|mut server| { server.fill_bots = fill_bots; Some(server) }) } else { Ok(None) };
                         match server {
                             Ok(server) => {
                                 if server.is_some() {
