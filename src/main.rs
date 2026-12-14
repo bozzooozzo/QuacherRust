@@ -83,7 +83,7 @@ async fn main() {
         }
     }
     rand::srand(macroquad::miniquad::date::now() as u64);
-    let mut session: Option<Session> = None;
+    let mut controller = input::Controller::new();\n    let mut session: Option<Session> = None;
     let (mut ip, mut error) = (String::new(), String::new());
     let (mut yaw, mut pitch, mut acc) = (std::f32::consts::FRAC_PI_2, 0.0f32, 0.0f32);
     let (mut wheel, mut click, mut grabbed) = (false, false, false);
@@ -253,7 +253,7 @@ async fn main() {
             continue;
         };
 
-        stats.seconds += get_frame_time() as f64;
+        let pad = controller.poll();\n        stats.seconds += get_frame_time() as f64;
         if get_time() - last_stats_save > 4.0 { stats.save(); last_stats_save = get_time(); }
         if is_key_pressed(KeyCode::Escape) {
             grabbed = !grabbed;
@@ -315,7 +315,7 @@ async fn main() {
         wheel |= mouse_wheel().1 != 0.0;
         let slots = [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3];
         let slot_pick = slots.iter().position(|&k| is_key_pressed(k)).or_else(|| is_key_pressed(set.keys[5]).then_some((weapon_slot + 1) % weapon_loadout.len()));
-        if let Some(slot) = slot_pick {
+        if pad.connected && pad.next_weapon { weapon_slot = (weapon_slot + 1) % weapon_loadout.len(); weapon = weapon_loadout[weapon_slot]; }\n        if let Some(slot) = slot_pick {
             weapon_slot = slot.min(weapon_loadout.len() - 1);
             weapon = weapon_loadout[weapon_slot];
         }
@@ -336,9 +336,9 @@ async fn main() {
             if let Some(sv) = s.server.as_mut() {
                 sv.receive(&mut s.world);
             }
-            let input = Input { forward: if grabbed { axis(set.keys[0], set.keys[1]) } else { 0.0 }, side: if grabbed { axis(set.keys[3], set.keys[2]) } else { 0.0 }, jump_held: grabbed && is_key_down(set.keys[4]), wheel_jump: grabbed && wheel, yaw };
-            let fire = click || grabbed && is_mouse_button_down(MouseButton::Left);
-            let alt = grabbed && weapon == 6 && is_mouse_button_down(MouseButton::Right);
+            let input = Input { forward: if grabbed { (axis(set.keys[0], set.keys[1]) - pad.move_y).clamp(-1.0, 1.0) } else { 0.0 }, side: if grabbed { (axis(set.keys[3], set.keys[2]) + pad.move_x).clamp(-1.0, 1.0) } else { 0.0 }, jump_held: grabbed && (is_key_down(set.keys[4]) || pad.jump), wheel_jump: grabbed && wheel, yaw };
+            let fire = click || grabbed && (is_mouse_button_down(MouseButton::Left) || pad.fire);
+            let alt = grabbed && weapon == 6 && (is_mouse_button_down(MouseButton::Right) || pad.alt_fire);
             let frozen = s.world.start > 0.0 || s.world.over();
             let mut mine = s.world.actors.iter_mut().find(|a| a.id == my_id);
             if let Some(a) = mine.as_mut() {
