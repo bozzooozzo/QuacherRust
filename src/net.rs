@@ -167,6 +167,7 @@ impl Server {
             for a in &w.actors {
                 let (p, k) = (a.body.pos, a.kick);
                 v.extend([a.id as f32, p.x, p.y, p.z, a.yaw, a.pitch, a.hp as f32, a.frags as f32, a.spawn as f32, a.flash, a.weapon as f32, k.x, k.y, k.z, a.shield as u8 as f32, a.armor as f32]);
+                v.extend(a.ammo.map(|n| n as f32));
             }
             for s in w.shots.iter().take(64) {
                 v.extend([s.kind as f32, s.pos.x, s.pos.y, s.pos.z, s.vel.x, s.vel.y, s.vel.z]);
@@ -239,7 +240,7 @@ impl Client {
             if v.first() != Some(&MAGIC) || !v.iter().all(|f| f.is_finite()) {
                 continue;
             }
-            if v.len() < 8 || v.len() < 8 + v[2] as usize * 16 + v[3] as usize * 7 {
+            if v.len() < 8 || v.len() < 8 + v[2] as usize * 25 + v[3] as usize * 7 {
                 continue;
             }
             self.last = Instant::now();
@@ -250,11 +251,11 @@ impl Client {
             for (i, item) in w.items.iter_mut().enumerate() {
                 item.wait = ((v[7] as u32 >> i) & 1) as f32;
             }
-            let end = 8 + v[2] as usize * 16;
+            let end = 8 + v[2] as usize * 25;
             let shots_end = end + v[3] as usize * 7;
             w.shots = v[end..shots_end].chunks_exact(7).map(|c| Shot { pos: vec3(c[1], c[2], c[3]), vel: vec3(c[4], c[5], c[6]), kind: (c[0] as usize).min(9), owner: 0, life: 0.1 }).collect();
             w.events = v[shots_end..].chunks_exact(7).map(|c| Event { seq: c[0] as u32, kind: c[1] as u8, by: c[2] as u32, on: c[3] as u32, pos: vec3(c[4], c[5], c[6]), life: 0.5 }).collect();
-            for c in v[8..end].chunks_exact(16) {
+            for c in v[8..end].chunks_exact(25) {
                 let id = c[0] as u32;
                 let mut a = match old.iter().position(|a| a.id == id) {
                     Some(i) => old.swap_remove(i),
@@ -286,6 +287,7 @@ impl Client {
                 a.kick = kick;
                 a.shield = c[14] > 0.0;
                 a.armor = c[15] as i32;
+                for (ammo, value) in a.ammo.iter_mut().zip(&c[16..25]) { *ammo = (*value as i32).max(0); }
                 w.actors.push(a);
             }
         }
