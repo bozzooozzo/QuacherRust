@@ -107,6 +107,8 @@ async fn main() {
     let mut profile = ui::PlayerProfile::load();
     #[cfg(target_os = "android")]
     let mut touch_previous = std::collections::HashMap::<u64, Vec2>::new();
+    #[cfg(target_os = "android")]
+    let mut touch_fire_ids = std::collections::HashSet::<u64>::new();
     let mut stats = ui::Stats::load();
     let mut last_stats_save = 0.0f64;
     let mut last_shots = 0u64;
@@ -171,7 +173,7 @@ async fn main() {
         let (pad_start_edge, pad_up_edge, pad_down_edge, pad_confirm_edge, pad_weapon_edge, pad_loadout_edge) = (false, false, false, false, false, false);
         ui::begin_ui_frame(pad_up_edge, pad_down_edge, pad_confirm_edge);
         #[cfg(target_os = "android")]
-        let touch = ui::touch_input(&set, &mut touch_previous, grabbed);
+        let touch = ui::touch_input(&set, &mut touch_previous, &mut touch_fire_ids, grabbed);
         #[cfg(not(target_os = "android"))]
         let touch = ui::TouchInput::default();
         if touch.pause { grabbed = false; grab(false); }
