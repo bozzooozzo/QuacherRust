@@ -2,12 +2,8 @@ name: Pubblica Quacher
 
 on:
   workflow_dispatch:
-    inputs:
-      version:
-        description: "Versione (es. 0.3.0-rc1)"
-        required: false
-        default: "0.3.0-rc1"
   push:
+    branches: [security/network-hardening]
     tags: ['v*']
 
 permissions:
@@ -26,7 +22,7 @@ jobs:
         shell: pwsh
         run: |
           choco install innosetup -y --no-progress
-          $v = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } elseif ($env:INPUT_VERSION) { "v$env:INPUT_VERSION" } else { 'v0.3.0-rc1' }
+          $v = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { 'v0.3.0-rc1' }
           Set-Content -NoNewline version.txt $v
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$($v.TrimStart('v'))" installer\quacher.iss
           if ($LASTEXITCODE -ne 0) { exit 1 }
