@@ -67,8 +67,8 @@ fn recv(s: &UdpSocket, nat: &mut Nat, drafts: &mut Vec<(SocketAddr, String)>) ->
             drafts.push((from, String::from_utf8_lossy(&buf[9..n]).into_owned()));
             continue;
         }
-        if buf[..n].starts_with(b"PLAYERNAME!") && n > 11 {
-            drafts.push((from, format!("\\0NAME:{}", String::from_utf8_lossy(&buf[11..n]))));
+        if buf[..n].starts_with(b"PLAYERNAME!") && n > 15 {
+            drafts.push((from, format!("\\0NAME:{}", String::from_utf8_lossy(&buf[15..n]))));
             continue;
         }
         let v: Vec<f32> = buf[..n].chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
