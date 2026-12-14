@@ -29,3 +29,6 @@ name = "android.permission.INTERNET"
 
 [profile.dev.package.'*']
 opt-level = 3
+
+[target.'cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))'.dependencies]
+gilrs = "0.11.2"
