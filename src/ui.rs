@@ -310,7 +310,7 @@ impl Editor {
         for (i, line) in help.iter().enumerate() {
             draw_text(line, 12.0, 30.0 + i as f32 * 26.0, 22.0, WHITE);
         }
-        panel(12.0, 270.0, 250.0, 220.0);
+        panel(12.0, 270.0, 250.0, 260.0);
         if button("▰  Blocco", 22.0, 275.0, 220.0) { self.tool = 0; }
         if button("◢  Rampa Z", 22.0, 325.0, 220.0) { self.tool = 1; }
         if button("◎  Spawn", 22.0, 375.0, 220.0) { self.tool = 2; }
@@ -319,7 +319,7 @@ impl Editor {
         if button("Cambia slot", 12.0, 525.0, 220.0) { *self = Self::open(self.slot % 4 + 1); }
         if button("Salva", 12.0, 575.0, 220.0) { self.save(); }
         if button("Salva e prova", 12.0, 625.0, 220.0) { self.save(); return 2; }
-        button("Esci", 12.0, 675.0, 220.0) as u8
+        button("Esci", 12.0, 670.0, 220.0) as u8
     }
 }
 
