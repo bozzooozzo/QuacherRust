@@ -1,0 +1,253 @@
+use macroquad::prelude::*;
+
+/// Sfondo sfumato con linee diagonali in movimento.
+pub fn backdrop() {
+    clear_background(BLACK);
+    let (w, h) = (screen_width(), screen_height());
+    for i in 0..32 {
+        let f = i as f32 / 31.0;
+        draw_rectangle(0.0, h * i as f32 / 32.0, w, h / 32.0 + 1.0, Color::new(0.03 + f * 0.14, 0.04 + f * 0.05, 0.1 + f * 0.03, 1.0));
+    }
+    let shift = (get_time() as f32 * 18.0) % 90.0;
+    for i in -12..30 {
+        let x = i as f32 * 90.0 + shift;
+        draw_line(x, h, x + h * 0.6, 0.0, 1.0, Color::new(1.0, 0.6, 0.2, 0.08));
+    }
+}
+
+/// Pannello scuro con bordo accentato.
+pub fn panel(x: f32, y: f32, w: f32, h: f32) {
+    draw_rectangle(x, y, w, h, Color::new(0.04, 0.05, 0.09, 0.78));
+    draw_rectangle(x, y, w, 2.0, ORANGE);
+}
+
+pub fn button(label: &str, x: f32, y: f32, w: f32) -> bool {
+    let r = Rect::new(x, y, w, 48.0);
+    let over = r.contains(mouse_position().into());
+    let dx = if over { 8.0 } else { 0.0 };
+    let fill = if over { Color::new(1.0, 0.55, 0.1, 0.95) } else { Color::new(0.1, 0.13, 0.2, 0.9) };
+    draw_rectangle(x + dx + 4.0, y + 4.0, w, 48.0, Color::new(0.0, 0.0, 0.0, 0.4));
+    draw_rectangle(x + dx, y, w, 48.0, fill);
+    draw_rectangle(x + dx, y, 6.0, 48.0, ORANGE);
+    draw_rectangle(x + dx, y, w, 1.0, Color::new(1.0, 1.0, 1.0, 0.25));
+    let size = measure_text(label, None, 28, 1.0);
+    let tx = x + dx + ((w - size.width) / 2.0).max(8.0);
+    draw_text(label, tx, y + 32.0, 28.0, if over { BLACK } else { WHITE });
+    over && is_mouse_button_pressed(MouseButton::Left)
+}
+
+pub struct Settings {
+    pub sens: f32,
+    pub auto_hop: bool,
+    pub speed: bool,
+    pub fov: f32,
+    pub fullscreen: bool,
+    pub volume: f32,
+    tab: usize,
+}
+
+impl Settings {
+    pub fn load() -> Self {
+        let t = std::fs::read_to_string("quacher.cfg").unwrap_or_default();
+        let v: Vec<f32> = t.split_whitespace().filter_map(|x| x.parse().ok()).collect();
+        let g = |i: usize, d: f32| v.get(i).copied().unwrap_or(d);
+        Settings { sens: g(0, 3.0), auto_hop: g(1, 1.0) > 0.0, speed: g(2, 1.0) > 0.0, fov: g(3, 90.0), fullscreen: g(4, 0.0) > 0.0, volume: g(5, 0.3), tab: 0 }
+    }
+
+    pub fn save(&self) {
+        let s = format!("{} {} {} {} {} {}", self.sens, self.auto_hop as u8, self.speed as u8, self.fov, self.fullscreen as u8, self.volume);
+        let _ = std::fs::write("quacher.cfg", s);
+    }
+
+    pub fn toggle_fullscreen(&mut self) {
+        self.fullscreen = !self.fullscreen;
+        set_fullscreen(self.fullscreen);
+        if !self.fullscreen {
+            request_new_screen_size(1280.0, 720.0);
+        }
+        self.save();
+    }
+
+    /// Ritorna true quando si preme Indietro (e salva).
+    pub fn menu(&mut self) -> bool {
+        backdrop();
+        panel(40.0, 40.0, 540.0, 450.0);
+        for (i, name) in ["Gioco", "Video", "Audio"].iter().enumerate() {
+            if button(name, 60.0 + i as f32 * 170.0, 60.0, 160.0) {
+                self.tab = i;
+            }
+        }
+        let row = |i: usize, label: String| {
+            let y = 160.0 + i as f32 * 60.0;
+            draw_text(&label, 60.0, y + 31.0, 30.0, WHITE);
+            button(" -", 440.0, y, 50.0) as i32 * -1 + button(" +", 500.0, y, 50.0) as i32
+        };
+        let on = |b| if b { "sì" } else { "no" };
+        match self.tab {
+            0 => {
+                self.sens = (self.sens + row(0, format!("Sensibilità: {:.2}", self.sens)) as f32 * 0.25).clamp(0.25, 12.0);
+                self.auto_hop ^= row(1, format!("Autohop: {}", on(self.auto_hop))) != 0;
+                self.speed ^= row(2, format!("Mostra velocità: {}", on(self.speed))) != 0;
+            }
+            1 => {
+                self.fov = (self.fov + row(0, format!("Campo visivo: {}", self.fov)) as f32 * 5.0).clamp(60.0, 120.0);
+                if row(1, format!("Schermo intero: {}", on(self.fullscreen))) != 0 {
+                    self.toggle_fullscreen();
+                }
+            }
+            _ => self.volume = (self.volume + row(0, format!("Volume: {:.0}%", self.volume * 100.0)) as f32 * 0.1).clamp(0.0, 1.0),
+        }
+        let back = button("Indietro", 60.0, 420.0, 200.0);
+        if back {
+            self.save();
+        }
+        back
+    }
+}
+
+/// Griglia a tre colonne; ritorna l'indice scelto.
+pub fn grid(names: &[String], y: f32) -> Option<usize> {
+    let w = ((screen_width() - 80.0) / 3.0).min(300.0);
+    let mut chosen = None;
+    for (i, name) in names.iter().enumerate() {
+        if button(name, 30.0 + (i % 3) as f32 * (w + 14.0), y + (i / 3) as f32 * 56.0, w) {
+            chosen = Some(i);
+        }
+    }
+    chosen
+}
+
+pub struct Editor {
+    items: Vec<String>,
+    pub slot: usize,
+    tool: usize,
+    base: i32,
+    height: i32,
+    start: Option<(i32, i32)>,
+}
+
+impl Editor {
+    pub fn open(slot: usize) -> Self {
+        let t = std::fs::read_to_string(format!("maps/custom{slot}.map")).unwrap_or_default();
+        let items = t.split(';').filter(|s| !s.is_empty()).map(String::from).collect();
+        Editor { items, slot, tool: 0, base: 0, height: 4, start: None }
+    }
+
+    fn save(&self) {
+        let _ = std::fs::create_dir_all("maps");
+        let _ = std::fs::write(format!("maps/custom{}.map", self.slot), self.items.join(";"));
+    }
+
+    /// Vista dall'alto. 0 = resta, 1 = esci, 2 = prova la mappa.
+    pub fn frame(&mut self) -> u8 {
+        clear_background(Color::new(0.08, 0.09, 0.12, 1.0));
+        let cell = (screen_height() - 20.0) / 80.0;
+        let (ox, oy) = (300.0 + cell * 40.0, 10.0 + cell * 40.0);
+        let m = mouse_position();
+        let at = (((m.0 - ox) / cell).floor() as i32, ((m.1 - oy) / cell).floor() as i32);
+        let inside = at.0.abs() < 40 && at.1.abs() < 40;
+        draw_rectangle_lines(ox - 40.0 * cell, oy - 40.0 * cell, 80.0 * cell, 80.0 * cell, 2.0, GRAY);
+        for item in &self.items {
+            let p: Vec<&str> = item.split_whitespace().collect();
+            let n: Vec<f32> = p.iter().skip(1).filter_map(|v| v.parse().ok()).collect();
+            if n.len() == 6 {
+                let c = if p[0] == "r" { BLUE } else { BROWN };
+                let (x, y, w, h) = (ox + n[0] * cell, oy + n[2] * cell, n[3] * cell, n[5] * cell);
+                draw_rectangle(x, y, w, h, c);
+                draw_rectangle_lines(x, y, w, h, 2.0, BLACK);
+                draw_text(&format!("{}+{}", n[1], n[4]), x + 2.0, y + 14.0, 16.0, WHITE);
+            } else if n.len() == 2 {
+                draw_circle(ox + n[0] * cell, oy + n[1] * cell, cell, GREEN);
+            }
+        }
+        let k = |key| is_key_pressed(key);
+        for (i, key) in [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3].into_iter().enumerate() {
+            if k(key) {
+                self.tool = i;
+            }
+        }
+        self.height = (self.height + k(KeyCode::Up) as i32 - k(KeyCode::Down) as i32).clamp(1, 16);
+        self.base = (self.base + k(KeyCode::PageUp) as i32 - k(KeyCode::PageDown) as i32).clamp(0, 12);
+        if inside && is_mouse_button_pressed(MouseButton::Left) {
+            if self.tool == 2 {
+                self.items.push(format!("s {} {}", at.0, at.1));
+            } else {
+                self.start = Some(at);
+            }
+        }
+        if let Some(a) = self.start {
+            let (x, z) = (a.0.min(at.0), a.1.min(at.1));
+            let (w, d) = ((a.0 - at.0).abs() + 1, (a.1 - at.1).abs() + 1);
+            draw_rectangle_lines(ox + x as f32 * cell, oy + z as f32 * cell, w as f32 * cell, d as f32 * cell, 3.0, ORANGE);
+            if is_mouse_button_released(MouseButton::Left) {
+                let kind = if self.tool == 1 { "r" } else { "b" };
+                self.items.push(format!("{kind} {x} {} {z} {w} {} {d}", self.base, self.height));
+                self.start = None;
+            }
+        }
+        if k(KeyCode::Z) {
+            self.items.pop();
+        }
+        // Destro: cancella l'elemento sotto il cursore.
+        if inside && is_mouse_button_pressed(MouseButton::Right) {
+            let hit = self.items.iter().rposition(|item| {
+                let n: Vec<i32> = item.split_whitespace().skip(1).filter_map(|v| v.parse().ok()).collect();
+                match n[..] {
+                    [x, _, z, w, _, d] => at.0 >= x && at.0 < x + w && at.1 >= z && at.1 < z + d,
+                    [x, z] => (at.0 - x).abs() <= 1 && (at.1 - z).abs() <= 1,
+                    _ => false,
+                }
+            });
+            if let Some(i) = hit {
+                self.items.remove(i);
+            }
+        }
+        let tool = ["blocco", "rampa (lungo X)", "spawn"][self.tool];
+        let help = [format!("Slot: Custom {}", self.slot), format!("Strumento: {tool}"), format!("Base {} / altezza {}", self.base, self.height),
+            "1 blocco  2 rampa  3 spawn".into(), "Trascina per disegnare".into(), "Su/Giù altezza".into(), "PagSu/PagGiù base".into(), "Destro: cancella".into(), "Z: annulla ultimo".into()];
+        for (i, line) in help.iter().enumerate() {
+            draw_text(line, 12.0, 30.0 + i as f32 * 26.0, 22.0, WHITE);
+        }
+        if button("Cambia slot", 12.0, 270.0, 220.0) {
+            *self = Self::open(self.slot % 4 + 1);
+        }
+        if button("Salva", 12.0, 325.0, 220.0) {
+            self.save();
+        }
+        if button("Salva e prova", 12.0, 380.0, 220.0) {
+            self.save();
+            return 2;
+        }
+        button("Esci", 12.0, 435.0, 220.0) as u8
+    }
+}
+
+/// Apre la porta sul router con UPnP, in un thread separato.
+pub fn upnp(port: u16) -> std::sync::mpsc::Receiver<String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let lan = std::net::UdpSocket::bind("0.0.0.0:0")
+            .and_then(|p| p.connect("8.8.8.8:80").and_then(|_| p.local_addr()))
+            .map(|a| a.ip());
+        let Ok(lan) = lan else {
+            let _ = tx.send("Nessuna connessione di rete".into());
+            return;
+        };
+        let open = || -> Result<std::net::IpAddr, Box<dyn std::error::Error>> {
+            let local = std::net::SocketAddr::new(lan, port);
+            let gw = igd_next::search_gateway(Default::default())?;
+            gw.add_port(igd_next::PortMappingProtocol::UDP, port, local, 86400, "quacher")?;
+            Ok(gw.get_external_ip()?)
+        };
+        let msg = match open() {
+            // IP privato o 100.64.x.x: l'operatore condivide l'indirizzo (CGNAT).
+            Ok(std::net::IpAddr::V4(ip)) if ip.is_private() || (ip.octets()[0] == 100 && (64..128).contains(&ip.octets()[1])) => {
+                format!("CGNAT: da internet non sei raggiungibile, usa Tailscale. In LAN: {lan}")
+            }
+            Ok(ip) => format!("Internet: {ip}   Stessa rete: {lan}"),
+            Err(_) => format!("Porta NON aperta: usa Tailscale o inoltra UDP {port}. In LAN: {lan}"),
+        };
+        let _ = tx.send(msg);
+    });
+    rx
+}

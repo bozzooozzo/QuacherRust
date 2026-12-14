@@ -1,0 +1,547 @@
+mod draw;
+mod fx;
+mod game;
+mod maps;
+mod net;
+mod physics;
+mod room;
+mod ui;
+
+use game::{look, Mode, World, FRAG_LIMIT, WEAPONS};
+use macroquad::prelude::*;
+use physics::{Brush, Input, TICK};
+
+fn window() -> Conf {
+    Conf { window_title: "Quacher".into(), window_width: 1280, window_height: 720, ..Default::default() }
+}
+
+fn grab(on: bool) {
+    set_cursor_grab(on);
+    show_mouse(!on);
+}
+
+struct Session {
+    world: World,
+    server: Option<net::Server>,
+    client: Option<net::Client>,
+}
+
+fn text(s: &str, x: f32, y: f32) {
+    draw_text(s, x + 2.0, y + 2.0, 28.0, BLACK);
+    draw_text(s, x, y, 28.0, WHITE);
+}
+
+fn draw_brush(b: &Brush, color: Color) {
+    let (a, c) = (b.min, b.max);
+    if !b.ramp {
+        let texture = if a.y < 0.0 { 0 } else if c.y - a.y >= 512.0 { 1 } else if c.y <= 96.0 { 2 } else { 3 };
+        draw::block(a, c, color, texture);
+        draw_cube_wires((a + c) * 0.5, c - a, Color::new(0.0, 0.0, 0.0, 0.5));
+        return;
+    }
+    let mid = (a.z + c.z) / 2.0;
+    let p = [vec3(a.x, a.y, a.z), vec3(a.x, c.y, mid), vec3(a.x, a.y, c.z), vec3(c.x, a.y, a.z), vec3(c.x, c.y, mid), vec3(c.x, a.y, c.z)];
+    for (tris, col) in [([0u16, 1, 4, 0, 4, 3], BLUE), ([2, 1, 4, 2, 4, 5], DARKBLUE), ([0, 1, 2, 3, 4, 5], GRAY)] {
+        let vertices = p.iter().map(|&v| Vertex::new2(v, Vec2::ZERO, col)).collect();
+        draw_mesh(&Mesh { vertices, indices: tris.to_vec(), texture: None });
+    }
+    draw_line_3d(p[1], p[4], WHITE);
+}
+
+#[macroquad::main(window)]
+async fn main() {
+    rand::srand(macroquad::miniquad::date::now() as u64);
+    let mut session: Option<Session> = None;
+    let (mut ip, mut error) = (String::new(), String::new());
+    let (mut yaw, mut pitch, mut acc) = (std::f32::consts::FRAC_PI_2, 0.0f32, 0.0f32);
+    let (mut wheel, mut click, mut grabbed) = (false, false, false);
+    let mut previous = Vec3::ZERO;
+    let (mut weapon, mut last_weapon) = (6usize, 3usize);
+
+    let mut set = ui::Settings::load();
+    set_fullscreen(set.fullscreen);
+    let audio = fx::sounds().await;
+    draw::load_models();
+    draw::load_textures();
+    let (mut shown, mut shown_at) = (6usize, 0.0);
+    let mut pause_settings = false;
+    let mut editor: Option<ui::Editor> = None;
+    let (mut settings_open, mut picking) = (false, None::<Mode>);
+    let mut host_info = String::new();
+    let mut upnp = None;
+    let (mut airborne, mut shooting) = (false, false);
+    let mut lobby: Option<room::Room> = None;
+    let (mut room_code, mut joining, mut ended) = (String::new(), false, None::<f64>);
+    let mut parts = fx::Particles::default();
+    let (mut last_seq, mut marker, mut notice, mut voting) = (0u32, (0.0f64, false), (0.0f64, ""), false);
+
+    let mut spawn_seen = 0;
+    loop {
+        let alt_enter = (is_key_down(KeyCode::LeftAlt) || is_key_down(KeyCode::RightAlt)) && is_key_pressed(KeyCode::Enter);
+        if is_key_pressed(KeyCode::F11) || alt_enter {
+            set.toggle_fullscreen();
+        }
+        let Some(s) = session.as_mut() else {
+            if let Some(e) = editor.as_mut() {
+                match e.frame() {
+                    1 => editor = None,
+                    2 => {
+                        let mut world = World::new(Mode::Practice);
+                        world.load(&std::fs::read_to_string(format!("maps/custom{}.map", e.slot)).unwrap_or_default());
+                        session = Some(Session { world, server: None, client: None });
+                        editor = None;
+                    }
+                    _ => {}
+                }
+                next_frame().await;
+                continue;
+            }
+            if settings_open {
+                settings_open = !set.menu();
+                next_frame().await;
+                continue;
+            }
+            if let Some(mode) = picking {
+                ui::backdrop();
+                draw_text("Scegli la mappa", 60.0, 80.0, 48.0, ORANGE);
+                let list = maps::all();
+                let names: Vec<String> = list.iter().map(|m| m.0.clone()).collect();
+                if let Some((_, text)) = ui::grid(&names, 120.0).and_then(|i| list.get(i)) {
+                        let server = if mode == Mode::Host { net::Server::new().map(Some) } else { Ok(None) };
+                        match server {
+                            Ok(server) => {
+                                if server.is_some() {
+                                    upnp = Some(ui::upnp(net::PORT));
+                                    host_info = "Apro la porta sul router...".into();
+                                    room_code = room::new_code();
+                                    lobby = Some(room::open(&room_code, true));
+                                }
+                                let mut world = World::new(mode);
+                                world.load(text);
+                                session = Some(Session { world, server, client: None });
+                            }
+                            Err(e) => error = e.to_string(),
+                        }
+                        picking = None;
+                }
+                if ui::button("Indietro", 420.0, 40.0, 180.0) {
+                    picking = None;
+                }
+                next_frame().await;
+                continue;
+            }
+            (spawn_seen, last_seq, voting, ended) = (0, 0, false, None);
+            lobby = None;
+            room_code.clear();
+            let choice = draw::menu(&ip, &error);
+            // Ctrl+V incolla il codice dell'amico
+            if (is_key_down(KeyCode::LeftControl) || is_key_down(KeyCode::RightControl)) && is_key_pressed(KeyCode::V) {
+                if let Some(t) = macroquad::miniquad::window::clipboard_get() {
+                    ip = t.trim().chars().take(40).collect();
+                }
+                while get_char_pressed().is_some() {}
+            }
+            while let Some(c) = get_char_pressed() {
+                if (c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == ':') && ip.len() < 40 {
+                    ip.push(c);
+                }
+            }
+            if is_key_pressed(KeyCode::Backspace) {
+                ip.pop();
+            }
+            match choice {
+                Some(0) => picking = Some(Mode::Practice),
+                Some(1) => picking = Some(Mode::Deathmatch),
+                Some(2) => picking = Some(Mode::Host),
+                Some(3) => match {
+                    // sei caratteri senza punti = codice stanza
+                    let code = ip.trim().to_string();
+                    joining = code.len() == 6 && code.chars().all(|c| c.is_ascii_alphanumeric());
+                    if joining {
+                        lobby = Some(room::open(&code, false));
+                        room_code = code.to_uppercase();
+                    }
+                    net::Client::new(if joining { "0.0.0.0:9" } else if code.is_empty() { "?" } else { &code })
+                } {
+                    Ok(client) => {
+                        let mut world = World::new(Mode::Host);
+                        world.actors.clear();
+                        session = Some(Session { world, server: None, client: Some(client) });
+                    }
+                    Err(e) => error = e.to_string(),
+                },
+                Some(4) => editor = Some(ui::Editor::open(1)),
+                Some(5) => settings_open = true,
+                Some(_) => break,
+                None => {}
+            }
+            next_frame().await;
+            continue;
+        };
+
+        if is_key_pressed(KeyCode::Escape) {
+            grabbed = !grabbed;
+            grab(grabbed);
+            pause_settings = false;
+        }
+        if is_key_pressed(KeyCode::M) {
+            grab(false);
+            grabbed = false;
+            session = None;
+            while get_char_pressed().is_some() {}
+            next_frame().await;
+            continue;
+        }
+        click |= grabbed && is_mouse_button_pressed(MouseButton::Left);
+        let delta = mouse_delta_position() * vec2(screen_width(), screen_height()) * 0.5;
+        if grabbed {
+            yaw -= (delta.x * set.sens * 0.022).to_radians();
+            pitch = (pitch + (delta.y * set.sens * 0.022).to_radians()).clamp(-1.55, 1.55);
+        }
+        set.auto_hop ^= is_key_pressed(KeyCode::H);
+        let auto_hop = set.auto_hop;
+        let online = s.server.is_some() || s.client.is_some();
+        if let Some(i) = s.server.as_mut().and_then(|sv| sv.winner()) {
+            if let Some((_, text)) = maps::all().get(i) {
+                s.world.load(text);
+            }
+        }
+        // Stanza: annuncio il mio indirizzo e ricevo quello degli altri.
+        if let Some(r) = &lobby {
+            let mine = s.server.as_ref().map(|x| x.nat.code.clone()).or(s.client.as_ref().map(|x| x.nat.code.clone())).unwrap_or_default();
+            let lan = room::lan_ip().map_or(String::new(), |ip| format!("{ip}:{}", net::PORT));
+            if !mine.is_empty() && get_time() % 1.0 < get_frame_time() as f64 {
+                let _ = r.mine.send(format!("{mine},{lan}"));
+            }
+            while let Ok(peer) = r.peers.try_recv() {
+                let (public, local) = peer.split_once(',').unwrap_or((&peer, ""));
+                if let Some(sv) = s.server.as_mut() {
+                    if let Ok(a) = public.parse() {
+                        if !sv.friends.contains(&a) && sv.friends.len() < 16 {
+                            sv.friends.push(a);
+                        }
+                    }
+                }
+                if let Some(c) = s.client.as_mut().filter(|c| joining && c.id == u32::MAX && !mine.is_empty()) {
+                    // stesso IP pubblico = stessa casa: uso l'indirizzo locale
+                    let same = public.split(':').next() == mine.split(':').next();
+                    if let Ok(a) = if same { local } else { public }.parse() {
+                        c.connect(a);
+                    }
+                }
+            }
+        }
+        if let Some(msg) = upnp.as_ref().and_then(|r: &std::sync::mpsc::Receiver<String>| r.try_recv().ok()) {
+            host_info = msg;
+        }
+        if is_key_pressed(KeyCode::B) && s.client.is_none() && s.world.actors.len() < 12 {
+            s.world.add(true);
+        }
+        wheel |= mouse_wheel().1 != 0.0;
+        let keys = [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3, KeyCode::Key4, KeyCode::Key5, KeyCode::Key6, KeyCode::Key7, KeyCode::Key8];
+        let pick = keys.iter().position(|&k| is_key_pressed(k)).or(is_key_pressed(KeyCode::Q).then_some(last_weapon));
+        if let Some(w) = pick.filter(|&w| w != weapon) {
+            (last_weapon, weapon) = (weapon, w);
+        }
+
+        let axis = |p, m| (is_key_down(p) as i32 - is_key_down(m) as i32) as f32;
+        let my_id = s.client.as_ref().map_or(0, |c| c.id);
+        if let Some(c) = s.client.as_mut() {
+            c.receive(&mut s.world);
+        }
+        acc += get_frame_time().min(0.1);
+        while acc >= TICK {
+            if let Some(sv) = s.server.as_mut() {
+                sv.receive(&mut s.world);
+            }
+            let input = Input { forward: axis(KeyCode::W, KeyCode::S), side: axis(KeyCode::D, KeyCode::A), jump_held: is_key_down(KeyCode::Space), wheel_jump: wheel, yaw };
+            let fire = click || grabbed && is_mouse_button_down(MouseButton::Left);
+            let alt = grabbed && weapon == 6 && is_mouse_button_down(MouseButton::Right);
+            let frozen = s.world.start > 0.0 || s.world.mode != Mode::Practice && s.world.actors.iter().any(|a| a.frags >= FRAG_LIMIT);
+            let mut mine = s.world.actors.iter_mut().find(|a| a.id == my_id);
+            if let Some(a) = mine.as_mut() {
+                previous = a.body.pos;
+                a.alt = alt;
+                (a.yaw, a.pitch, a.fire, a.body.auto_hop, a.weapon) = (yaw, pitch, fire, auto_hop, weapon);
+            }
+            if let Some(c) = s.client.as_mut() {
+                if let Some(a) = mine {
+                    if a.hp > 0 && !frozen {
+                        a.body.tick(&input, &s.world.map);
+                    }
+                    c.send(Some(a), fire);
+                } else {
+                    c.send(None, false);
+                }
+            } else {
+                s.world.tick(&input);
+            }
+            if let Some(sv) = s.server.as_mut() {
+                sv.send(&s.world);
+            }
+            (wheel, click) = (false, false);
+            acc -= TICK;
+        }
+
+        let my_id = s.client.as_ref().map_or(0, |c| c.id);
+        if let Some(a) = s.world.actors.iter().find(|a| a.id == my_id) {
+            let life = s.client.as_ref().map_or(a.spawn, |c| c.spawn);
+            if life != spawn_seen {
+                spawn_seen = life;
+                (yaw, pitch) = ((-a.body.pos.z).atan2(-a.body.pos.x), 0.0);
+                previous = a.body.pos;
+            }
+        }
+        clear_background(SKYBLUE);
+        for i in 0..40 {
+            let f = i as f32 / 39.0;
+            draw_rectangle(0.0, screen_height() * i as f32 / 40.0, screen_width(), screen_height() / 40.0 + 1.0, Color::new(0.2 + f * 0.6, 0.35 + f * 0.4, 0.65 + f * 0.15, 1.0));
+        }
+        let me = s.world.actors.iter().find(|a| a.id == my_id).map(|a| (a.body.pos, a.hp, a.frags, a.body.vel));
+        let pos = me.map_or(vec3(0.0, 300.0, 0.0), |(p, ..)| {
+            if previous.distance(p) > 100.0 { p } else { previous.lerp(p, acc / TICK) }
+        });
+        let eye = pos + vec3(0.0, 46.0, 0.0);
+        set_camera(&Camera3D { position: eye, target: eye + look(yaw, pitch), up: Vec3::Y, fovy: (2.0 * ((set.fov.to_radians() / 2.0).tan() * screen_height() / screen_width()).atan()), z_near: 4.0, z_far: 10000.0, ..Default::default() });
+        for (i, b) in s.world.map.iter().enumerate() {
+            let color = match i {
+                0 => Color::new(0.32, 0.34, 0.36, 1.0),
+                1..=4 => Color::new(0.42, 0.45, 0.55, 1.0),
+                _ if b.max.y <= 96.0 => Color::new(0.8, 0.52, 0.28, 1.0),
+                _ if b.max.y <= 160.0 => Color::new(0.7, 0.66, 0.56, 1.0),
+                _ => Color::new(0.5, 0.38, 0.4, 1.0),
+            };
+            draw_brush(b, color);
+        }
+        for a in s.world.actors.iter_mut() {
+            // Interpolazione: niente scatti per i giocatori in rete.
+            let target = a.body.pos;
+            let p = if a.seen.distance(target) > 150.0 { target } else { a.seen.lerp(target, (get_frame_time() * 25.0).min(1.0)) };
+            draw::animate(a, p, get_frame_time());
+            if a.id != my_id && a.dead < 1.5 {
+                draw::soldier(p, a);
+                if a.shield && a.hp > 0 {
+                    draw_sphere_wires(p + vec3(0.0, 30.0, 0.0), 40.0, None, SKYBLUE);
+                }
+            }
+            if a.hp <= 0 {
+                continue;
+            }
+            if a.flash > 0.0 && (a.weapon == 1 || a.weapon == 2 || a.weapon == 7) {
+                let from = p + vec3(0.0, 36.0, 0.0);
+                let (len, col) = if a.weapon == 7 { (600.0, SKYBLUE) } else { (900.0, YELLOW) };
+                let dir = look(a.yaw, a.pitch);
+                let end = from + dir * len * physics::trace(from, from + dir * len, Vec3::ZERO, &s.world.map).0;
+                draw_line_3d(from + dir * 24.0, end, col);
+            }
+        }
+        for shot in &s.world.shots {
+            fx::projectile(&mut parts, shot.kind, shot.pos, shot.vel);
+        }
+        // Eventi: esplosioni, colpi a segno, uccisioni
+        let mut heard = [false; 14];
+        for e in s.world.events.iter().filter(|e| e.seq > last_seq) {
+            if e.kind == 0 {
+                parts.explosion(e.pos);
+                let far = s.world.actors.iter().find(|a| a.id == my_id).map_or(0.0, |a| a.body.pos.distance(e.pos));
+                fx::play(&audio, fx::BOOM_S, set.volume / (1.0 + far / 700.0));
+                continue;
+            }
+            let head = e.kind == 2 || e.kind == 4;
+            parts.burst(e.pos, if head { 22 } else { 10 }, 160.0, 0.4, 4.0, if head { GOLD } else { RED }, 500.0);
+            if e.by == my_id {
+                marker = (get_time(), e.kind >= 3);
+                heard[if head { fx::HEAD } else { fx::HIT }] = true;
+                if e.kind >= 3 {
+                    heard[fx::KILL] = true;
+                    notice = (get_time(), if head { "HEADSHOT!" } else { "ELIMINATO" });
+                } else if head {
+                    notice = (get_time(), "HEADSHOT");
+                }
+            }
+            if e.on == my_id {
+                heard[fx::HURT] = true;
+            }
+        }
+        last_seq = s.world.events.iter().map(|e| e.seq).fold(last_seq, u32::max);
+        for (i, on) in heard.iter().enumerate() {
+            if *on {
+                fx::play(&audio, i, set.volume);
+            }
+        }
+        parts.draw(get_frame_time());
+        if let Some(a) = s.world.actors.iter().find(|a| a.id == my_id && a.hp > 0) {
+            if weapon != shown {
+                (shown, shown_at) = (weapon, get_time());
+            }
+            let raise = ((get_time() - shown_at) * 5.0).min(1.0) as f32;
+            draw::viewmodel(eye, yaw, pitch, weapon, a.flash, a.walk, a.amp * (1.0 - a.air), raise);
+        }
+        set_default_camera();
+        // Suoni di armi e salti
+        if let Some(a) = s.world.actors.iter().find(|a| a.id == my_id) {
+            let now = a.flash > 0.0;
+            if now && !shooting {
+                fx::play(&audio, a.weapon, set.volume);
+            }
+            shooting = now;
+            let air = a.body.vel.y > 200.0;
+            if air && !airborne {
+                fx::play(&audio, fx::JUMP, set.volume * 0.6);
+            }
+            airborne = air;
+        }
+        if online {
+            if s.server.is_some() {
+                draw_text(&host_info, 20.0, 70.0, 26.0, BLACK);
+            }
+        }
+        if let Some((_, hp, frags, vel)) = me {
+            let (w, h) = (screen_width(), screen_height());
+            ui::panel(16.0, h - 62.0, 250.0, 50.0);
+            let health = hp.clamp(0, 100) as f32;
+            let tint = if hp > 50 { GREEN } else if hp > 25 { GOLD } else { RED };
+            draw_rectangle(80.0, h - 45.0, health * 1.7, 16.0, tint);
+            text(&format!("{}", hp.max(0)), 28.0, h - 29.0);
+            for (i, info) in WEAPONS.iter().enumerate() {
+                let x = w / 2.0 - 188.0 + i as f32 * 47.0;
+                ui::panel(x, h - 58.0, 43.0, 43.0);
+                if i == weapon {
+                    draw_rectangle(x, h - 58.0, 43.0, 43.0, Color::new(1.0, 0.55, 0.1, 0.85));
+                    let size = measure_text(info.0, None, 28, 1.0);
+                    text(info.0, (w - size.width) / 2.0, h - 68.0);
+                }
+                draw_text(&format!("{}", i + 1), x + 16.0, h - 29.0, 28.0, WHITE);
+            }
+            ui::panel(w - 196.0, h - 62.0, 180.0, 50.0);
+            let ups = if set.speed { format!("{:.0} ups", vel.x.hypot(vel.z)) } else { String::new() };
+            draw_text(&format!("{frags} frag  {ups}"), w - 184.0, h - 29.0, 24.0, WHITE);
+        }
+        if s.world.mode != Mode::Practice {
+            for (i, a) in s.world.actors.iter().enumerate() {
+                let who = if a.id == my_id { "Tu".into() } else { format!("#{}{}", a.id, if a.bot { " bot" } else { "" }) };
+                text(&format!("{who}: {}", a.frags), screen_width() - 160.0, 30.0 + i as f32 * 26.0);
+            }
+        }
+        if s.client.as_ref().is_some_and(|c| c.last.elapsed().as_secs() >= 3 || c.id == u32::MAX) {
+            text(&format!("Cerco la partita {}...", if joining { &room_code } else { &ip }), 20.0, 70.0);
+            text("Controlla: partita aperta, IP e porta, firewall di chi ospita, stessa versione.", 20.0, 100.0);
+        }
+        text("Esc mouse | M menu | H autohop | B bot | 1-8 armi | Q ultima", 20.0, 30.0);
+        let (cx, cy) = (screen_width() / 2.0, screen_height() / 2.0);
+        for (dx, dy) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
+            draw_line(cx + dx * 4.0, cy + dy * 4.0, cx + dx * 10.0, cy + dy * 10.0, 2.0, WHITE);
+        }
+        let over = s.world.mode != Mode::Practice && s.world.actors.iter().any(|a| a.frags >= FRAG_LIMIT);
+        if over {
+            let since = *ended.get_or_insert(get_time());
+            let w = screen_width();
+            draw_rectangle(0.0, 0.0, w, screen_height(), Color::new(0.0, 0.0, 0.0, 0.75));
+            let mut ranking: Vec<_> = s.world.actors.iter().map(|a| (a.frags, a.id)).collect();
+            ranking.sort_by(|a, b| b.0.cmp(&a.0));
+            let won = ranking.first().is_some_and(|r| r.1 == my_id);
+            let title = if won { "VITTORIA!" } else { "SCONFITTA" };
+            let size = measure_text(title, None, 80, 1.0);
+            draw_text(title, (w - size.width) / 2.0, 110.0, 80.0, if won { GOLD } else { RED });
+            ui::panel(w / 2.0 - 200.0, 140.0, 400.0, ranking.len().min(12) as f32 * 32.0 + 20.0);
+            for (i, (frags, id)) in ranking.iter().take(12).enumerate() {
+                let who = if *id == my_id { "Tu".into() } else { format!("Giocatore #{id}") };
+                let y = 172.0 + i as f32 * 32.0;
+                draw_text(&format!("{}. {who}", i + 1), w / 2.0 - 180.0, y, 28.0, if *id == my_id { GOLD } else { WHITE });
+                draw_text(&format!("{frags}"), w / 2.0 + 150.0, y, 28.0, WHITE);
+            }
+            let left = (5.0 - (get_time() - since)).max(0.0).ceil();
+            text(&format!("Nuova partita tra {left}"), w / 2.0 - 130.0, screen_height() - 90.0);
+        } else {
+            ended = None;
+        }
+        if s.world.start > 0.0 {
+            let n = format!("{}", s.world.start.ceil());
+            draw_text(&n, screen_width() / 2.0 - 25.0, screen_height() / 2.0 - 80.0, 120.0, GOLD);
+        }
+        if s.world.actors.iter().any(|a| a.id == my_id && a.shield && a.hp > 0) && s.world.mode != Mode::Practice {
+            text("PROTETTO (finché non ti muovi)", screen_width() / 2.0 - 190.0, screen_height() - 120.0);
+        }
+        if s.server.is_some() || joining && s.client.is_some() {
+            ui::panel(16.0, 145.0, 330.0, 46.0);
+            draw_text(&format!("CODICE STANZA: {room_code}"), 28.0, 176.0, 32.0, GOLD);
+        }
+        let code = s.server.as_ref().map(|x| x.nat.code.clone()).or(s.client.as_ref().map(|x| x.nat.code.clone()));
+        if let Some(code) = &code {
+            let shown = if code.is_empty() { "ricerca in corso..." } else { code.as_str() };
+            draw_text(&format!("Indirizzo manuale: {shown}"), 20.0, 135.0, 30.0, BLACK);
+        }
+        let (cx, cy) = (screen_width() / 2.0, screen_height() / 2.0);
+        if get_time() - marker.0 < 0.18 {
+            let col = if marker.1 { RED } else { WHITE };
+            for (dx, dy) in [(1.0, 1.0), (-1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)] {
+                draw_line(cx + dx * 9.0, cy + dy * 9.0, cx + dx * 18.0, cy + dy * 18.0, 3.0, col);
+            }
+        }
+        if get_time() - notice.0 < 0.9 {
+            let size = measure_text(notice.1, None, 40, 1.0);
+            draw_text(notice.1, cx - size.width / 2.0, cy + 80.0, 40.0, GOLD);
+        }
+        // Menu di pausa (la partita continua).
+        if !grabbed {
+            if pause_settings {
+                pause_settings = !set.menu();
+            } else if voting {
+                ui::backdrop();
+                text("Vota la prossima mappa", 30.0, 60.0);
+                let names: Vec<String> = maps::all().into_iter().map(|m| m.0).collect();
+                let pick = ui::grid(&names, 90.0);
+                if let Some(v) = pick {
+                    if let Some(c) = s.client.as_mut() {
+                        c.vote = v as f32 + 1.0;
+                    }
+                    if let Some(sv) = s.server.as_mut() {
+                        sv.votes.insert(0, v);
+                    }
+                }
+                if pick.is_some() || ui::button("Indietro", screen_width() - 210.0, 30.0, 180.0) {
+                    voting = false;
+                }
+            } else {
+                draw_rectangle(0.0, 0.0, screen_width(), screen_height(), Color::new(0.0, 0.0, 0.0, 0.5));
+                let x = screen_width() / 2.0 - 150.0;
+                if ui::button("Gioca / Riprendi", x, 180.0, 300.0) {
+                    grabbed = true;
+                    grab(true);
+                }
+                if s.server.is_some() && ui::button("Copia codice stanza", x, 70.0, 300.0) {
+                    macroquad::miniquad::window::clipboard_set(&room_code);
+                }
+                if online && ui::button("Vota mappa", x, 120.0, 300.0) {
+                    voting = true;
+                }
+                if ui::button("Impostazioni", x, 240.0, 300.0) {
+                    pause_settings = true;
+                }
+                if let Some(code) = code.as_ref().filter(|c| !c.is_empty()) {
+                    if ui::button("Copia indirizzo (manuale)", x, 420.0, 300.0) {
+                        macroquad::miniquad::window::clipboard_set(code);
+                    }
+                }
+                if let Some(sv) = s.server.as_mut() {
+                    if ui::button("Incolla indirizzo amico", x, 480.0, 300.0) {
+                        let text = macroquad::miniquad::window::clipboard_get().unwrap_or_default();
+                        match text.trim().parse() {
+                            Ok(addr) if !sv.friends.contains(&addr) && sv.friends.len() < 7 => sv.friends.push(addr),
+                            _ => {}
+                        }
+                    }
+                    draw_text(&format!("Amici invitati: {}", sv.friends.len()), x, 560.0, 28.0, WHITE);
+                }
+                if ui::button("Esci dal gioco", x, 360.0, 300.0) {
+                    break;
+                }
+                if ui::button("Menu principale", x, 300.0, 300.0) {
+                    session = None;
+                    while get_char_pressed().is_some() {}
+                }
+            }
+        }
+        next_frame().await;
+    }
+}

@@ -1,0 +1,286 @@
+//! UDP. Il movimento è calcolato da ogni client (nessun lag sui comandi);
+//! il server decide colpi, vita, punteggi e rinascite.
+use crate::game::{Actor, Event, Shot, World};
+use macroquad::math::vec3;
+use std::net::{SocketAddr, UdpSocket};
+use std::time::Instant;
+
+pub const PORT: u16 = 27500;
+const MAGIC: f32 = 1234.0;
+
+/// STUN: chiede a un server pubblico con quale indirizzo ci vede internet.
+/// Serve a "bucare" il NAT: i due giocatori si scambiano i codici.
+#[derive(Default)]
+pub struct Nat {
+    stun: Option<SocketAddr>,
+    asked: Option<Instant>,
+    pub code: String,
+}
+
+const COOKIE: [u8; 4] = [0x21, 0x12, 0xA4, 0x42];
+
+impl Nat {
+    fn new() -> Self {
+        let stun = std::net::ToSocketAddrs::to_socket_addrs("stun.l.google.com:19302").ok().and_then(|mut a| a.find(SocketAddr::is_ipv4));
+        Nat { stun, ..Default::default() }
+    }
+    /// Ripetuta ogni 10 secondi: tiene anche aperto il passaggio nel router.
+    fn ask(&mut self, s: &UdpSocket) {
+        let wait = if self.code.is_empty() { 1 } else { 10 };
+        if let Some(to) = self.stun.filter(|_| self.asked.map_or(true, |t| t.elapsed().as_secs() >= wait)) {
+            let mut q = vec![0, 1, 0, 0];
+            q.extend(COOKIE);
+            q.extend(*b"quakelike123");
+            let _ = s.send_to(&q, to);
+            self.asked = Some(Instant::now());
+        }
+    }
+    /// true se il pacchetto era la risposta STUN.
+    fn reply(&mut self, p: &[u8]) -> bool {
+        if p.len() < 20 || p[0] != 1 || p[1] != 1 || p[4..8] != COOKIE {
+            return false;
+        }
+        let mut i = 20;
+        while i + 4 <= p.len() {
+            let len = u16::from_be_bytes([p[i + 2], p[i + 3]]) as usize;
+            if p[i..i + 2] == [0, 0x20] && len >= 8 && i + 12 <= p.len() {
+                let port = u16::from_be_bytes([p[i + 6] ^ COOKIE[0], p[i + 7] ^ COOKIE[1]]);
+                let ip: Vec<String> = (0..4).map(|k| (p[i + 8 + k] ^ COOKIE[k]).to_string()).collect();
+                self.code = format!("{}:{port}", ip.join("."));
+            }
+            i += 4 + len.div_ceil(4) * 4;
+        }
+        true
+    }
+}
+
+fn pack(v: &[f32]) -> Vec<u8> {
+    v.iter().flat_map(|f| f.to_le_bytes()).collect()
+}
+
+fn recv(s: &UdpSocket, nat: &mut Nat) -> Option<(Vec<f32>, SocketAddr)> {
+    let mut buf = [0u8; 4096];
+    loop {
+        let (n, from) = s.recv_from(&mut buf).ok()?;
+        if nat.reply(&buf[..n]) {
+            continue;
+        }
+        let v: Vec<f32> = buf[..n].chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+        if v.first() == Some(&MAGIC) && v.iter().all(|f| f.is_finite()) {
+            return Some((v, from));
+        }
+    }
+}
+
+pub struct Server {
+    socket: UdpSocket,
+    clients: Vec<(SocketAddr, u32, Instant)>,
+    pub nat: Nat,
+    pub friends: Vec<SocketAddr>,
+    pub votes: std::collections::HashMap<u32, usize>,
+    frame: u32,
+}
+
+impl Server {
+    pub fn new() -> std::io::Result<Self> {
+        let socket = UdpSocket::bind(("0.0.0.0", PORT))?;
+        socket.set_nonblocking(true)?;
+        Ok(Server { socket, clients: vec![], nat: Nat::new(), friends: vec![], votes: Default::default(), frame: 0 })
+    }
+
+    pub fn receive(&mut self, w: &mut World) {
+        while let Some((v, from)) = recv(&self.socket, &mut self.nat) {
+            if v.len() != 10 {
+                continue;
+            }
+            let known = self.clients.iter_mut().find(|c| c.0 == from).map(|c| {
+                c.2 = Instant::now();
+                c.1
+            });
+            let id = match known {
+                Some(id) => id,
+                None if self.clients.len() < 7 => {
+                    let id = w.add(false);
+                    if self.clients.is_empty() {
+                        // primo amico: la partita ricomincia con il conto alla rovescia
+                        w.start = 3.0;
+                        w.actors.iter_mut().for_each(|a| a.frags = 0);
+                    }
+                    self.clients.push((from, id, Instant::now()));
+                    id
+                }
+                None => continue,
+            };
+            if v[9] >= 1.0 {
+                self.votes.insert(id, v[9] as usize - 1);
+            }
+            if let Some(a) = w.actors.iter_mut().find(|a| a.id == id) {
+                if v[1] as u32 == a.spawn {
+                    a.body.pos = vec3(v[2], v[3], v[4]);
+                    a.yaw = v[5];
+                    a.pitch = v[6];
+                    a.fire = v[7] as u8 & 1 != 0;
+                    a.alt = v[7] as u8 & 2 != 0;
+                    a.weapon = (v[8].max(0.0) as usize).min(7);
+                }
+            }
+        }
+        let votes = &mut self.votes;
+        self.clients.retain(|c| {
+            let alive = c.2.elapsed().as_secs() < 5;
+            if !alive {
+                w.actors.retain(|a| a.id != c.1);
+                votes.remove(&c.1);
+            }
+            alive
+        });
+    }
+
+    /// Mappa scelta dalla maggioranza dei giocatori umani, se c'è.
+    pub fn winner(&mut self) -> Option<usize> {
+        let humans = self.clients.len() + 1;
+        let win = self.votes.values().copied().find(|m| self.votes.values().filter(|v| *v == m).count() * 2 > humans)?;
+        self.votes.clear();
+        Some(win)
+    }
+
+    pub fn send(&mut self, w: &World) {
+        self.frame += 1;
+        self.nat.ask(&self.socket);
+        if self.frame % 36 == 0 {
+            // Pacchetti verso gli amici non ancora entrati: aprono il passaggio.
+            for f in self.friends.iter().filter(|f| !self.clients.iter().any(|c| c.0 == **f)) {
+                let _ = self.socket.send_to(b"PUNCH", f);
+            }
+        }
+        if self.frame % 36 == 0 {
+            let mut p = b"MAP!".to_vec();
+            p.extend(w.text.bytes());
+            for c in &self.clients {
+                let _ = self.socket.send_to(&p, c.0);
+            }
+        }
+        for &(addr, id, _) in &self.clients {
+            let mut v = vec![MAGIC, id as f32, w.actors.len() as f32, w.shots.len().min(64) as f32, w.start];
+            for a in &w.actors {
+                let (p, k) = (a.body.pos, a.kick);
+                v.extend([a.id as f32, p.x, p.y, p.z, a.yaw, a.pitch, a.hp as f32, a.frags as f32, a.spawn as f32, a.flash, a.weapon as f32, k.x, k.y, k.z, a.shield as u8 as f32]);
+            }
+            for s in w.shots.iter().take(64) {
+                v.extend([s.kind as f32, s.pos.x, s.pos.y, s.pos.z, s.vel.x, s.vel.y, s.vel.z]);
+            }
+            for e in &w.events {
+                v.extend([e.seq as f32, e.kind as f32, e.by as f32, e.on as f32, e.pos.x, e.pos.y, e.pos.z]);
+            }
+            let _ = self.socket.send_to(&pack(&v), addr);
+        }
+    }
+}
+
+pub struct Client {
+    socket: UdpSocket,
+    server: SocketAddr,
+    pub nat: Nat,
+    pub last: Instant,
+    pub id: u32,
+    pub spawn: u32,
+    pub vote: f32,
+}
+
+impl Client {
+    pub fn new(ip: &str) -> std::io::Result<Self> {
+        let socket = UdpSocket::bind("0.0.0.0:0")?;
+        // Accetta "indirizzo" oppure "indirizzo:porta" (utile con i tunnel).
+        let ip = ip.trim();
+        let (host, port) = match ip.rsplit_once(':') {
+            Some((h, p)) => (h, p.parse().map_err(|_| std::io::Error::other("porta non valida"))?),
+            None => (ip, PORT),
+        };
+        let addr = std::net::ToSocketAddrs::to_socket_addrs(&(host, port))?
+            .find(SocketAddr::is_ipv4)
+            .ok_or_else(|| std::io::Error::other("indirizzo IPv4 non trovato"))?;
+        socket.set_nonblocking(true)?;
+        Ok(Client { socket, server: addr, nat: Nat::new(), last: Instant::now(), id: u32::MAX, spawn: 0, vote: 0.0 })
+    }
+
+    pub fn connect(&mut self, addr: SocketAddr) {
+        self.server = addr;
+    }
+
+    pub fn send(&mut self, a: Option<&Actor>, fire: bool) {
+        self.nat.ask(&self.socket);
+        let mut v = vec![MAGIC, self.spawn as f32, 0.0, 0.0, 0.0, 0.0, 0.0, (fire as u8 + 2 * a.is_some_and(|a| a.alt) as u8) as f32, 6.0, self.vote];
+        if let Some(a) = a {
+            let p = a.body.pos;
+            v[8] = a.weapon as f32;
+            v[2..7].copy_from_slice(&[p.x, p.y, p.z, a.yaw, a.pitch]);
+        }
+        let _ = self.socket.send_to(&pack(&v), self.server);
+    }
+
+    /// Aggiorna il mondo locale con lo stato del server.
+    pub fn receive(&mut self, w: &mut World) {
+        let mut buf = [0u8; 16000];
+        while let Ok((len, from)) = self.socket.recv_from(&mut buf) {
+            if self.nat.reply(&buf[..len]) || from != self.server {
+                continue;
+            }
+            if buf[..len].starts_with(b"MAP!") {
+                let text = String::from_utf8_lossy(&buf[4..len]);
+                if text != w.text {
+                    w.load(&text);
+                    self.spawn = 0;
+                }
+                continue;
+            }
+            let v: Vec<f32> = buf[..len].chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+            if v.first() != Some(&MAGIC) || !v.iter().all(|f| f.is_finite()) {
+                continue;
+            }
+            if v.len() < 5 || v.len() < 5 + v[2] as usize * 15 + v[3] as usize * 7 {
+                continue;
+            }
+            self.last = Instant::now();
+            self.id = v[1] as u32;
+            let mut old = std::mem::take(&mut w.actors);
+            w.start = v[4];
+            let end = 5 + v[2] as usize * 15;
+            let shots_end = end + v[3] as usize * 7;
+            w.shots = v[end..shots_end].chunks_exact(7).map(|c| Shot { pos: vec3(c[1], c[2], c[3]), vel: vec3(c[4], c[5], c[6]), kind: (c[0] as usize).min(8), owner: 0, life: 0.1 }).collect();
+            w.events = v[shots_end..].chunks_exact(7).map(|c| Event { seq: c[0] as u32, kind: c[1] as u8, by: c[2] as u32, on: c[3] as u32, pos: vec3(c[4], c[5], c[6]), life: 0.5 }).collect();
+            for c in v[5..end].chunks_exact(15) {
+                let id = c[0] as u32;
+                let mut a = match old.iter().position(|a| a.id == id) {
+                    Some(i) => old.swap_remove(i),
+                    None => Actor { id, ..Default::default() },
+                };
+                let mine = id == self.id;
+                if !mine || self.spawn != c[8] as u32 {
+                    a.body.pos = vec3(c[1], c[2], c[3]);
+                    if mine {
+                        a.body.vel = vec3(0.0, 0.0, 0.0);
+                        self.spawn = c[8] as u32;
+                    } else {
+                        a.yaw = c[4];
+                        a.pitch = c[5];
+                    }
+                }
+                (a.hp, a.frags, a.flash) = (c[6] as i32, c[7] as i32, c[9]);
+                let kick = vec3(c[11], c[12], c[13]);
+                if mine {
+                    // applica solo le spinte nuove al nostro movimento
+                    let push = kick - a.kick;
+                    a.body.vel += push;
+                    if push.y > 0.0 {
+                        a.body.on_ground = false;
+                    }
+                } else {
+                    a.weapon = (c[10] as usize).min(7);
+                }
+                a.kick = kick;
+                a.shield = c[14] > 0.0;
+                w.actors.push(a);
+            }
+        }
+    }
+}
