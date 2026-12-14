@@ -83,6 +83,13 @@ pub fn all() -> Vec<(String, String)> {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn dimensioni_grandi_non_vengono_troncate() {
+        let (map, _, _) = super::parse("v;b -54 0 -54 108 1 108");
+        assert_eq!(map[0].max.x - map[0].min.x, 108.0 * 32.0);
+        assert_eq!(map[0].max.z - map[0].min.z, 108.0 * 32.0);
+    }
+
+    #[test]
     fn spawn_liberi() {
         for (name, text) in &super::BUILTIN[1..] {
             let (map, spawns, _) = super::parse(text);
