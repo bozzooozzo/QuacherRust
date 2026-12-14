@@ -57,7 +57,7 @@ pub fn projectile(parts: &mut Particles, kind: usize, pos: Vec3, vel: Vec3) {
             b([0.0, 5.5, 6.0], [2.0, 2.0, 2.0], if (t * 10.0).sin() > 0.0 { RED } else { MAROON });
             parts.burst(pos, 1, 8.0, 0.35, 3.0, Color::new(0.6, 0.6, 0.6, 0.5), -20.0);
         }
-        6 | 8 => {
+        6 | 9 => {
             b([0.0, 0.0, 0.0], [5.0, 5.0, 18.0], LIGHTGRAY);
             b([0.0, 0.0, 11.0], [3.5, 3.5, 4.0], if kind == 8 { SKYBLUE } else { RED });
             b([0.0, 0.0, 14.0], [1.8, 1.8, 3.0], RED);
@@ -107,17 +107,17 @@ fn synth(secs: f32, f0: f32, f1: f32, noise: f32, cut: f32, notes: &[f32]) -> Ve
 }
 
 // indici dei suoni (0..8 = armi)
-pub const BOOM_S: usize = 8;
-pub const JUMP: usize = 9;
-pub const HIT: usize = 10;
-pub const HEAD: usize = 11;
-pub const KILL: usize = 12;
-pub const HURT: usize = 13;
+pub const BOOM_S: usize = 9;
+pub const JUMP: usize = 10;
+pub const HIT: usize = 11;
+pub const HEAD: usize = 12;
+pub const KILL: usize = 13;
+pub const HURT: usize = 14;
 
 /// File in assets/sounds: creati se mancano, sostituibili.
 pub async fn sounds() -> Vec<Sound> {
     let _ = std::fs::create_dir_all("assets/sounds");
-    let list: [(&str, f32, f32, f32, f32, f32, &[f32]); 14] = [
+    let list: [(&str, f32, f32, f32, f32, f32, &[f32]); 15] = [
         ("arma1", 0.16, 500.0, 120.0, 0.7, 0.25, &[]),
         ("arma2", 0.35, 160.0, 50.0, 0.75, 0.35, &[]),
         ("arma3", 0.55, 120.0, 35.0, 0.75, 0.25, &[]),
@@ -126,6 +126,7 @@ pub async fn sounds() -> Vec<Sound> {
         ("arma6", 0.28, 220.0, 70.0, 0.25, 0.1, &[]),
         ("arma7", 0.6, 140.0, 45.0, 0.65, 0.12, &[]),
         ("arma8", 0.11, 1400.0, 900.0, 0.35, 0.8, &[]),
+        ("arma9", 0.24, 620.0, 1600.0, 0.2, 0.9, &[]),
         ("esplosione", 1.1, 90.0, 25.0, 0.8, 0.07, &[]),
         ("salto", 0.13, 180.0, 320.0, 0.15, 0.1, &[]),
         ("hit", 0.06, 1800.0, 1700.0, 0.1, 0.9, &[]),
