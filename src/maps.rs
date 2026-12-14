@@ -114,6 +114,15 @@ mod tests {
     }
 
     #[test]
+    fn rampe_x_e_materiali_sono_caricati() {
+        let (map, _, _) = super::parse("v;q -4 0 -3 8 4 6 5;b 2 0 2 4 2 4 3");
+        assert!(map[0].ramp);
+        assert_eq!(map[0].ramp_axis, 1);
+        assert_eq!(map[0].material, 5);
+        assert_eq!(map[1].material, 3);
+    }
+
+    #[test]
     fn spawn_liberi() {
         for (name, text) in &super::BUILTIN[1..] {
             let (map, spawns, _) = super::parse(text);
