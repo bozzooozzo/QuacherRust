@@ -407,7 +407,7 @@ impl World {
             (a.body.pos + vec3(0.0, 46.0, 0.0), a.id, a.yaw, a.pitch)
         };
         let dir = look(yaw, pitch);
-        let (fraction, hit, _) = self.ray(from, from + dir * 5000.0, owner);
+        let (_, hit, _) = self.ray(from, from + dir * 5000.0, owner);
         let Some(j) = hit else {
             let a = &mut self.actors[i];
             a.ray_target = None;
@@ -428,7 +428,8 @@ impl World {
         if a.ray_pulse >= 0.2 {
             a.ray_pulse -= 0.2;
             let damage = (2.0 + ((a.ray_track - 0.2).max(0.0) / 0.2).floor() * 2.0).min(100.0);
-            self.hurt(j, owner, damage, Vec3::ZERO, Some(from + dir * (5000.0 * fraction)));
+            let impact = self.actors[j].body.pos + vec3(0.0, 30.0, 0.0);
+            self.hurt(j, owner, damage, Vec3::ZERO, Some(impact));
         }
     }
 
