@@ -330,8 +330,9 @@ async fn main() {
         if grabbed {
             yaw -= (delta.x * set.sens * 0.022).to_radians();
             pitch = (pitch + (delta.y * set.sens * 0.022).to_radians()).clamp(-1.55, 1.55);
-            yaw -= (touch.look.x * set.sens * 0.022).to_radians();
-            pitch = (pitch - touch.look.y * set.sens * 0.022).to_radians().clamp(-1.55, 1.55);
+            // Touch: direzione del trascinamento allineata al movimento della visuale.
+            yaw += (touch.look.x * set.sens * 0.022).to_radians();
+            pitch = (pitch + touch.look.y * set.sens * 0.022).to_radians().clamp(-1.55, 1.55);
             yaw -= pad_look_x * set.pad_sens * 2.0 * get_frame_time();
             pitch = (pitch + pad_look_y * if set.pad_invert { 1.0 } else { -1.0 } * set.pad_sens * 1.8 * get_frame_time()).clamp(-1.55, 1.55);
         }
@@ -364,7 +365,7 @@ async fn main() {
             }
         }
         set.auto_hop ^= is_key_pressed(KeyCode::H) && !set.keys.contains(&KeyCode::H);
-        let auto_hop = set.auto_hop;
+        let auto_hop = if cfg!(target_os = "android") { set.touch_auto_jump } else { set.auto_hop };
         let online = s.server.is_some() || s.client.is_some();
         if let Some(i) = s.server.as_mut().and_then(|sv| sv.winner()) {
             if let Some((_, text)) = maps::all().get(i) {
@@ -485,7 +486,9 @@ async fn main() {
             if previous.distance(p) > 100.0 { p } else { previous.lerp(p, acc / TICK) }
         });
         let eye = pos + vec3(0.0, 46.0, 0.0);
-        set_camera(&Camera3D { position: eye, target: eye + look(yaw, pitch), up: Vec3::Y, fovy: (2.0 * ((set.fov.to_radians() / 2.0).tan() * screen_height() / screen_width()).atan()), z_near: 4.0, z_far: 10000.0, ..Default::default() });
+        let fov_degrees = if cfg!(target_os = "android") { set.touch_fov } else { set.fov };
+        let camera_fovy = 2.0 * ((fov_degrees.to_radians() / 2.0).tan() * screen_height() / screen_width()).atan();
+        set_camera(&Camera3D { position: eye, target: eye + look(yaw, pitch), up: Vec3::Y, fovy: camera_fovy, z_near: 4.0, z_far: 10000.0, ..Default::default() });
         for (i, b) in s.world.map.iter().enumerate() {
             let color = match i {
                 0 => Color::new(0.32, 0.34, 0.36, 1.0),
@@ -583,7 +586,7 @@ async fn main() {
                 (shown, shown_at) = (weapon, get_time());
             }
             let raise = ((get_time() - shown_at) * 5.0).min(1.0) as f32;
-            set_camera(&Camera3D { position: eye, target: eye + look(yaw, pitch), up: Vec3::Y, fovy: 62f32.to_radians(), z_near: 4.0, z_far: 10000.0, ..Default::default() });
+            set_camera(&Camera3D { position: eye, target: eye + look(yaw, pitch), up: Vec3::Y, fovy: camera_fovy, z_near: 4.0, z_far: 10000.0, ..Default::default() });
             draw::viewmodel(eye, yaw, pitch, weapon, a.flash, a.walk, a.amp * (1.0 - a.air), raise);
         }
         set_default_camera();
