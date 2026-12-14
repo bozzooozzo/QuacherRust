@@ -37,18 +37,26 @@ pub fn parse(text: &str) -> (Vec<Brush>, Vec<Vec3>, Vec<(Vec3, Vec3)>) {
     for item in text.split(';').take(300) {
         let mut it = item.split_whitespace();
         let kind = it.next();
-        let n: Vec<f32> = it.filter_map(|v| v.parse::<f32>().ok()).map(|v| v.clamp(-56.0, 56.0)).collect();
+        let n: Vec<f32> = it.filter_map(|v| v.parse::<f32>().ok()).collect();
         match (kind, n.as_slice()) {
-            (Some("b"), &[x, y, z, w, h, d]) => map.push(block(x, y, z, w, h, d)),
+            // Le coordinate hanno un limite, ma larghezza/altezza/profondità
+            // sono dimensioni: non vanno troncate allo stesso limite delle coordinate.
+            (Some("b"), &[x, y, z, w, h, d]) => map.push(block(
+                x.clamp(-56.0, 56.0), y.clamp(-56.0, 56.0), z.clamp(-56.0, 56.0),
+                w.clamp(0.0, 112.0), h.clamp(0.0, 112.0), d.clamp(0.0, 112.0))),
             (Some("r"), &[x, y, z, w, h, d]) => {
-                let b = block(x, y, z, w, h, d);
+                let b = block(x.clamp(-56.0, 56.0), y.clamp(-56.0, 56.0), z.clamp(-56.0, 56.0),
+                    w.clamp(0.0, 112.0), h.clamp(0.0, 112.0), d.clamp(0.0, 112.0));
                 map.push(Brush::ramp(b.min, b.max));
             }
-            (Some("s"), &[x, z]) => spawns.push(vec3(x * 32.0, 1.0, z * 32.0)),
-            (Some("s"), &[x, y, z]) => spawns.push(vec3(x * 32.0, y * 32.0 + 1.0, z * 32.0)),
+            (Some("s"), &[x, z]) => spawns.push(vec3(x.clamp(-56.0, 56.0) * 32.0, 1.0, z.clamp(-56.0, 56.0) * 32.0)),
+            (Some("s"), &[x, y, z]) => spawns.push(vec3(x.clamp(-56.0, 56.0) * 32.0, y.clamp(-56.0, 56.0) * 32.0 + 1.0, z.clamp(-56.0, 56.0) * 32.0)),
             // booster: x y z del punto di partenza, x y z di arrivo
             (Some("j"), &[x, y, z, tx, ty, tz]) => {
-                let (from, to) = (vec3(x, y, z) * 32.0, vec3(tx, ty, tz) * 32.0);
+                let (from, to) = (
+                    vec3(x.clamp(-56.0, 56.0), y.clamp(-56.0, 56.0), z.clamp(-56.0, 56.0)) * 32.0,
+                    vec3(tx.clamp(-56.0, 56.0), ty.clamp(-56.0, 56.0), tz.clamp(-56.0, 56.0)) * 32.0
+                );
                 let time = (600.0 + (360000.0 - 1600.0 * (to.y - from.y)).max(0.0).sqrt()) / 800.0;
                 let flat = (to - from) / time;
                 pads.push((from, vec3(flat.x, 600.0, flat.z)));
