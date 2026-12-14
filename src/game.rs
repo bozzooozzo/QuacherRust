@@ -580,6 +580,41 @@ mod tests {
 }
 
 #[cfg(test)]
+mod gameplay_regression_tests {
+    use super::*;
+
+    #[test]
+    fn respawn_distribuisce_i_giocatori() {
+        let mut w = World::new(Mode::Deathmatch);
+        for a in &mut w.actors {
+            a.body.pos = vec3(5000.0, 1.0, 5000.0);
+        }
+        let text = "v;s -40 -40;s 40 -40;s -40 40;s 40 40;s 0 -40;s 0 40";
+        w.load(text);
+        for i in 0..w.actors.len() {
+            for j in (i + 1)..w.actors.len() {
+                let d = vec3(w.actors[i].body.pos.x - w.actors[j].body.pos.x, 0.0,
+                    w.actors[i].body.pos.z - w.actors[j].body.pos.z).length();
+                assert!(d > 100.0, "respawn sovrapposti: {} e {}, distanza {d}", i, j);
+            }
+        }
+    }
+
+    #[test]
+    fn boost_ha_ricarica_indipendente_dal_fuoco_primario() {
+        let mut w = World::new(Mode::Host);
+        w.start = 0.0;
+        w.actors[0].weapon = 6;
+        w.actors[0].cooldown = 0.5;
+        w.actors[0].alt = true;
+        w.tick(&Input::default());
+        let shot = w.shots.iter().find(|shot| shot.kind == BOOST).expect("boost non sparato");
+        assert!((shot.vel.length() - 1300.0).abs() < 0.1);
+        assert!(w.actors[0].cooldown > 0.4, "il boost ha alterato il cooldown primario");
+    }
+}
+
+#[cfg(test)]
 mod weapon_tests {
     use super::*;
 
