@@ -109,6 +109,8 @@ async fn main() {
     let (mut settings_open, mut picking) = (false, None::<Mode>);
     let (mut level, mut limit, mut minutes) = (2usize, 20i32, 10i32);
     let mut fill_bots = true;
+    let mut draft_mode = false;
+    let mut draft_sent = false;
     let mut upnp = None;
     let (mut airborne, mut shooting) = (false, false);
     let mut lobby: Option<room::Room> = None;
@@ -144,11 +146,13 @@ async fn main() {
             }
             if let Some(mode) = picking {
                 ui::backdrop();
-                draw_text("Scegli la mappa", 30.0, 60.0, 48.0, ORANGE);
+                draw_text(if mode == Mode::Host { "Configura stanza" } else { "Scegli la mappa" }, 30.0, 60.0, 48.0, ORANGE);
                 if mode != Mode::Practice {
                     let y = screen_height() - 70.0;
                     if mode == Mode::Deathmatch && ui::button(&format!("Bot: {}", LEVELS[level].0), 30.0, y, 260.0) { level = (level + 1) % 5; }
                     if mode == Mode::Host && ui::button(&format!("Riempimento bot: {}", if fill_bots { "ON" } else { "OFF" }), 30.0, y - 54.0, 260.0) { fill_bots = !fill_bots; }
+                    if mode == Mode::Host && ui::button(&format!("Modalità: {}", if draft_mode { "MAP DRAFT" } else { "Deathmatch FFA" }), 310.0, y - 54.0, 260.0) { draft_mode = !draft_mode; }
+                    if mode == Mode::Host && draft_mode { draw_text("Ogni partecipante invia la propria mappa Custom 1. Partite = numero di mappe.", 30.0, y - 82.0, 18.0, GOLD); }
                     if ui::button(&format!("Kill: {limit}"), 310.0, y, 160.0) {
                         limit = [10, 20, 30, 50, 100][([10, 20, 30, 50, 100].iter().position(|&v| v == limit).unwrap_or(0) + 1) % 5];
                     }
@@ -164,7 +168,7 @@ async fn main() {
                     let filtered: Vec<_> = list.iter().filter(|m| maps::category(&m.0) == category).collect();
                     let names: Vec<String> = filtered.iter().map(|m| m.0.clone()).collect();
                     if let Some((_, text)) = ui::grid(&names, 145.0).and_then(|i| filtered.get(i)) {
-                        let server = if mode == Mode::Host { net::Server::new().map(|mut server| { server.fill_bots = fill_bots; Some(server) }) } else { Ok(None) };
+                        let server = if mode == Mode::Host { net::Server::new().map(|mut server| { server.fill_bots = fill_bots; server.draft_mode = draft_mode; if draft_mode { server.set_host_draft(text); } Some(server) }) } else { Ok(None) };
                         match server {
                             Ok(server) => {
                                 if server.is_some() {
@@ -175,6 +179,7 @@ async fn main() {
                                 let mut world = World::new(mode);
                                 (world.level, world.limit, world.minutes) = (level, limit, minutes as f32);
                                 world.load(text);
+                                if draft_mode && mode == Mode::Host { world.start = 15.0; }
                                 session = Some(Session { world, server, client: None });
                             }
                             Err(e) => error = e.to_string(),
@@ -233,6 +238,7 @@ async fn main() {
                     Ok(client) => {
                         let mut world = World::new(Mode::Host);
                         world.actors.clear();
+                        draft_sent = false;
                         session = Some(Session { world, server: None, client: Some(client) });
                     }
                     Err(e) => error = e.to_string(),
@@ -317,6 +323,11 @@ async fn main() {
         let my_id = s.client.as_ref().map_or(0, |c| c.id);
         if let Some(c) = s.client.as_mut() {
             c.receive(&mut s.world);
+            if c.id != u32::MAX && !draft_sent {
+                let personal = std::fs::read_to_string("maps/custom1.map").unwrap_or_default();
+                if !personal.trim().is_empty() { c.send_map_submission(&personal); }
+                draft_sent = true;
+            }
         }
         acc += get_frame_time().min(0.1);
         while acc >= TICK {
