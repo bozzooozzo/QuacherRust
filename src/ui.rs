@@ -126,7 +126,7 @@ impl Settings {
         for c in self.cross {
             s += &format!(" {c}");
         }
-        s += &format!(" {} {} {} {} {}", self.pad_sens, self.pad_invert as u8, self.aim_mouse as u8, self.aim_pad as u8, self.aim_strength);
+        s += &format!(" {} {} {} {} {} {} {} {} {} {} {} {}", self.pad_sens, self.pad_invert as u8, self.aim_mouse as u8, self.aim_pad as u8, self.aim_strength, self.touch_size, self.touch_opacity, self.touch_move_x, self.touch_move_y, self.touch_buttons_x, self.touch_buttons_y, self.aim_touch as u8);
         let _ = std::fs::write("quacher.cfg", s);
     }
 
@@ -207,6 +207,16 @@ impl Settings {
                 draw_text(&format!("Colpi sparati: {}", stats.shots), 60.0, 375.0, 28.0, WHITE);
                 draw_text("Statistiche salvate in locale", 60.0, 430.0, 20.0, LIGHTGRAY);
             }
+            7 if cfg!(target_os = "android") => {
+                self.touch_size = (self.touch_size + row(0, format!("Dimensione comandi: {:.0}%", self.touch_size * 100.0)) as f32 * 0.1).clamp(0.65, 1.6);
+                self.touch_opacity = (self.touch_opacity + row(1, format!("Trasparenza: {:.0}%", self.touch_opacity * 100.0)) as f32 * 0.05).clamp(0.15, 0.9);
+                self.touch_move_x = (self.touch_move_x + row(2, format!("Joystick X: {:.0}%", self.touch_move_x * 100.0)) as f32 * 0.02).clamp(0.07, 0.4);
+                self.touch_move_y = (self.touch_move_y + row(3, format!("Joystick Y: {:.0}%", self.touch_move_y * 100.0)) as f32 * 0.02).clamp(0.45, 0.95);
+                self.touch_buttons_x = (self.touch_buttons_x + row(4, format!("Pulsanti X: {:.0}%", self.touch_buttons_x * 100.0)) as f32 * 0.02).clamp(0.55, 0.95);
+                self.touch_buttons_y = (self.touch_buttons_y + row(5, format!("Pulsanti Y: {:.0}%", self.touch_buttons_y * 100.0)) as f32 * 0.02).clamp(0.45, 0.95);
+                self.aim_touch ^= row(6, format!("Mira assistita touch: {}", on(self.aim_touch))) != 0;
+                draw_text("Trascina il dito sul lato destro per mirare.", 60.0, 575.0, 18.0, GOLD);
+            }
             _ => {
                 let [st, size, gap, col] = self.cross;
                 self.cross[0] = (st as i32 + row(0, format!("Forma: {}", STYLES[st]))).rem_euclid(4) as usize;
@@ -234,12 +244,27 @@ pub struct PlayerProfile {
     keyboard_requested: bool,
 }
 impl PlayerProfile {
+    fn path() -> std::path::PathBuf {
+        #[cfg(target_os = "android")]
+        { std::path::PathBuf::from("/data/user/0/com.audie.quacher/files/quacher.profile") }
+        #[cfg(not(target_os = "android"))]
+        { std::path::PathBuf::from("quacher.profile") }
+    }
     pub fn load() -> Self {
-        let path = "quacher.profile";
-        let first_run = !std::path::Path::new(path).exists();
-        let name = std::fs::read_to_string(path).unwrap_or_default().trim().chars().take(20).collect::<String>();
-        let name = if name.is_empty() { "Player".to_string() } else { name };
+        let path = Self::path();
+        #[cfg(target_os = "android")]
+        let stored = std::fs::read_to_string(&path).or_else(|_| std::fs::read_to_string("quacher.profile")).unwrap_or_default();
+        #[cfg(not(target_os = "android"))]
+        let stored = std::fs::read_to_string(&path).unwrap_or_default();
+        let stored = stored.trim().chars().take(20).collect::<String>();
+        let first_run = stored.is_empty();
+        let name = if first_run { "Player".to_string() } else { stored };
         Self { input: name.clone(), name, open: first_run, first_run, keyboard_requested: false }
+    }
+    fn save(&self) {
+        let path = Self::path();
+        if let Some(parent) = path.parent() { let _ = std::fs::create_dir_all(parent); }
+        let _ = std::fs::write(path, &self.name);
     }
     pub fn begin_edit(&mut self) { self.input = self.name.clone(); self.open = true; }
     pub fn menu(&mut self) {
@@ -261,7 +286,7 @@ impl PlayerProfile {
         while let Some(c) = get_char_pressed() { if !c.is_control() && self.input.chars().count() < 20 && (c.is_alphanumeric() || c == ' ' || c == '_' || c == '-') { self.input.push(c); } }
         if is_key_pressed(KeyCode::Backspace) { self.input.pop(); }
         if button("SALVA", x + 28.0, y + 210.0, 210.0) && !self.input.trim().is_empty() {
-            self.name = self.input.trim().to_string(); let _ = std::fs::write("quacher.profile", &self.name);
+            self.name = self.input.trim().to_string(); self.save();
             self.first_run = false;
             self.open = false;
             if self.keyboard_requested {
