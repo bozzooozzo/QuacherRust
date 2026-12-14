@@ -76,7 +76,11 @@ fn draw_brush(b: &Brush, color: Color) {
 
 #[macroquad::main(window)]
 async fn main() {
-    // Cartelle (mappe, suoni, impostazioni) accanto all'eseguibile installato.
+    // Su desktop i dati possono stare accanto all'eseguibile.
+    // Su Android l'APK vive in una directory di installazione non scrivibile:
+    // non cambiare lì la working directory, altrimenti il caricamento degli
+    // asset relativi e la creazione dei file di appoggio possono fallire.
+    #[cfg(not(target_os = "android"))]
     if !cfg!(debug_assertions) {
         if let Some(dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())) {
             if !dir.join("Cargo.toml").exists() && !dir.ends_with("release") {
