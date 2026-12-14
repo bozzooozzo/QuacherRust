@@ -58,11 +58,13 @@ fn pack(v: &[f32]) -> Vec<u8> {
     v.iter().flat_map(|f| f.to_le_bytes()).collect()
 }
 
-fn recv(s: &UdpSocket, nat: &mut Nat) -> Option<(Vec<f32>, SocketAddr)> {
-    let mut buf = [0u8; 4096];
+fn recv(s: &UdpSocket, nat: &mut Nat, drafts: &mut Vec<(SocketAddr, String)>) -> Option<(Vec<f32>, SocketAddr)> {
+    let mut buf = [0u8; 16000];
     loop {
         let (n, from) = s.recv_from(&mut buf).ok()?;
-        if nat.reply(&buf[..n]) {
+        if nat.reply(&buf[..n]) { continue; }
+        if buf[..n].starts_with(b"MAPDRAFT!") {
+            drafts.push((from, String::from_utf8_lossy(&buf[9..n]).into_owned()));
             continue;
         }
         let v: Vec<f32> = buf[..n].chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
@@ -78,6 +80,13 @@ pub struct Server {
     pub nat: Nat,
     pub friends: Vec<SocketAddr>,
     pub votes: std::collections::HashMap<u32, usize>,
+    pub fill_bots: bool,
+    pub draft_mode: bool,
+    draft_submissions: std::collections::HashMap<u32, String>,
+    draft_order: Vec<String>,
+    draft_index: usize,
+    draft_ready: bool,
+    draft_end: Option<Instant>,
     frame: u32,
 }
 
@@ -85,11 +94,12 @@ impl Server {
     pub fn new() -> std::io::Result<Self> {
         let socket = UdpSocket::bind(("0.0.0.0", PORT))?;
         socket.set_nonblocking(true)?;
-        Ok(Server { socket, clients: vec![], nat: Nat::new(), friends: vec![], votes: Default::default(), frame: 0 })
+        Ok(Server { socket, clients: vec![], nat: Nat::new(), friends: vec![], votes: Default::default(), fill_bots: true, draft_mode: false, draft_submissions: Default::default(), draft_order: vec![], draft_index: 0, draft_ready: false, draft_end: None, frame: 0 })
     }
 
     pub fn receive(&mut self, w: &mut World) {
-        while let Some((v, from)) = recv(&self.socket, &mut self.nat) {
+        let mut incoming_drafts = Vec::new();
+        while let Some((v, from)) = recv(&self.socket, &mut self.nat, &mut incoming_drafts) {
             if v.len() != 10 {
                 continue;
             }
@@ -136,6 +146,67 @@ impl Server {
             }
             alive
         });
+        for (from, map) in incoming_drafts {
+            if let Some((_, id, _)) = self.clients.iter().find(|c| c.0 == from) {
+                if !map.trim().is_empty() { self.draft_submissions.insert(*id, map); }
+            }
+        }
+        let active: std::collections::HashSet<u32> = self.clients.iter().map(|c| c.1).collect();
+        self.draft_submissions.retain(|id, _| *id == 0 || active.contains(id));
+        // In modalità Map Draft ogni partecipante invia la propria Custom 1.
+        // Si attende la fine del countdown per raccogliere le mappe di chi è entrato.
+        if self.draft_mode && !self.draft_ready && w.start <= 0.0 {
+            let all_submitted = self.clients.iter().all(|c| self.draft_submissions.contains_key(&c.1));
+            if !all_submitted { w.start = 0.1; }
+            else {
+            let mut maps: Vec<String> = self.draft_submissions.values().filter(|m| !m.trim().is_empty()).cloned().collect();
+            if maps.is_empty() { maps.push(w.text.clone()); }
+            for i in (1..maps.len()).rev() {
+                let j = macroquad::rand::gen_range(0, i + 1);
+                maps.swap(i, j);
+            }
+            self.draft_order = maps;
+            self.draft_index = 0;
+            self.draft_ready = true;
+            w.actors.iter_mut().for_each(|a| a.frags = 0);
+            let first = self.draft_order[0].clone();
+            w.load(&first);
+            }
+        }
+        if self.draft_mode && self.draft_ready && w.over() {
+            let since = self.draft_end.get_or_insert_with(Instant::now);
+            if since.elapsed().as_secs_f32() >= 5.0 {
+                self.draft_index += 1;
+                self.draft_end = None;
+                w.actors.iter_mut().for_each(|a| a.frags = 0);
+                if let Some(next) = self.draft_order.get(self.draft_index).cloned() {
+                    w.load(&next);
+                } else {
+                    self.draft_mode = false;
+                    let current = w.text.clone();
+                    w.load(&current);
+                }
+            }
+        } else if !w.over() {
+            self.draft_end = None;
+        }
+        // Riempie automaticamente i posti liberi con bot, fino a quattro partecipanti.
+        if self.fill_bots {
+            let desired = 4usize.saturating_sub(self.clients.len() + 1);
+            let current = w.actors.iter().filter(|a| a.bot).count();
+            if current < desired {
+                for _ in 0..(desired - current) { w.add(true); }
+            } else if current > desired {
+                let mut remove = current - desired;
+                w.actors.retain(|a| {
+                    if a.bot && remove > 0 { remove -= 1; false } else { true }
+                });
+            }
+        }
+    }
+
+    pub fn set_host_draft(&mut self, map: &str) {
+        if !map.trim().is_empty() { self.draft_submissions.insert(0, map.to_string()); }
     }
 
     /// Mappa scelta dalla maggioranza dei giocatori umani, se c'è.
@@ -167,6 +238,8 @@ impl Server {
             for a in &w.actors {
                 let (p, k) = (a.body.pos, a.kick);
                 v.extend([a.id as f32, p.x, p.y, p.z, a.yaw, a.pitch, a.hp as f32, a.frags as f32, a.spawn as f32, a.flash, a.weapon as f32, k.x, k.y, k.z, a.shield as u8 as f32, a.armor as f32]);
+                v.extend(a.ammo.map(|n| n as f32));
+                v.extend([a.kills as f32, a.deaths as f32, a.headshots as f32, a.shots_fired as f32]);
             }
             for s in w.shots.iter().take(64) {
                 v.extend([s.kind as f32, s.pos.x, s.pos.y, s.pos.z, s.vel.x, s.vel.y, s.vel.z]);
@@ -187,6 +260,9 @@ pub struct Client {
     pub id: u32,
     pub spawn: u32,
     pub vote: f32,
+    pub ping_ms: u32,
+    ping_mark: Instant,
+    ping_waiting: bool,
 }
 
 impl Client {
@@ -202,15 +278,23 @@ impl Client {
             .find(SocketAddr::is_ipv4)
             .ok_or_else(|| std::io::Error::other("indirizzo IPv4 non trovato"))?;
         socket.set_nonblocking(true)?;
-        Ok(Client { socket, server: addr, nat: Nat::new(), last: Instant::now(), id: u32::MAX, spawn: 0, vote: 0.0 })
+        Ok(Client { socket, server: addr, nat: Nat::new(), last: Instant::now(), id: u32::MAX, spawn: 0, vote: 0.0, ping_ms: 0, ping_mark: Instant::now(), ping_waiting: false })
     }
 
     pub fn connect(&mut self, addr: SocketAddr) {
         self.server = addr;
     }
 
+    pub fn send_map_submission(&self, map: &str) {
+        if map.len() > 15000 { return; }
+        let mut packet = b"MAPDRAFT!".to_vec();
+        packet.extend(map.as_bytes());
+        for _ in 0..3 { let _ = self.socket.send_to(&packet, self.server); }
+    }
+
     pub fn send(&mut self, a: Option<&Actor>, fire: bool) {
         self.nat.ask(&self.socket);
+        if self.ping_mark.elapsed().as_millis() >= 1000 { self.ping_mark = Instant::now(); self.ping_waiting = true; }
         let mut v = vec![MAGIC, self.spawn as f32, 0.0, 0.0, 0.0, 0.0, 0.0, (fire as u8 + 2 * a.is_some_and(|a| a.alt) as u8) as f32, 6.0, self.vote];
         if let Some(a) = a {
             let p = a.body.pos;
@@ -239,10 +323,11 @@ impl Client {
             if v.first() != Some(&MAGIC) || !v.iter().all(|f| f.is_finite()) {
                 continue;
             }
-            if v.len() < 8 || v.len() < 8 + v[2] as usize * 16 + v[3] as usize * 7 {
+            if v.len() < 8 || v.len() < 8 + v[2] as usize * 29 + v[3] as usize * 7 {
                 continue;
             }
             self.last = Instant::now();
+            if self.ping_waiting { self.ping_ms = self.ping_mark.elapsed().as_millis().min(u32::MAX as u128) as u32; self.ping_waiting = false; }
             self.id = v[1] as u32;
             let mut old = std::mem::take(&mut w.actors);
             w.start = v[4];
@@ -250,11 +335,11 @@ impl Client {
             for (i, item) in w.items.iter_mut().enumerate() {
                 item.wait = ((v[7] as u32 >> i) & 1) as f32;
             }
-            let end = 8 + v[2] as usize * 16;
+            let end = 8 + v[2] as usize * 29;
             let shots_end = end + v[3] as usize * 7;
             w.shots = v[end..shots_end].chunks_exact(7).map(|c| Shot { pos: vec3(c[1], c[2], c[3]), vel: vec3(c[4], c[5], c[6]), kind: (c[0] as usize).min(9), owner: 0, life: 0.1 }).collect();
             w.events = v[shots_end..].chunks_exact(7).map(|c| Event { seq: c[0] as u32, kind: c[1] as u8, by: c[2] as u32, on: c[3] as u32, pos: vec3(c[4], c[5], c[6]), life: 0.5 }).collect();
-            for c in v[8..end].chunks_exact(16) {
+            for c in v[8..end].chunks_exact(29) {
                 let id = c[0] as u32;
                 let mut a = match old.iter().position(|a| a.id == id) {
                     Some(i) => old.swap_remove(i),
@@ -286,6 +371,8 @@ impl Client {
                 a.kick = kick;
                 a.shield = c[14] > 0.0;
                 a.armor = c[15] as i32;
+                for (ammo, value) in a.ammo.iter_mut().zip(&c[16..25]) { *ammo = (*value as i32).max(0); }
+                a.kills = c[25] as u32; a.deaths = c[26] as u32; a.headshots = c[27] as u32; a.shots_fired = c[28] as u32;
                 w.actors.push(a);
             }
         }

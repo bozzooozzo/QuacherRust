@@ -112,10 +112,9 @@ impl Settings {
         backdrop();
         panel(40.0, 40.0, 780.0, 600.0);
         for (i, name) in ["Gioco", "Video", "Audio", "Tasti", "Mirino"].iter().enumerate() {
-            if button(name, 60.0 + i as f32 * 150.0, 60.0, 140.0) {
-                self.tab = i;
-            }
+            if button(name, 60.0 + i as f32 * 150.0, 60.0, 140.0) { self.tab = i; }
         }
+        if button("⚙ Stats", 670.0, 60.0, 130.0) { self.tab = 5; }
         let row = |i: usize, label: String| {
             let y = 160.0 + i as f32 * 60.0;
             draw_text(&label, 60.0, y + 31.0, 30.0, WHITE);
@@ -154,6 +153,16 @@ impl Settings {
                     self.waiting = None;
                 }
             }
+            5 => {
+                let stats = Stats::load();
+                draw_text("STATISTICHE GENERALI", 60.0, 165.0, 30.0, GOLD);
+                draw_text(&format!("Ore giocate: {:.2}", stats.seconds / 3600.0), 60.0, 225.0, 28.0, WHITE);
+                draw_text(&format!("Eliminazioni: {}     Morti: {}", stats.kills, stats.deaths), 60.0, 275.0, 28.0, WHITE);
+                let hs = if stats.kills > 0 { stats.headshots as f32 * 100.0 / stats.kills as f32 } else { 0.0 };
+                draw_text(&format!("Headshot: {} ({hs:.1}%)", stats.headshots), 60.0, 325.0, 28.0, WHITE);
+                draw_text(&format!("Colpi sparati: {}", stats.shots), 60.0, 375.0, 28.0, WHITE);
+                draw_text("Statistiche salvate in locale", 60.0, 430.0, 20.0, LIGHTGRAY);
+            }
             _ => {
                 let [st, size, gap, col] = self.cross;
                 self.cross[0] = (st as i32 + row(0, format!("Forma: {}", STYLES[st]))).rem_euclid(4) as usize;
@@ -169,6 +178,31 @@ impl Settings {
             self.save();
         }
         back
+    }
+}
+
+#[derive(Default, Clone, Copy)]
+pub struct Stats {
+    pub seconds: f64,
+    pub kills: u64,
+    pub deaths: u64,
+    pub headshots: u64,
+    pub shots: u64,
+}
+impl Stats {
+    pub fn load() -> Self {
+        let v: Vec<f64> = std::fs::read_to_string("quacher.stats").unwrap_or_default()
+            .split_whitespace().filter_map(|s| s.parse().ok()).collect();
+        Self {
+            seconds: *v.first().unwrap_or(&0.0),
+            kills: *v.get(1).unwrap_or(&0.0) as u64,
+            deaths: *v.get(2).unwrap_or(&0.0) as u64,
+            headshots: *v.get(3).unwrap_or(&0.0) as u64,
+            shots: *v.get(4).unwrap_or(&0.0) as u64,
+        }
+    }
+    pub fn save(&self) {
+        let _ = std::fs::write("quacher.stats", format!("{} {} {} {} {}", self.seconds, self.kills, self.deaths, self.headshots, self.shots));
     }
 }
 
@@ -190,6 +224,7 @@ pub struct Editor {
     tool: usize,
     base: i32,
     height: i32,
+    material: usize,
     start: Option<(i32, i32)>,
 }
 
@@ -197,7 +232,7 @@ impl Editor {
     pub fn open(slot: usize) -> Self {
         let t = std::fs::read_to_string(format!("maps/custom{slot}.map")).unwrap_or_default();
         let items = t.split(';').filter(|s| !s.is_empty()).map(String::from).collect();
-        Editor { items, slot, tool: 0, base: 0, height: 4, start: None }
+        Editor { items, slot, tool: 0, base: 0, height: 4, material: 0, start: None }
     }
 
     fn save(&self) {
@@ -217,8 +252,9 @@ impl Editor {
         for item in &self.items {
             let p: Vec<&str> = item.split_whitespace().collect();
             let n: Vec<f32> = p.iter().skip(1).filter_map(|v| v.parse().ok()).collect();
-            if n.len() == 6 {
-                let c = if p[0] == "r" { BLUE } else { BROWN };
+            if n.len() >= 6 {
+                let material = n.get(6).copied().unwrap_or(0.0) as usize;
+                let c = [BROWN, DARKGREEN, GRAY, PURPLE, GOLD, SKYBLUE, DARKGRAY, ORANGE, Color::new(0.82, 0.75, 0.58, 1.0)][material.min(8)];
                 let (x, y, w, h) = (ox + n[0] * cell, oy + n[2] * cell, n[3] * cell, n[5] * cell);
                 draw_rectangle(x, y, w, h, c);
                 draw_rectangle_lines(x, y, w, h, 2.0, BLACK);
@@ -228,11 +264,10 @@ impl Editor {
             }
         }
         let k = |key| is_key_pressed(key);
-        for (i, key) in [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3].into_iter().enumerate() {
-            if k(key) {
-                self.tool = i;
-            }
+        for (i, key) in [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3, KeyCode::Key4].into_iter().enumerate() {
+            if k(key) { self.tool = i; }
         }
+        if k(KeyCode::M) { self.material = (self.material + 1) % 9; }
         self.height = (self.height + k(KeyCode::Up) as i32 - k(KeyCode::Down) as i32).clamp(1, 16);
         self.base = (self.base + k(KeyCode::PageUp) as i32 - k(KeyCode::PageDown) as i32).clamp(0, 12);
         if inside && is_mouse_button_pressed(MouseButton::Left) {
@@ -247,8 +282,8 @@ impl Editor {
             let (w, d) = ((a.0 - at.0).abs() + 1, (a.1 - at.1).abs() + 1);
             draw_rectangle_lines(ox + x as f32 * cell, oy + z as f32 * cell, w as f32 * cell, d as f32 * cell, 3.0, ORANGE);
             if is_mouse_button_released(MouseButton::Left) {
-                let kind = if self.tool == 1 { "r" } else { "b" };
-                self.items.push(format!("{kind} {x} {} {z} {w} {} {d}", self.base, self.height));
+                let kind = if self.tool == 1 { "r" } else if self.tool == 3 { "q" } else { "b" };
+                self.items.push(format!("{kind} {x} {} {z} {w} {} {d} {}", self.base, self.height, self.material + 1));
                 self.start = None;
             }
         }
@@ -260,7 +295,7 @@ impl Editor {
             let hit = self.items.iter().rposition(|item| {
                 let n: Vec<i32> = item.split_whitespace().skip(1).filter_map(|v| v.parse().ok()).collect();
                 match n[..] {
-                    [x, _, z, w, _, d] => at.0 >= x && at.0 < x + w && at.1 >= z && at.1 < z + d,
+                    [x, _, z, w, _, d, ..] => at.0 >= x && at.0 < x + w && at.1 >= z && at.1 < z + d,
                     [x, z] => (at.0 - x).abs() <= 1 && (at.1 - z).abs() <= 1,
                     _ => false,
                 }
@@ -269,23 +304,22 @@ impl Editor {
                 self.items.remove(i);
             }
         }
-        let tool = ["blocco", "rampa (lungo X)", "spawn"][self.tool];
-        let help = [format!("Slot: Custom {}", self.slot), format!("Strumento: {tool}"), format!("Base {} / altezza {}", self.base, self.height),
-            "1 blocco  2 rampa  3 spawn".into(), "Trascina per disegnare".into(), "Su/Giù altezza".into(), "PagSu/PagGiù base".into(), "Destro: cancella".into(), "Z: annulla ultimo".into()];
+        let tool = ["blocco", "rampa Z / surf", "spawn", "rampa X"][self.tool];
+        let help = [format!("Slot: Custom {}", self.slot), format!("Strumento: {tool}"), format!("Materiale: {}", ["Cemento", "Legno", "Pietra", "Neon", "Oro", "Vetro", "Metallo", "Mattone", "Tecnico"][self.material]), format!("Base {} / altezza {}", self.base, self.height),
+            "1 blocco  2 rampa Z  3 spawn  4 rampa X".into(), "Trascina per disegnare".into(), "Su/Giù altezza".into(), "PagSu/PagGiù base".into(), "M: cambia materiale".into(), "Destro: cancella · Z annulla".into()];
         for (i, line) in help.iter().enumerate() {
             draw_text(line, 12.0, 30.0 + i as f32 * 26.0, 22.0, WHITE);
         }
-        if button("Cambia slot", 12.0, 270.0, 220.0) {
-            *self = Self::open(self.slot % 4 + 1);
-        }
-        if button("Salva", 12.0, 325.0, 220.0) {
-            self.save();
-        }
-        if button("Salva e prova", 12.0, 380.0, 220.0) {
-            self.save();
-            return 2;
-        }
-        button("Esci", 12.0, 435.0, 220.0) as u8
+        panel(12.0, 270.0, 250.0, 260.0);
+        if button("▰  Blocco", 22.0, 275.0, 220.0) { self.tool = 0; }
+        if button("◢  Rampa Z", 22.0, 325.0, 220.0) { self.tool = 1; }
+        if button("◎  Spawn", 22.0, 375.0, 220.0) { self.tool = 2; }
+        if button("◣  Rampa X", 22.0, 425.0, 220.0) { self.tool = 3; }
+        if button("Materiale  ↻", 22.0, 475.0, 220.0) { self.material = (self.material + 1) % 9; }
+        if button("Cambia slot", 12.0, 525.0, 220.0) { *self = Self::open(self.slot % 4 + 1); }
+        if button("Salva", 12.0, 575.0, 220.0) { self.save(); }
+        if button("Salva e prova", 12.0, 625.0, 220.0) { self.save(); return 2; }
+        button("Esci", 12.0, 670.0, 220.0) as u8
     }
 }
 

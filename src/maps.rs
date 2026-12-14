@@ -44,10 +44,25 @@ pub fn parse(text: &str) -> (Vec<Brush>, Vec<Vec3>, Vec<(Vec3, Vec3)>) {
             (Some("b"), &[x, y, z, w, h, d]) => map.push(block(
                 x.clamp(-56.0, 56.0), y.clamp(-56.0, 56.0), z.clamp(-56.0, 56.0),
                 w.clamp(0.0, 112.0), h.clamp(0.0, 112.0), d.clamp(0.0, 112.0))),
-            (Some("r"), &[x, y, z, w, h, d]) => {
+            (Some("b"), &[x, y, z, w, h, d, material]) => {
+                let mut b = block(x.clamp(-56.0, 56.0), y.clamp(-56.0, 56.0), z.clamp(-56.0, 56.0),
+                    w.clamp(0.0, 112.0), h.clamp(0.0, 112.0), d.clamp(0.0, 112.0));
+                b.material = material.clamp(0.0, 8.0) as usize;
+                map.push(b);
+            },
+            (Some("r"), &[x, y, z, w, h, d]) | (Some("r"), &[x, y, z, w, h, d, _]) => {
                 let b = block(x.clamp(-56.0, 56.0), y.clamp(-56.0, 56.0), z.clamp(-56.0, 56.0),
                     w.clamp(0.0, 112.0), h.clamp(0.0, 112.0), d.clamp(0.0, 112.0));
-                map.push(Brush::ramp(b.min, b.max));
+                let mut ramp = Brush::ramp(b.min, b.max);
+                if let Some(material) = n.get(6) { ramp.material = material.clamp(0.0, 8.0) as usize; }
+                map.push(ramp);
+            }
+            (Some("q"), &[x, y, z, w, h, d]) | (Some("q"), &[x, y, z, w, h, d, _]) => {
+                let b = block(x.clamp(-56.0, 56.0), y.clamp(-56.0, 56.0), z.clamp(-56.0, 56.0),
+                    w.clamp(0.0, 112.0), h.clamp(0.0, 112.0), d.clamp(0.0, 112.0));
+                let mut ramp = Brush::ramp_x(b.min, b.max);
+                if let Some(material) = n.get(6) { ramp.material = material.clamp(0.0, 8.0) as usize; }
+                map.push(ramp);
             }
             (Some("s"), &[x, z]) => spawns.push(vec3(x.clamp(-56.0, 56.0) * 32.0, 1.0, z.clamp(-56.0, 56.0) * 32.0)),
             (Some("s"), &[x, y, z]) => spawns.push(vec3(x.clamp(-56.0, 56.0) * 32.0, y.clamp(-56.0, 56.0) * 32.0 + 1.0, z.clamp(-56.0, 56.0) * 32.0)),
@@ -96,6 +111,15 @@ mod tests {
         let (map, _, _) = super::parse("v;b -54 0 -54 108 1 108");
         assert_eq!(map[0].max.x - map[0].min.x, 108.0 * 32.0);
         assert_eq!(map[0].max.z - map[0].min.z, 108.0 * 32.0);
+    }
+
+    #[test]
+    fn rampe_x_e_materiali_sono_caricati() {
+        let (map, _, _) = super::parse("v;q -4 0 -3 8 4 6 5;b 2 0 2 4 2 4 3");
+        assert!(map[0].ramp);
+        assert_eq!(map[0].ramp_axis, 1);
+        assert_eq!(map[0].material, 5);
+        assert_eq!(map[1].material, 3);
     }
 
     #[test]

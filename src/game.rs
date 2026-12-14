@@ -13,6 +13,10 @@ pub struct Actor {
     pub pitch: f32,
     pub hp: i32,
     pub frags: i32,
+    pub kills: u32,
+    pub deaths: u32,
+    pub headshots: u32,
+    pub shots_fired: u32,
     pub spawn: u32, // cambia a ogni rinascita
     pub cooldown: f32,
     pub alt_cooldown: f32, // ricarica indipendente del rocket boost
@@ -38,6 +42,7 @@ pub struct Actor {
     pub last_hp: i32,
     pub jumping: bool,
     pub armor: i32,
+    pub ammo: [i32; 9],
     pub alt: bool,
     pub shield: bool, // invincibile finché non si muove o spara
     pub home: Vec3,
@@ -199,6 +204,7 @@ impl World {
 
     pub fn load(&mut self, text: &str) {
         self.text = text.into();
+        self.over = 0.0;
         (self.map, self.spawns, self.pads) = if text.is_empty() { (map(), vec![], vec![]) } else { crate::maps::parse(text) };
         self.place_items();
         self.time_left = if self.minutes > 0.0 { self.minutes * 60.0 } else { -1.0 };
@@ -255,6 +261,7 @@ impl World {
         a.hp = 100;
         a.armor = 0;
         a.weapon = if a.bot { [1, 2, 3, 6][gen_range(0, 4)] } else { 6 };
+        a.ammo = [999, 32, 28, 120, 100, 12, 12, 100, 100];
         a.spawn += 1;
         a.shield = !target;
         a.home = a.body.pos;
@@ -356,9 +363,7 @@ impl World {
             return;
         }
         let head = at.is_some_and(|p| p.y - self.actors[j].body.pos.y >= 44.0);
-        if head {
-            damage *= 1.5;
-        }
+        if head { damage *= 1.5; }
         let me = self.actors[j].id == owner;
         if me {
             damage *= 0.5;
@@ -390,13 +395,14 @@ impl World {
         a.hp -= damage as i32 - absorbed;
         let (dead, on, pos) = (a.hp <= 0, a.id, at.unwrap_or(a.body.pos + vec3(0.0, 30.0, 0.0)));
         if !me {
-            self.emit(if dead { 3 } else { 1 } + head as u8, owner, on, pos);
+            self.emit((if dead { 3 } else { 1 }) + head as u8, owner, on, pos);
         }
         let a = &mut self.actors[j];
         if dead {
             a.timer = 1.5;
+            a.deaths += 1;
             if let Some(k) = self.actors.iter_mut().find(|a| a.id == owner) {
-                if me { k.frags = (k.frags - 1).max(0); } else { k.frags += 1; }
+                if me { k.frags = (k.frags - 1).max(0); } else { k.frags += 1; k.kills += 1; if head { k.headshots += 1; } }
             }
         }
     }
@@ -425,8 +431,10 @@ impl World {
         a.ray_track += TICK;
         a.ray_pulse += TICK;
         a.flash = 0.08;
-        if a.ray_pulse >= 0.2 {
+        if a.ray_pulse >= 0.2 && a.ammo[8] > 0 {
             a.ray_pulse -= 0.2;
+            a.ammo[8] -= 1;
+            a.shots_fired += 1;
             let damage = (2.0 + ((a.ray_track - 0.2).max(0.0) / 0.2).floor() * 2.0).min(100.0);
             let impact = self.actors[j].body.pos + vec3(0.0, 30.0, 0.0);
             self.hurt(j, owner, damage, Vec3::ZERO, Some(impact));
@@ -437,9 +445,11 @@ impl World {
         let s = &self.actors[i];
         let (w, owner, yaw, pitch) = (s.weapon, s.id, s.yaw, s.pitch);
         let (_, cooldown, damage, count, spread, speed) = WEAPONS[w];
-        if w == 8 { return; }
+        if w == 8 || s.ammo[w] <= 0 { return; }
         let from = s.body.pos + vec3(0.0, 46.0, 0.0);
         self.actors[i].cooldown = cooldown;
+        self.actors[i].ammo[w] -= 1;
+        self.actors[i].shots_fired += count;
         self.actors[i].flash = 0.08;
         if speed > 0.0 {
             let mut vel = look(yaw, pitch) * speed;
@@ -553,9 +563,10 @@ impl World {
         for (i, victim, killer, pos) in fallen {
             self.actors[i].hp = 0;
             self.actors[i].timer = 1.5;
+            self.actors[i].deaths += 1;
             self.actors[i].frags = (self.actors[i].frags - 1).max(0);
             if let Some(owner) = killer {
-                if let Some(k) = self.actors.iter_mut().find(|a| a.id == owner) { k.frags += 1; }
+                if let Some(k) = self.actors.iter_mut().find(|a| a.id == owner) { k.frags += 1; k.kills += 1; }
                 self.emit(3, owner, victim, pos);
             }
         }
@@ -607,7 +618,7 @@ impl World {
                 self.shots.push(Shot { pos, vel, kind: BOOST, owner, life: 5.0 });
             }
             if self.actors[i].weapon == 8 {
-                if self.actors[i].fire { self.ray_fire(i); }
+                if self.actors[i].fire && self.actors[i].ammo[8] > 0 { self.ray_fire(i); }
                 else {
                     self.actors[i].ray_target = None;
                     self.actors[i].ray_track = 0.0;
@@ -749,6 +760,19 @@ mod gameplay_regression_tests {
         w.actors[i].shield = false;
         for _ in 0..30 { w.ray_fire(0); }
         assert!(w.actors[i].hp <= 94, "Ray-Gun non ha aumentato il danno: {}", w.actors[i].hp);
+    }
+
+    #[test]
+    fn le_munizioni_vengono_consumate_e_bloccano_il_fuoco_a_zero() {
+        let mut w = World::new(Mode::Host);
+        w.actors[0].weapon = 3;
+        w.actors[0].ammo[3] = 2;
+        w.shoot(0);
+        assert_eq!(w.actors[0].ammo[3], 1);
+        assert_eq!(w.actors[0].shots_fired, 1);
+        w.actors[0].ammo[3] = 0;
+        w.shoot(0);
+        assert_eq!(w.actors[0].shots_fired, 1);
     }
 
     #[test]
