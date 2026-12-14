@@ -40,9 +40,16 @@ fn draw_brush(b: &Brush, color: Color) {
         draw_cube_wires((a + c) * 0.5, c - a, Color::new(0.0, 0.0, 0.0, 0.5));
         return;
     }
-    let mid = (a.z + c.z) / 2.0;
-    let p = [vec3(a.x, a.y, a.z), vec3(a.x, c.y, mid), vec3(a.x, a.y, c.z), vec3(c.x, a.y, a.z), vec3(c.x, c.y, mid), vec3(c.x, a.y, c.z)];
-    for (tris, col) in [([0u16, 1, 4, 0, 4, 3], BLUE), ([2, 1, 4, 2, 4, 5], DARKBLUE), ([0, 1, 2, 3, 4, 5], GRAY)] {
+    // La mesh segue la stessa sezione triangolare della collisione:
+    // piano alto a z=min, basso a z=max, estruso lungo X.
+    let p = [vec3(a.x, a.y, a.z), vec3(a.x, c.y, a.z), vec3(a.x, a.y, c.z),
+        vec3(c.x, a.y, a.z), vec3(c.x, c.y, a.z), vec3(c.x, a.y, c.z)];
+    for (tris, col) in [
+        ([1u16, 4, 5, 1, 5, 2], BLUE),       // superficie inclinata
+        ([0, 2, 5, 0, 5, 3], DARKBLUE),      // base
+        ([0, 1, 4, 0, 4, 3], GRAY),          // fianco
+        ([0, 1, 2, 3, 4, 5], LIGHTGRAY),     // estremità triangolari
+    ] {
         let vertices = p.iter().map(|&v| Vertex::new2(v, Vec2::ZERO, col)).collect();
         draw_mesh(&Mesh { vertices, indices: tris.to_vec(), texture: None });
     }
