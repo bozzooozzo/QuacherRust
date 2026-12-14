@@ -25,6 +25,34 @@ pub const BUILTIN: [(&str, &str); 20] = [
     ("Terminale (competitiva)", "v;b -54 -1 -54 108 1 108;b -55 0 -54 1 16 108;b 54 0 -54 1 16 108;b -54 0 -55 108 16 1;b -54 0 54 108 16 1;b -38 0 -38 28 5 3;b 10 0 -38 28 5 3;b -38 0 35 28 5 3;b 10 0 35 28 5 3;b -30 0 -30 3 7 22;b 27 0 -30 3 7 22;b -30 0 8 3 7 22;b 27 0 8 3 7 22;b -12 0 -18 24 4 4;b -12 0 14 24 4 4;b -4 0 -6 8 8 12;b -44 0 -12 10 3 8;b 34 0 4 10 3 8;b -42 0 28 8 3 5;b 34 0 -30 8 3 5;s -46 0 0;s -46 0 10;s -46 0 -10;s 46 0 0;s 46 0 10;s 46 0 -10"),
 ];
 
+/// Valida una mappa ricevuta dalla rete prima di passarla al parser.
+/// Rifiuta input enormi, token sconosciuti, numeri non finiti e record malformati.
+pub fn validate(text: &str) -> bool {
+    if text.is_empty() || text.len() > 15_000 || !text.is_ascii() { return false; }
+    let mut count = 0usize;
+    for item in text.split(';') {
+        if item.trim().is_empty() { continue; }
+        count += 1;
+        if count > 300 { return false; }
+        let mut parts = item.split_whitespace();
+        let Some(kind) = parts.next() else { return false; };
+        let values: Vec<f32> = match parts.map(|part| part.parse::<f32>()).collect::<Result<Vec<_>, _>>() {
+            Ok(v) => v,
+            Err(_) => return false,
+        };
+        if !values.iter().all(|v| v.is_finite() && v.abs() <= 112.0) { return false; }
+        let valid_count = match kind {
+            "v" => values.is_empty(),
+            "b" | "r" | "q" => values.len() == 6 || values.len() == 7,
+            "s" => values.len() == 2 || values.len() == 3,
+            "j" => values.len() == 6,
+            _ => false,
+        };
+        if !valid_count { return false; }
+    }
+    count > 0
+}
+
 pub fn parse(text: &str) -> (Vec<Brush>, Vec<Vec3>, Vec<(Vec3, Vec3)>) {
     let mut pads = vec![];
     let block = |x: f32, y: f32, z: f32, w: f32, h: f32, d: f32| Brush::block(vec3(x, y, z) * 32.0, vec3(x + w, y + h, z + d) * 32.0);
@@ -106,6 +134,15 @@ pub fn all() -> Vec<(String, String)> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn validazione_mappa_rifiuta_input_malformati() {
+        assert!(super::validate("v;b -54 0 -54 108 1 108;s 0 0"));
+        assert!(!super::validate("b NaN 0 0 1 1 1"));
+        assert!(!super::validate("b 0 0 0 1 1"));
+        assert!(!super::validate("x 0 0 0"));
+        assert!(!super::validate(&"a".repeat(15_001)));
+    }
+
     #[test]
     fn dimensioni_grandi_non_vengono_troncate() {
         let (map, _, _) = super::parse("v;b -54 0 -54 108 1 108");
