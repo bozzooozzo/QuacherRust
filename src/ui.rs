@@ -254,7 +254,7 @@ impl Editor {
             let n: Vec<f32> = p.iter().skip(1).filter_map(|v| v.parse().ok()).collect();
             if n.len() >= 6 {
                 let material = n.get(6).copied().unwrap_or(0.0) as usize;
-                let c = [BROWN, DARKGREEN, GRAY, PURPLE, GOLD, SKYBLUE, DARKGRAY, ORANGE, BEIGE][material.min(8)];
+                let c = [BROWN, DARKGREEN, GRAY, PURPLE, GOLD, SKYBLUE, DARKGRAY, ORANGE, Color::new(0.82, 0.75, 0.58, 1.0)][material.min(8)];
                 let (x, y, w, h) = (ox + n[0] * cell, oy + n[2] * cell, n[3] * cell, n[5] * cell);
                 draw_rectangle(x, y, w, h, c);
                 draw_rectangle_lines(x, y, w, h, 2.0, BLACK);
