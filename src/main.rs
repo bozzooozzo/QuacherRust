@@ -487,7 +487,8 @@ async fn main() {
             weapon = weapon_loadout[weapon_slot];
         }
         if s.world.mode == Mode::GunGame {
-            if let Some(a) = s.world.actors.iter().find(|a| a.id == my_id) {
+            let local_id = s.client.as_ref().map_or(0, |c| c.id);
+            if let Some(a) = s.world.actors.iter().find(|a| a.id == local_id) {
                 weapon = a.weapon;
                 weapon_loadout.clear();
                 weapon_loadout.push(weapon);
