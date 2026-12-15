@@ -684,7 +684,7 @@ pub fn soldier(pos: Vec3, a: &Actor) {
 }
 
 /// Disegna il menu; ritorna la voce cliccata.
-pub fn menu(ip: &str, error: &str, player_name: &str) -> Option<usize> {
+pub fn menu(ip: &str, error: &str, player_name: &str, page: &mut usize) -> Option<usize> {
     crate::ui::backdrop();
     let t = get_time() as f32;
     let sw = screen_width();
@@ -728,33 +728,40 @@ pub fn menu(ip: &str, error: &str, player_name: &str) -> Option<usize> {
     draw_circle(tag_x + 19.0, 47.0, 5.0, LIME);
     draw_text(name, tag_x + 32.0, 54.0, 20.0, WHITE);
 
-    let labels = ["Pratica", "Deathmatch FFA", "Handicap Roulette", "Corsa alle armi", "Siege CQB", "Ospita partita", "Entra con codice", "Impostazioni", "Esci"];
-    let choices = [0, 1, 7, 9, 8, 2, 3, 5, 6];
     let mut chosen = None;
     let button_w = panel_w - 42.0;
     let start_y = panel_y + 26.0;
-    let gap = if sh < 650.0 { 36.0 } else { 50.0 };
+    let gap = if sh < 650.0 { 42.0 } else { 58.0 };
+    let labels: &[&str] = match *page {
+        1 => &["Deathmatch FFA", "Handicap Roulette", "Corsa alle armi", "Siege CQB", "Indietro"],
+        2 => &["Ospita partita", "Entra con codice", "Indietro"],
+        _ => &["Pratica", "Singleplayer", "Multiplayer"],
+    };
     for (i, label) in labels.iter().enumerate() {
         if crate::ui::button(label, panel_x + 21.0, start_y + i as f32 * gap, button_w) {
-            chosen = Some(choices[i]);
+            chosen = Some(match *page {
+                1 => [10, 11, 12, 13, 99][i],
+                2 => [20, 21, 99][i],
+                _ => [0, 1, 2][i],
+            });
         }
     }
-
-    let input_y = (panel_y + panel_h - 58.0).max(start_y + 7.0 * gap + 5.0);
-    draw_text("CODICE STANZA", panel_x + 22.0, input_y, 14.0, GOLD);
-    draw_text(&format!("{ip}_"), panel_x + 22.0, input_y + 28.0, 20.0, LIGHTGRAY);
-    if !error.is_empty() {
-        draw_text(error, panel_x + 22.0, (input_y + 52.0).min(sh - 8.0), 16.0, RED);
+    if *page == 2 {
+        let input_y = (panel_y + panel_h - 58.0).max(start_y + 2.0 * gap + 5.0);
+        draw_text("CODICE STANZA", panel_x + 22.0, input_y, 14.0, GOLD);
+        draw_text(&format!("{ip}_"), panel_x + 22.0, input_y + 28.0, 20.0, LIGHTGRAY);
+        if !error.is_empty() {
+            draw_text(error, panel_x + 22.0, (input_y + 52.0).min(sh - 8.0), 16.0, RED);
+        }
     }
-
-    let editor_w = 210.0;
-    if crate::ui::button("EDITOR MAPPE", sw - editor_w - 32.0, sh - 66.0, editor_w) {
-        chosen = Some(4);
+    if crate::ui::button("IMPOSTAZIONI", sw - 224.0, sh - 66.0, 190.0) { chosen = Some(3); }
+    if crate::ui::button("CREATORE MAPPE", sw - 424.0, sh - 66.0, 180.0) { chosen = Some(4); }
+    if *page != 0 && crate::ui::button("MENU PRINCIPALE", panel_x + 21.0, panel_y + panel_h - 54.0, button_w) {
+        chosen = Some(99);
     }
     draw_text("BUILD 0.2  •  COMBAT SYSTEM", sw - 330.0, sh - 22.0, 14.0, Color::new(0.72, 0.76, 0.84, 0.72));
     chosen
 }
-
 pub fn sky() {
     let drift = get_time() as f32 * 12.0;
     // Nuvole stratificate e morbide: più volumi sovrapposti, meno cubi piatti.
