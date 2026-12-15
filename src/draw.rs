@@ -511,18 +511,13 @@ pub fn animate(a: &mut Actor, p: Vec3, dt: f32) {
 
 /// Beta realistica: operatore tattico coerente, con varianti cromatiche sobrie.
 pub fn soldier(pos: Vec3, a: &Actor) {
-    // Evitiamo per ora skin fantasy/cartoon: la beta usa una silhouette umana
-    // uniforme e una palette tattica leggibile, in attesa dei modelli glTF riggati.
-    let v = 0usize;
+    // Due archetipi tattici distinti: assaltatore e ricognitore.
+    // La geometria resta animata dal sistema attuale mentre prepariamo il rig glTF.
+    let v = (a.id as usize) % 2;
     let col = [
-        Color::new(0.30, 0.39, 0.31, 1.0), // olive
-        Color::new(0.28, 0.36, 0.44, 1.0), // slate blue
-        Color::new(0.43, 0.34, 0.25, 1.0), // coyote
-        Color::new(0.25, 0.28, 0.29, 1.0), // charcoal
-        Color::new(0.48, 0.43, 0.32, 1.0), // sand
-        Color::new(0.34, 0.30, 0.29, 1.0), // earth
-        Color::new(0.24, 0.32, 0.30, 1.0), // forest
-    ][a.id as usize % 7];
+        Color::new(0.24, 0.31, 0.25, 1.0), // ranger green
+        Color::new(0.43, 0.37, 0.27, 1.0), // coyote / tan
+    ][v];
     let t = get_time() as f32 + a.id as f32;
     let wide = [1.0, 1.3, 0.82, 0.95, 1.05, 0.8, 1.15, 1.1][v];
     let tall = [1.0, 1.06, 0.96, 1.02, 0.9, 0.97, 1.05, 1.0][v];
@@ -542,7 +537,7 @@ pub fn soldier(pos: Vec3, a: &Actor) {
     let part = |m: Mat4, c: [f32; 3], s: [f32; 3], top: f32, color: Color| shape(m, c.into(), s.into(), top, color, None, 0.0);
     let tint = Color::new(col.r + (1.0 - col.r) * a.hurt, col.g + (1.0 - col.g) * a.hurt, col.b + (1.0 - col.b) * a.hurt, 1.0);
     let armor = |m: Mat4, c: [f32; 3], s: [f32; 3], top: f32| shape(m, c.into(), s.into(), top, tint, tex(4 + v % 5), 0.0);
-    let skin = if v == 3 { CHROME } else if v == 4 { GOLD } else { DARK };
+    let skin = Color::new(0.105, 0.115, 0.105, 1.0); // tessuto / guanti opachi
     // gambe: anca e ginocchio ruotano, raccolte in salto
     for side in [-1.0f32, 1.0] {
         let phase = a.walk + if side > 0.0 { 0.0 } else { std::f32::consts::PI };
@@ -562,16 +557,22 @@ pub fn soldier(pos: Vec3, a: &Actor) {
     part(body, [0.0, 2.0, 0.0], [13.0 * wide, 5.0, 9.0], 1.0, STEEL);
     part(body, [0.0, 2.0, 5.0], [4.0, 3.0, 1.0], 1.0, GOLD);
     armor(body, [0.0, 12.0, 0.0], [15.0 * wide, 16.0, 11.0], 1.3);
-    // Piastre sovrapposte, bordi metallici e segnaletica luminosa per una silhouette più leggibile.
-    part(body, [0.0, 19.0, 0.0], [10.0 * wide, 2.0, 8.0], 1.0, CHROME);
-    part(body, [0.0, 8.0, 6.2], [8.0 * wide, 2.0, 1.0], 1.0, DARK);
-    part(body, [0.0, 13.0, 6.4], [2.0, 6.0, 1.2], 1.0, if v % 2 == 0 { GOLD } else { SKYBLUE });
+    // Plate carrier, fascia MOLLE e tasche modulari, senza inserti luminosi.
+    part(body, [0.0, 19.0, 0.0], [10.0 * wide, 2.0, 8.0], 1.0, DARK);
+    part(body, [0.0, 8.0, 6.2], [8.0 * wide, 2.0, 1.0], 1.0, skin);
+    part(body, [0.0, 13.0, 6.4], [2.0, 6.0, 1.2], 1.0, DARK);
     for side in [-1.0f32, 1.0] {
-        part(body, [side * 9.0 * wide, 20.0, 0.0], [5.0, 4.0, 10.0], 0.8, CHROME);
-        part(body, [side * 10.0 * wide, 12.0, 5.8], [2.0, 3.0, 1.0], 1.0, if v % 2 == 0 { ORANGE } else { LIME });
+        part(body, [side * 9.0 * wide, 20.0, 0.0], [5.0, 4.0, 10.0], 0.8, tint);
+        part(body, [side * 4.8, 10.0, 7.0], [4.0, 5.5, 2.2], 0.82, skin);
+        part(body, [side * 4.8, 13.0, 8.15], [3.6, 0.7, 0.35], 1.0, DARK);
+        part(body, [side * 10.0 * wide, 12.0, 5.8], [2.0, 3.0, 1.0], 1.0, skin);
     }
-    part(body, [0.0, 14.0, 7.0], [3.0, 3.0, 1.0], 1.0, SKYBLUE);
-    part(body, [0.0, 13.0, -8.5], [11.0 * wide, 13.0, 6.0], 0.8, DARK);
+    part(body, [0.0, 14.0, 7.0], [3.0, 3.0, 1.0], 1.0, DARK);
+    part(body, [0.0, 13.0, -8.5], [11.0 * wide, 13.0, 6.0], 0.8, skin);
+    part(body, [0.0, 3.0, 0.0], [13.0 * wide, 3.0, 9.0], 1.0, DARK);
+    for side in [-1.0f32, 1.0] {
+        part(body, [side * 9.0, 3.5, 2.5], [4.0, 5.0, 4.0], 0.9, tint);
+    }
     let kick = a.flash.max(0.0) * 25.0;
     // braccia e arma seguono la mira
     let aim = body * Mat4::from_translation(vec3(0.0, 15.0, 0.0)) * Mat4::from_rotation_x(-a.pitch * 0.8 - a.air * 0.15) * Mat4::from_translation(vec3(0.0, -15.0, 0.0));
@@ -593,18 +594,17 @@ pub fn soldier(pos: Vec3, a: &Actor) {
         orb(aim, vec3(side * 9.0 * wide, 5.0, 10.0 - kick), 3.5, DARK);
         orb(root, vec3(side * 5.5 * wide, 10.0, 0.0), 4.0, STEEL);
         orb(root, vec3(side * 5.5 * wide, 18.0, 0.0), 4.5, DARK);
-        // Finiture da equipaggiamento reale: giunti, fascette e placche laterali.
-        part(body, [side * 12.0 * wide, 17.0, 4.2], [2.2, 5.5, 1.1], 0.9, DARK);
-        part(aim, [side * 10.0 * wide, 7.0, 5.8 - kick], [5.8, 1.2, 1.0], 1.0, CHROME);
+        part(body, [side * 12.0 * wide, 17.0, 4.2], [2.2, 5.5, 1.1], 0.9, skin);
+        part(aim, [side * 10.0 * wide, 7.0, 5.8 - kick], [5.8, 1.2, 1.0], 1.0, skin);
     }
     // Collo, gola protetta e volume del casco con visiera stratificata.
     orb(body, vec3(0.0, 22.0, 0.0), 5.0, DARK);
-    part(body, [0.0, 22.0, 4.1], [8.0, 3.0, 2.0], 0.9, STEEL);
+    part(body, [0.0, 22.0, 4.1], [8.0, 3.0, 2.0], 0.9, skin);
     // Piastre toraciche, fibbia e minuteria leggibile anche a distanza media.
-    part(body, [0.0, 14.0, 7.65], [5.0, 8.0, 1.0], 0.85, STEEL);
-    part(body, [0.0, 9.0, 7.55], [6.0, 1.5, 1.0], 1.0, GOLD);
+    part(body, [0.0, 14.0, 7.65], [5.0, 8.0, 1.0], 0.85, tint);
+    part(body, [0.0, 9.0, 7.55], [6.0, 1.5, 1.0], 1.0, skin);
     for side in [-1.0f32, 1.0] {
-        part(body, [side * 5.4, 15.0, 7.25], [2.0, 5.0, 0.8], 1.0, if v % 2 == 0 { SKYBLUE } else { LIME });
+        part(body, [side * 5.4, 15.0, 7.25], [2.0, 5.0, 0.8], 1.0, skin);
     }
     // testa
     let head = body * Mat4::from_translation(vec3(0.0, 22.0, 0.0)) * Mat4::from_rotation_y((t * 0.8).sin() * 0.25 * (1.0 - a.amp));
@@ -666,16 +666,17 @@ pub fn soldier(pos: Vec3, a: &Actor) {
         _ => {
             armor(head, [0.0, 3.0, 0.0], [12.0 * wide, 7.0, 12.0], 1.0);
             armor(head, [0.0, 8.5, 0.0], [12.0 * wide, 4.0, 12.0], if v == 2 { 0.2 } else { 0.55 });
-            part(head, [0.0, 3.5, 6.2], [10.0, if v == 2 { 2.0 } else { 3.5 }, 1.0], 1.0, if v == 2 { LIME } else { SKYBLUE });
-            part(head, [0.0, 0.0, 5.5], [7.0, 3.0, 3.0], 1.0, STEEL);
-            if v == 1 {
-                for x in [-8.0, 8.0] {
-                    part(head, [x, 9.0, 0.0], [3.0, 8.0, 3.0], 0.15, WHITE); // corna
+            part(head, [0.0, 3.5, 6.2], [10.0, 2.8, 1.0], 1.0, skin);
+            part(head, [0.0, 0.0, 5.5], [7.0, 3.0, 3.0], 1.0, DARK);
+            if v == 0 {
+                for side in [-1.0f32, 1.0] {
+                    orb(head, vec3(side * 6.2, 4.0, 0.0), 2.8, DARK);
+                    part(head, [side * 7.0, 2.0, 3.0], [1.0, 1.0, 4.0], 1.0, skin);
                 }
-            } else if v == 0 {
-                part(head, [6.5, 11.0, -2.0], [0.8, 8.0, 0.8], 1.0, CHROME);
             } else {
-                armor(body, [0.0, 10.0 + (t * 6.0).sin() * a.amp, -12.0 - a.amp * 3.0], [12.0, 20.0, 1.0], 0.7); // mantello
+                part(body, [0.0, 13.0, -12.5], [8.0, 15.0, 5.0], 0.9, DARK);
+                part(body, [4.0, 20.0, -15.2], [1.0, 10.0, 1.0], 1.0, skin);
+                part(body, [-4.0, 10.0, -15.2], [5.0, 7.0, 2.0], 0.9, tint);
             }
         }
     }
