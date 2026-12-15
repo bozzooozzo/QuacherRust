@@ -133,6 +133,13 @@ fn save_file(path: &Path, items: &[String]) -> Result<(), String> {
 
 #[macroquad::main(window_conf)]
 async fn main() {
+    if !cfg!(debug_assertions) {
+        if let Some(dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())) {
+            if !dir.join("Cargo.toml").exists() && !dir.ends_with("release") {
+                let _ = std::env::set_current_dir(dir);
+            }
+        }
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let source_path = args.iter().find(|a| !a.starts_with("--")).map(PathBuf::from);
     let builtin_name = args.windows(2).find(|a| a[0] == "--builtin").map(|a| a[1].clone());
@@ -176,11 +183,11 @@ async fn main() {
         if is_key_down(KeyCode::Q) { target.y -= 12.0; }
         if is_key_down(KeyCode::E) { target.y += 12.0; }
         distance = (distance - mouse_wheel().1 * 100.0).clamp(250.0, 9000.0);
-        if is_key_pressed(KeyCode::Num1) { tool = Tool::Block; }
-        if is_key_pressed(KeyCode::Num2) { tool = Tool::RampZ; }
-        if is_key_pressed(KeyCode::Num3) { tool = Tool::Spawn; }
-        if is_key_pressed(KeyCode::Num4) { tool = Tool::RampX; }
-        if is_key_pressed(KeyCode::Num5) { tool = Tool::Booster; }
+        if is_key_pressed(KeyCode::Key1) { tool = Tool::Block; }
+        if is_key_pressed(KeyCode::Key2) { tool = Tool::RampZ; }
+        if is_key_pressed(KeyCode::Key3) { tool = Tool::Spawn; }
+        if is_key_pressed(KeyCode::Key4) { tool = Tool::RampX; }
+        if is_key_pressed(KeyCode::Key5) { tool = Tool::Booster; }
         if is_key_pressed(KeyCode::M) { material = (material + 1) % MATERIALS.len(); }
         if is_key_pressed(KeyCode::Up) { height = (height + 1).clamp(1, 32); }
         if is_key_pressed(KeyCode::Down) { height = (height - 1).clamp(1, 32); }
