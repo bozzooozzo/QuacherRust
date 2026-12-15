@@ -36,7 +36,7 @@ The current renderer is heavily procedural and immediate-mode. Its custom OBJ pa
 
 - Initial pinned version: **Bevy 0.20.1** (`=0.20.1`), the latest stable release selected for this spike.
 - Use the stable Rust toolchain and keep it current; Bevy's MSRV tracks recent stable Rust.
-- Keep Bevy's features explicit and minimal for the first 3D desktop slice (`3d` and `default_platform`). Add UI/audio/import extras only when the corresponding subsystem is migrated.
+- Keep Bevy's features explicit and minimal for the first 3D desktop slice (`default_app`, `3d_bevy_render`, `bevy_winit`, `std`, `multi_threaded`, `x11`, `wayland`, `default_font`). Avoid enabling Bevy audio or gamepad features during the renderer spike because Quacher still uses Macroquad audio and a separate gamepad backend; revisit these when their subsystems are migrated.
 - Keep the dependency pinned exactly and commit the resolved Cargo.lock as part of the dependency baseline. Do not float versions in release builds.
 - Re-evaluate the pin only at a deliberate engine-upgrade milestone, with Windows and Linux builds.
 
@@ -280,7 +280,7 @@ The existing Map Workshop must be integrated as the Map workspace, not discarded
 
 - Keep the current Macroquad game runnable.
 - Record baseline build/test status and representative CPU/GPU frame times.
-- Pin Bevy 0.20.1 with the explicit `3d` and `default_platform` feature set; use current stable Rust.
+- Pin Bevy 0.20.1 with an explicit 3D desktop feature set that excludes audio and gamepad backends; use current stable Rust.
 - Add `src/bin/quacher_bevy.rs` as a minimal, separate Bevy desktop executable with a camera, lit ground plane and test block.
 - Keep `quacher` as Cargo's default executable; do not replace or package the Bevy prototype as the public game.
 - Build the Bevy prototype in both Windows and Linux CI jobs. Validate actual window launch on desktop before declaring the spike complete.
