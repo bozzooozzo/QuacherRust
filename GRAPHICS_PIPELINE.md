@@ -132,42 +132,66 @@ First-person presentation is its own rig:
 - reload and weapon-switch clips are authored and previewed independently;
 - first-person meshes use a dedicated FOV/depth treatment so they do not clip into world geometry.
 
-## 6. Developer tools
+## 6. Unified developer environment
 
-Both tools are desktop-only developer applications in the same Quacher repository and branch. They are not included in public game release packages. Map Workshop remains part of the same developer toolchain.
+All developer editing tools are one desktop application: **Quacher Dev Studio**. Do not create separate Asset Studio, Animation Studio or Map Workshop executables. They are workspaces inside the same application, sharing one project session, asset database, preview renderer, file browser, undo/redo infrastructure and settings.
 
-### Quacher Asset Studio
-Purpose: inspect, validate, organize and preview assets using the same runtime importer/material code as the game.
+The application remains in the same Quacher repository and development branch. It is not included in public game release packages. The game remains a separate runtime executable. Map Workshop is integrated as a first-class workspace, not a separate product or repository.
+
+### Main application layout
+
+- One project launcher and project browser.
+- One main window with a left asset/project panel, central viewport, contextual inspector and bottom timeline/output panel.
+- Workspace tabs: **Map**, **Assets**, **Materials**, **Characters**, **Animations**.
+- Context-sensitive inspector; selected map brush, mesh, material, skeleton or animation clip exposes the relevant properties.
+- Shared viewport controls where possible: orbit, pan, zoom, focus selection, grid and camera presets.
+- Shared undo/redo, save, autosave/recovery, validation messages and asset dependency tracking.
+- Workspace-specific tools appear contextually; do not overload every workspace with every control.
+
+### Map workspace — integrate existing Map Workshop
+
+- Preserve current map editing, brush creation, ramps, spawns, boosters, prefabs, snapping, undo, save/export and in-game test workflow.
+- Extend map editing to assign materials from the shared material library and place reusable asset prefabs.
+- Provide object preview and transform controls without breaking the existing .map format or automatic-bounds behavior.
+- Keep existing maps compatible; new asset references must have safe fallbacks if a referenced asset is unavailable.
+- The map editor is a workspace in Quacher Dev Studio, not a separate binary or separate project.
+
+### Assets and Materials workspaces
+
+Purpose: inspect, validate, organize and preview runtime assets using the same importer/material code as the game.
 
 First useful version:
 - asset browser with folders, search and thumbnails;
-- drag/drop or file-picker import for GLB/GLTF and textures;
-- 3D preview viewport with orbit/pan/zoom and reference lighting;
+- import GLB/GLTF and textures;
+- shared 3D preview viewport with orbit/pan/zoom and reference lighting;
 - material inspector for base color, metallic, roughness, normal, occlusion and emissive;
-- mesh/skeleton/clip inventory;
-- validation panel for missing textures, invalid scales, missing normals/UVs and triangle counts;
+- mesh/skeleton/clip inventory and dependency view;
+- validation for missing textures, invalid scales, missing normals/UVs and triangle counts;
 - preview presets: neutral studio, outdoor daylight and indoor combat lighting;
-- save a small `quacher.asset.json` manifest without rewriting the source model.
+- save a small quacher.asset.json manifest without destructively rewriting source models;
+- material library shared by characters, weapons, props and maps.
 
 It is an asset review/configuration tool, not a replacement for Blender's mesh modelling, sculpting or UV authoring.
 
-### Quacher Animation Studio
-Purpose: preview and tune the animation data that Quacher actually plays.
+### Characters and Animations workspaces
+
+Purpose: preview and tune the character assets and animation data that Quacher actually plays.
 
 First useful version:
 - load a character GLB/GLTF and show its skeleton;
+- inspect mesh parts, materials, attachment points and first-person arms;
 - timeline with clip selection, play/pause, scrub and playback speed;
-- show clip duration, sample rate, loop setting and root-motion metadata;
+- show clip duration, loop setting and root-motion metadata;
 - preview locomotion, aim, reload, fire, hit and death clips;
 - blend two clips and inspect transitions;
 - edit Quacher-side state-machine settings (blend duration, speed thresholds, layer masks, additive recoil amount);
 - save settings to a versioned animation/controller manifest, without destructively rewriting the source glTF.
 
-Blender remains the authoring tool for rigging and detailed keyframe animation. The Quacher editor is the game-specific preview and tuning environment. This gives us a practical editor without attempting to recreate Blender.
+Blender remains the authoring tool for rigging, modelling and detailed keyframe animation. Quacher Dev Studio is the game-specific environment for importing, configuring, previewing and validating the result.
 
 ### Shared preview/runtime rule
-Both tools must load assets through the same importer, material definitions and skeleton/animation code used by the game. A model that looks correct only in the editor but fails in the game is not accepted.
 
+Every workspace must use the same asset importer, material definitions and skeleton/animation code as the game. A model or material that looks correct only in the editor but fails in the game is not accepted. The Map workspace must preview the same materials and placeable assets that the runtime loads.
 ## 7. Character-first production plan
 
 ### Phase A — Renderer feasibility spike
@@ -199,11 +223,14 @@ Exit criteria: remote character is recognizable and animated; first-person arms 
 
 Exit criteria: transitions are smooth, deterministic enough for multiplayer presentation, and do not change gameplay physics or hitboxes.
 
-### Phase D — Both developer editors
-- Build Asset Studio on the shared renderer/importer.
-- Build Animation Studio on the same skeleton/clip runtime.
+### Phase D — Unified Quacher Dev Studio
+- Integrate the existing Map Workshop as the Map workspace in the single application.
+- Add shared project browser, viewport, inspector, asset library and save/undo infrastructure.
+- Add Assets and Materials workspaces on the shared renderer/importer.
+- Add Characters and Animations workspaces on the same skeleton/clip runtime.
+- Add cross-workspace workflows: assign a material to a character, save it to the library, then use it on a map prop.
 - Add round-trip validation and sample projects.
-- Keep editor binaries out of public release packaging.
+- Keep the single developer application out of public game release packaging.
 
 ### Phase E — Expand content and quality
 - Replace the remaining character variants using a shared rig and modular gear.
@@ -231,11 +258,11 @@ Exit criteria: transitions are smooth, deterministic enough for multiplayer pres
 
 ## 10. Immediate next engineering task
 
-Before implementing either editor, create the renderer feasibility spike:
+Before implementing the unified developer application beyond the existing Map Workshop, create the renderer feasibility spike:
 1. inspect pinned Macroquad/miniquad shader and buffer APIs;
 2. add a minimal glTF import test asset and loader;
 3. render a textured static mesh in a standalone developer preview;
 4. render a two-bone skinned test character with one animation;
 5. record Windows build/runtime results and Linux compatibility.
 
-This avoids building two editor interfaces on top of a renderer that cannot yet display the assets they are meant to manage.
+This avoids building editor workspaces on top of a renderer that cannot yet display the assets they are meant to manage.
