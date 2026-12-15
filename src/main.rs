@@ -449,7 +449,8 @@ async fn main() {
         set.auto_hop ^= !profile.open && is_key_pressed(KeyCode::H) && !set.keys.contains(&KeyCode::H);
         let auto_hop = set.auto_hop;
         let online = s.server.is_some() || s.client.is_some();
-        if s.world.over() {
+        // Non caricare la mappa votata prima che tutti abbiano visto il risultato.
+        if s.world.over() && ended.is_some_and(|since| get_time() - since >= 5.0) {
             if let Some(i) = s.server.as_mut().and_then(|sv| sv.winner()) {
             if let Some((_, text)) = maps::all().get(i) {
                 s.world.load(text);
@@ -1171,6 +1172,8 @@ async fn main() {
                     session = None;
                     while get_char_pressed().is_some() {}
                 }
+            } else if over {
+                // La schermata finale ha priorità: il backdrop del voto la coprirebbe.
             } else if voting {
                 ui::backdrop();
                 text("Vota la prossima mappa", 30.0, 60.0);
