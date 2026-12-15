@@ -174,67 +174,206 @@ fn gun(m: Mat4, w: usize, flash: f32) {
         return;
     }
     let t = get_time() as f32;
-    let b = |x: f32, y: f32, z: f32, sx: f32, sy: f32, sz: f32, c: Color| cuboid(m, vec3(x, y, z), vec3(sx, sy, sz), c);
-    if w == 0 {
-        b(0.0, 0.0, 2.0, 1.2, 1.2, 15.0, BROWN);
-        b(0.0, 0.0, -4.0, 1.6, 1.6, 3.0, DARK);
-        b(0.0, 1.0, 9.0, 1.4, 8.0, 2.0, STEEL);
-        b(0.0, 5.5, 9.0, 0.8, 2.0, 1.0, CHROME);
-        return;
-    }
-    let glow = [WHITE, ORANGE, RED, YELLOW, GOLD, LIME, ORANGE, SKYBLUE, VIOLET][w];
-    b(0.0, 0.0, 0.0, 3.2, 3.5, 9.0, DARK);
-    b(0.0, 0.0, -6.0, 2.4, 3.0, 3.5, STEEL); // calcio
-    b(0.0, -3.0, -2.0, 1.8, 4.0, 2.2, BROWN);
-    b(0.0, 2.1, 0.0, 1.0, 0.8, 6.0, glow);
-    b(0.0, 2.9, -2.5, 0.6, 1.0, 0.8, CHROME); // mirino
-    for x in [-1.75, 1.75] {
-        b(x, 0.0, 0.0, 0.4, 1.4, 6.0, CHROME);
-    }
-    let barrels = |n: usize, r: f32, spin: f32| {
-        for k in 0..n {
-            let a = spin + k as f32 * std::f32::consts::TAU / n as f32;
-            b(a.cos() * r, a.sin() * r, 9.0, 0.8, 0.8, 11.0, STEEL);
-        }
-        b(0.0, 0.0, 13.0, r * 2.6, r * 2.6, 1.0, DARK);
+    let kick = flash.max(0.0);
+    let b = |x: f32, y: f32, z: f32, sx: f32, sy: f32, sz: f32, c: Color| {
+        cuboid(m, vec3(x, y, z), vec3(sx, sy, sz), c)
     };
-    let spin = if flash > -0.2 { t * 25.0 } else { 0.0 };
+    let bolt = |x: f32, y: f32, z: f32, c: Color| {
+        draw_sphere(m.transform_point3(vec3(x, y, z)), 0.48, None, c)
+    };
+    let barrel = |x: f32, y: f32, z: f32, width: f32, length: f32, c: Color| {
+        b(x, y, z + length * 0.5, width, width, length, c);
+        b(x, y, z + length - 0.7, width * 1.22, width * 1.22, 1.4, DARK);
+        b(x, y, z + length + 0.15, width * 0.72, width * 0.72, 0.5, BLACK);
+    };
+    let grip = |x: f32, y: f32, z: f32| {
+        b(x, y, z, 2.8, 5.8, 3.2, DARK);
+        b(x, y - 0.4, z + 0.15, 2.9, 1.0, 3.3, STEEL);
+        for k in 0..4 {
+            b(x, y - 2.0 + k as f32 * 1.15, z + 1.72, 2.0, 0.28, 0.18, CHROME);
+        }
+    };
+    let rail = |x: f32, y: f32, z: f32, length: f32| {
+        b(x, y, z, 0.9, 0.65, length, CHROME);
+        for k in 0..(length as i32 / 2).max(1) {
+            b(x, y + 0.45, z - length * 0.5 + k as f32 * 2.0, 1.0, 0.25, 0.65, DARK);
+        }
+    };
+
     match w {
+        // PICCOZZA: attrezzo da demolizione, manico lungo e testa appuntita.
+        0 => {
+            b(0.0, -0.5, 0.0, 1.7, 1.8, 17.0, BROWN);
+            for z in [-5.0, 0.0, 5.0] {
+                b(0.0, -0.5, z, 2.2, 2.0, 0.75, DARK);
+            }
+            b(0.0, 0.4, 8.0, 10.0, 3.0, 2.8, STEEL);
+            b(-5.3, 0.4, 8.0, 2.2, 4.0, 2.8, CHROME);
+            b(5.3, 0.4, 8.0, 2.2, 4.0, 2.8, CHROME);
+            b(-8.1, 0.4, 8.0, 4.0, 1.4, 1.4, STEEL);
+            b(8.1, 0.4, 8.0, 4.0, 1.4, 1.4, STEEL);
+            b(0.0, 2.0, 8.0, 1.4, 1.3, 3.0, GOLD);
+            return;
+        }
+        // SCHIOPPO: fucile a pompa classico con calcio, astina mobile e mirino.
         1 => {
-            b(0.0, 0.5, 9.0, 1.6, 1.6, 11.0, STEEL);
-            b(0.0, -1.0, 7.0 - flash.max(0.0) * 40.0, 2.4, 1.6, 5.0, BROWN); // pompa
+            b(0.0, 0.0, -5.0, 3.4, 3.8, 7.0, BROWN);
+            b(0.0, 0.2, 0.0, 3.8, 3.6, 8.0, DARK);
+            b(0.0, 0.9, 3.0, 2.0, 2.0, 5.0, STEEL);
+            barrel(0.0, 0.7, 4.0, 2.0, 10.0, STEEL);
+            b(0.0, -2.0, 4.5 - kick * 8.0, 3.4, 2.2, 5.0, BROWN);
+            b(0.0, -2.0, 7.2 - kick * 8.0, 3.8, 0.7, 0.8, CHROME);
+            b(0.0, 2.0, 9.0, 1.0, 1.1, 1.0, CHROME);
+            b(0.0, 1.4, -0.8, 1.0, 0.8, 2.4, DARK);
+            grip(0.0, -4.0, -1.0);
+            rail(0.0, 2.3, 1.0, 5.0);
+            bolt(-1.9, 0.0, -2.0, CHROME);
+            return;
         }
-        2 => for x in [-1.1, 1.1] {
-            b(x, 0.5, 8.5, 1.9, 1.9, 10.0, STEEL);
-            b(x, 0.5, 13.6, 1.2, 1.2, 0.4, BLACK);
-        },
-        3 => barrels(3, 1.2, spin),
-        4 => barrels(6, 1.9, spin),
+        // DOPPIA CANNA: due canne parallele, bindella e legno laterale.
+        2 => {
+            b(0.0, -0.2, -5.0, 5.0, 4.0, 7.0, BROWN);
+            b(0.0, 0.1, -0.2, 5.0, 3.6, 8.0, DARK);
+            for x in [-1.25, 1.25] {
+                barrel(x, 0.65, 3.0, 1.65, 11.0, STEEL);
+                b(x, 1.65, 8.0, 0.55, 0.45, 7.0, CHROME);
+                b(x, 0.65, 14.0, 2.0, 1.0, 0.8, BLACK);
+            }
+            b(0.0, 1.7, 8.0, 0.55, 0.55, 8.0, CHROME);
+            b(0.0, -2.1, 3.0, 3.4, 2.0, 5.0, BROWN);
+            grip(0.0, -4.0, -1.0);
+            b(-2.8, 0.0, -1.5, 0.8, 2.0, 4.0, GOLD);
+            b(2.8, 0.0, -1.5, 0.8, 2.0, 4.0, GOLD);
+            return;
+        }
+        // SPARACHIODI: utensile pneumatico con caricatore verticale di chiodi.
+        3 => {
+            b(0.0, 0.0, -1.0, 5.0, 5.0, 8.0, DARK);
+            b(0.0, 1.0, 2.0, 3.2, 3.0, 6.0, STEEL);
+            barrel(0.0, 0.2, 4.0, 1.25, 7.0, CHROME);
+            b(0.0, -4.0, 0.0, 2.5, 7.0, DARK);
+            b(0.0, -7.5, 0.0, 3.6, 1.0, 5.0, STEEL);
+            for k in 0..5 {
+                b(0.0, -4.0 - k as f32 * 0.95, 1.35, 2.1, 0.38, 0.35, GOLD);
+            }
+            b(0.0, 2.9, -1.0, 2.0, 1.0, 3.0, ORANGE);
+            b(-2.7, 0.0, -2.0, 0.8, 2.0, 5.0, CHROME);
+            b(2.7, 0.0, -2.0, 0.8, 2.0, 5.0, CHROME);
+            grip(0.0, -4.0, -4.0);
+            bolt(-2.6, 1.4, -2.0, GOLD);
+            bolt(2.6, 1.4, -2.0, GOLD);
+            return;
+        }
+        // PERFORATORE: trapano industriale pesante con punta elicoidale e motore.
+        4 => {
+            b(0.0, 0.0, -3.0, 6.5, 6.0, 10.0, DARK);
+            b(0.0, 0.2, 1.5, 5.0, 5.0, 5.0, STEEL);
+            b(0.0, 0.2, 4.5, 3.6, 3.6, 4.0, CHROME);
+            for x in [-2.7, 2.7] {
+                b(x, 0.0, -3.0, 1.4, 5.0, 7.0, MAROON);
+                b(x, 0.0, -3.0, 1.8, 1.0, 8.0, DARK);
+            }
+            barrel(0.0, 0.2, 5.0, 1.7, 7.0, STEEL);
+            b(0.0, 0.2, 13.0, 1.1, 1.1, 4.0, CHROME);
+            b(0.0, 0.2, 16.0, 0.55, 0.55, 3.0, GOLD);
+            b(0.0, -4.0, -3.0, 3.0, 3.0, 4.0, DARK);
+            b(0.0, 3.7, -4.0, 3.0, 1.0, 3.0, ORANGE);
+            rail(0.0, 3.2, -1.0, 6.0);
+            return;
+        }
+        // LANCIAGRANATE: tamburo rotante, camera di lancio e impugnatura robusta.
         5 => {
-            b(0.0, -0.3, 6.0, 5.0, 5.0, 5.0, DARKGREEN);
-            b(0.0, 0.3, 11.0, 3.4, 3.4, 6.0, STEEL);
-            b(0.0, 0.3, 14.3, 4.0, 4.0, 1.0, LIME);
+            b(0.0, 0.0, -5.0, 5.5, 5.0, 8.0, DARKGREEN);
+            b(0.0, 0.0, 0.0, 6.0, 6.0, 7.0, STEEL);
+            draw_sphere(m.transform_point3(vec3(0.0, 0.0, 1.5)), 4.1, None, DARK);
+            for k in 0..6 {
+                let a = k as f32 * std::f32::consts::TAU / 6.0;
+                let x = a.cos() * 2.7;
+                let y = a.sin() * 2.7;
+                draw_sphere(m.transform_point3(vec3(x, y, 1.5)), 0.95, None, GOLD);
+            }
+            barrel(0.0, 0.0, 2.5, 3.1, 9.0, STEEL);
+            b(0.0, 2.4, 5.0, 4.8, 1.0, 7.0, DARK);
+            b(0.0, -4.0, -3.0, 3.2, 4.5, 4.0, BROWN);
+            grip(0.0, -5.0, -5.0);
+            b(-3.2, 0.0, -4.0, 0.9, 2.0, 6.0, CHROME);
+            b(3.2, 0.0, -4.0, 0.9, 2.0, 6.0, CHROME);
+            b(0.0, 3.8, -3.0, 1.5, 1.0, 3.0, LIME);
+            return;
         }
+        // LANCIARAZZI: tubo di lancio, testata, alette posteriori e mirino.
         6 => {
-            b(0.0, 0.3, 8.0, 4.0, 4.0, 11.0, STEEL);
-            for z in [5.0, 9.0] {
-                b(0.0, 0.3, z, 4.5, 4.5, 1.0, MAROON);
+            b(0.0, 0.0, -5.0, 5.8, 5.8, 8.0, DARK);
+            b(0.0, 0.0, 0.0, 5.0, 5.0, 13.0, STEEL);
+            b(0.0, 0.0, 7.0, 5.5, 5.5, 1.4, DARK);
+            b(0.0, 0.0, 8.0, 3.2, 3.2, 1.0, ORANGE);
+            b(0.0, 0.0, 9.0, 1.7, 1.7, 7.0, DARK);
+            for side in [-1.0f32, 1.0] {
+                b(side * 3.1, 0.0, -4.0, 1.2, 4.0, 5.0, MAROON);
+                b(side * 3.6, 0.0, -5.0, 2.4, 0.7, 3.0, CHROME);
             }
-            b(0.0, 0.3, 14.0, 5.2, 5.2, 1.5, DARK);
-            b(0.0, 0.3, 14.9, 2.5, 2.5, 0.4, ORANGE);
+            b(0.0, 3.0, -2.0, 1.4, 1.0, 8.0, CHROME);
+            b(0.0, 3.8, 1.0, 2.8, 1.0, 2.0, ORANGE);
+            b(0.0, -3.0, -2.0, 3.0, 3.0, 5.0, DARK);
+            grip(0.0, -5.0, -5.0);
+            b(-3.1, 1.0, -1.0, 1.0, 1.0, 7.0, GOLD);
+            b(3.1, 1.0, -1.0, 1.0, 1.0, 7.0, GOLD);
+            return;
         }
+        // FOLGORATORE: condensatore centrale e due elettrodi con archi elettrici.
+        7 => {
+            b(0.0, 0.0, -4.0, 6.0, 5.5, 9.0, DARK);
+            b(0.0, 0.0, 0.0, 4.5, 4.5, 8.0, STEEL);
+            b(0.0, 0.0, 2.0, 2.7, 2.7, 5.0, SKYBLUE);
+            for x in [-3.5, 3.5] {
+                b(x, 0.5, 7.0, 1.5, 2.0, 11.0, CHROME);
+                b(x, 0.5, 12.0, 2.0, 2.0, 1.0, GOLD);
+                b(x, 0.5, 1.0, 2.0, 5.0, 3.0, DARK);
+                for k in 0..3 {
+                    b(x, 0.5, -3.0 + k as f32 * 3.0, 2.4, 0.55, 0.7, ORANGE);
+                }
+            }
+            for k in 0..5 {
+                let pulse = 0.9 + (t * 13.0 + k as f32 * 1.25).sin().abs() * 0.65;
+                b(0.0, 0.0, 4.0 + k as f32 * 1.8, pulse, pulse, 0.75, SKYBLUE);
+            }
+            b(0.0, -4.0, -3.0, 3.0, 3.0, 4.0, DARK);
+            grip(0.0, -5.0, -5.0);
+            if kick > 0.0 {
+                for side in [-1.0f32, 1.0] {
+                    b(side * 3.5, 0.5, 14.0, 1.2, 1.2, 2.0, WHITE);
+                    b(side * 2.0, 0.5, 14.5, 1.0, 1.0, 2.0, SKYBLUE);
+                }
+            }
+            return;
+        }
+        // RAY-GUN: pistola aliena compatta, camera energetica e ugello luminoso.
         _ => {
-            for x in [-1.8, 1.8] {
-                b(x, 0.0, 9.0, 0.7, 2.5, 11.0, STEEL);
+            b(0.0, 0.0, -3.5, 6.5, 5.0, 9.0, DARK);
+            b(0.0, 0.5, 0.0, 5.0, 4.0, 8.0, STEEL);
+            b(0.0, 1.0, 3.0, 4.0, 3.0, 6.0, VIOLET);
+            b(0.0, 1.0, 6.5, 3.0, 3.0, 3.0, CHROME);
+            b(0.0, 1.0, 8.5, 2.1, 2.1, 2.0, VIOLET);
+            draw_sphere(m.transform_point3(vec3(0.0, 1.0, 2.5)), 2.0, None, SKYBLUE);
+            b(0.0, 2.8, -1.0, 3.0, 1.0, 6.0, CHROME);
+            b(0.0, 3.5, 1.0, 2.0, 0.7, 3.0, GOLD);
+            b(0.0, -3.5, -3.0, 3.2, 4.0, 4.0, DARK);
+            for side in [-1.0f32, 1.0] {
+                b(side * 3.0, 0.0, -2.0, 1.0, 3.0, 6.0, VIOLET);
+                b(side * 3.4, 0.5, 4.0, 0.8, 1.0, 4.0, SKYBLUE);
             }
+            grip(0.0, -5.0, -5.0);
             for k in 0..4 {
-                let pulse = 1.2 + (t * 12.0 + k as f32 * 1.6).sin() * 0.5;
-                b(0.0, 0.0, 5.0 + k as f32 * 2.6, pulse, pulse, 1.2, SKYBLUE);
+                let pulse = 0.8 + (t * 7.0 + k as f32 * 1.5).sin().abs() * 0.5;
+                b(0.0, 0.0, -1.5 + k as f32 * 2.2, pulse, pulse, 0.6, VIOLET);
             }
+            if kick > 0.0 {
+                b(0.0, 1.0, 10.5, 3.8, 3.8, 1.0, WHITE);
+            }
+            return;
         }
     }
 }
-
 /// Arma in prima persona: `walk`/`amp` dondolio, `raise` 0..1 dopo il cambio.
 pub fn viewmodel(eye: Vec3, yaw: f32, pitch: f32, w: usize, flash: f32, walk: f32, amp: f32, raise: f32) {
     let t = get_time() as f32;
