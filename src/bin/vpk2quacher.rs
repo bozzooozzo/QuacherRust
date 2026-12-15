@@ -34,7 +34,7 @@ fn extract_vpk(path: &Path, out: &Path) -> Result<usize,String> {
     let version=u32le(&data,4)?;
     if version != 1 && version != 2 { return Err(format!("Versione VPK {version} non supportata")); }
     let tree_size=u32le(&data,8)? as usize;
-    let header=if version==1 {12} else {28};
+    let header: usize = if version==1 {12} else {28};
     let tree_end=header.checked_add(tree_size).ok_or("Dimensione tree non valida")?;
     if tree_end>data.len() { return Err("Directory VPK incompleta".into()); }
     let mut p=header; let mut count=0usize;
