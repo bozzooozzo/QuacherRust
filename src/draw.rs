@@ -426,9 +426,9 @@ pub fn menu(ip: &str, error: &str, player_name: &str) -> Option<usize> {
     draw_rectangle(60.0, 112.0, 320.0, 4.0, ORANGE);
     draw_text(&format!("OPERATORE  {player_name}"), screen_width() - 330.0, 58.0, 22.0, GOLD);
     let mut chosen = None;
-    for (i, label) in ["Pratica", "Deathmatch FFA", "Ospita partita", "Entra con codice", "Impostazioni", "Esci"].iter().enumerate() {
+    for (i, label) in ["Pratica", "Deathmatch FFA", "Handicap Roulette", "Ospita partita", "Entra con codice", "Impostazioni", "Esci"].iter().enumerate() {
         if crate::ui::button(label, 60.0, 132.0 + i as f32 * 58.0, 320.0) {
-            chosen = Some([0, 1, 2, 3, 5, 6][i]);
+            chosen = Some([0, 1, 7, 2, 3, 5, 6][i]);
         }
     }
     if crate::ui::button("Editor mappe", screen_width() - 260.0, screen_height() - 70.0, 230.0) {
