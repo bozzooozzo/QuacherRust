@@ -122,6 +122,7 @@ async fn main() {
     let mut weapon_slot = 0usize;
     let mut weapon = 6usize;
     let mut loadout_open = false;
+    let mut dragging_slot: Option<usize> = None;
 
     let mut set = ui::Settings::load();
     #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
@@ -783,9 +784,52 @@ async fn main() {
                 ui::backdrop();
                 ui::panel(70.0, 55.0, screen_width() - 140.0, screen_height() - 110.0);
                 text("ARSENALE · massimo 3 armi", 100.0, 100.0);
+                // Barra delle armi equipaggiate: trascina uno slot su un altro per riordinare.
+                let (mx, my) = mouse_position();
+                for slot in 0..3 {
+                    let x = 100.0 + slot as f32 * 250.0;
+                    let y = 125.0;
+                    let active = slot < weapon_loadout.len();
+                    draw_rectangle(x, y, 220.0, 64.0, if active && slot == weapon_slot { Color::new(0.35, 0.22, 0.05, 0.95) } else { Color::new(0.12, 0.14, 0.18, 0.95) });
+                    draw_rectangle_lines(x, y, 220.0, 64.0, 2.0, if active && slot == weapon_slot { GOLD } else { GRAY });
+                    if active {
+                        let id = weapon_loadout[slot];
+                        // Piccola sagoma stilizzata, diversa per ogni famiglia d'arma.
+                        let ix = x + 14.0; let iy = y + 29.0;
+                        if id == 0 {
+                            draw_line(ix, iy + 12.0, ix + 26.0, iy - 10.0, 5.0, WHITE);
+                            draw_line(ix + 19.0, iy - 14.0, ix + 32.0, iy + 2.0, 4.0, WHITE);
+                        } else {
+                            draw_rectangle(ix, iy - 5.0, if id == 5 || id == 6 { 42.0 } else { 34.0 }, 10.0, WHITE);
+                            draw_rectangle(ix + 9.0, iy + 4.0, 8.0, 12.0, WHITE);
+                            if id == 5 || id == 6 { draw_rectangle(ix + 30.0, iy - 8.0, 13.0, 16.0, GOLD); }
+                            if id == 7 || id == 8 { draw_line(ix + 34.0, iy - 9.0, ix + 48.0, iy - 9.0, 2.0, SKYBLUE); }
+                        }
+                        draw_text(&format!("{}  ·  slot {}", WEAPONS[id].0, slot + 1), x + 68.0, y + 38.0, 19.0, WHITE);
+                        if is_mouse_button_pressed(MouseButton::Left) && mx >= x && mx <= x + 220.0 && my >= y && my <= y + 64.0 {
+                            dragging_slot = Some(slot);
+                            weapon_slot = slot;
+                            weapon = id;
+                        }
+                    } else {
+                        draw_text("Trascina qui", x + 65.0, y + 38.0, 19.0, DARKGRAY);
+                    }
+                }
+                if is_mouse_button_released(MouseButton::Left) {
+                    if let Some(from) = dragging_slot.take() {
+                        if let Some(to) = (0..weapon_loadout.len()).find(|slot| {
+                            let x = 100.0 + *slot as f32 * 250.0;
+                            mx >= x && mx <= x + 220.0 && my >= 125.0 && my <= 189.0
+                        }) {
+                            weapon_loadout.swap(from, to);
+                            weapon_slot = to;
+                            weapon = weapon_loadout[to];
+                        }
+                    }
+                }
                 for (i, info) in WEAPONS.iter().enumerate() {
                     let x = 100.0 + (i % 3) as f32 * 330.0;
-                    let y = 135.0 + (i / 3) as f32 * 78.0;
+                    let y = 215.0 + (i / 3) as f32 * 78.0;
                     let selected = weapon_loadout.contains(&i);
                     if ui::button(&format!("{}{}", if selected { "✓  " } else { "＋  " }, info.0), x, y, 300.0) {
                         if let Some(slot) = weapon_loadout.iter().position(|&v| v == i) { weapon_slot = slot; weapon = i; }
@@ -798,7 +842,7 @@ async fn main() {
                     weapon = weapon_loadout[weapon_slot];
                 }
                 if ui::button("Conferma e torna al gioco", screen_width() - 410.0, screen_height() - 105.0, 300.0) {
-                    loadout_open = false; grabbed = true; grab(true);
+                    loadout_open = false; dragging_slot = None; grabbed = true; grab(true);
                 }
                 draw_text(&format!("Selezionate: {} / 3 · Tasti 1, 2, 3 per cambiare", weapon_loadout.len()), 100.0, screen_height() - 35.0, 20.0, LIGHTGRAY);
             } else if pause_settings && profile.open {
