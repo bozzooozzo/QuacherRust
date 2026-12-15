@@ -781,7 +781,10 @@ async fn main() {
                 }
                 let label = game::HANDICAP_NAMES[actor.handicap.min(game::HANDICAP_NAMES.len() - 1)];
                 text(&format!("HANDICAP: {label}"), 24.0, 150.0);
-                text(&format!("PROSSIMO CAMBIO: {:.1}s", s.world.handicap_seconds_left()), 24.0, 182.0);
+                let remaining = s.world.handicap_seconds_left();
+                text(&format!("DURATA: 12s  |  RESTANO: {:.1}s", remaining), 24.0, 182.0);
+                draw_rectangle(24.0, 192.0, 210.0, 6.0, Color::new(0.18, 0.2, 0.24, 0.9));
+                draw_rectangle(24.0, 192.0, 210.0 * remaining / 12.0, 6.0, GOLD);
                 if get_time() < handicap_banner_until {
                     let title = format!("NUOVO HANDICAP: {label}");
                     let w = measure_text(&title, None, 36, 1.0).width;
