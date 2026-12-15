@@ -176,6 +176,22 @@ async fn main() {
 
     let mut spawn_seen = 0;
     let mut was_lobby = false;
+    // Avvio diretto del test map dalla versione developer: il gioco normale
+    // resta invariato se non riceve --test-map <file.map>.
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(index) = args.iter().position(|a| a == "--test-map") {
+        if let Some(path) = args.get(index + 1) {
+            if let Ok(text) = std::fs::read_to_string(path) {
+                if maps::validate(&text) {
+                    let mut world = World::new(Mode::Practice);
+                    world.load(&text);
+                    session = Some(Session { world, server: None, client: None });
+                    grabbed = true;
+                    grab(true);
+                }
+            }
+        }
+    }
     loop {
         #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
         let (pad_forward, pad_side, pad_look_x, pad_look_y, pad_jump, pad_fire, pad_alt, pad_start, pad_up, pad_down, pad_confirm, pad_weapon, pad_loadout) = {

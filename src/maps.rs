@@ -168,13 +168,37 @@ fn scale_map_text(text: &str, factor: f32) -> String {
 pub fn all() -> Vec<(String, String)> {
     let mut v: Vec<_> = BUILTIN.iter().map(|(n, t)| {
         let name = n.to_string();
-        let category = category(n);
-        let text = if category == "Arena" || category == "Sandbox" { scale_map_text(t, 4.0) } else { t.to_string() };
+        let slug: String = n.chars().filter_map(|c| {
+            if c.is_ascii_alphanumeric() { Some(c.to_ascii_lowercase()) }
+            else if c.is_whitespace() { Some('-') } else { None }
+        }).collect();
+        let override_path = format!("maps/overrides/{}.map", slug.trim_matches('-'));
+        // Gli override sono già esportati nelle coordinate definitive: non vanno
+        // riscalati una seconda volta come le mappe Arena/Sandbox integrate.
+        let text = std::fs::read_to_string(&override_path).ok()
+            .filter(|text| validate(text))
+            .unwrap_or_else(|| {
+                let category = category(n);
+                if category == "Arena" || category == "Sandbox" { scale_map_text(t, 4.0) } else { t.to_string() }
+            });
         (name, text)
     }).collect();
     for i in 1..=4 {
         if let Ok(t) = std::fs::read_to_string(format!("maps/custom{i}.map")) {
             v.push((format!("Custom {i}"), t));
+        }
+    }
+    // Le mappe esportate con nomi nuovi sono disponibili come mappe personalizzate.
+    if let Ok(entries) = std::fs::read_dir("maps/overrides") {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()) != Some("map") { continue; }
+            let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else { continue; };
+            let name = format!("Custom {}", stem);
+            if v.iter().any(|(existing, _)| existing == &name) { continue; }
+            if let Ok(text) = std::fs::read_to_string(&path) {
+                if validate(&text) { v.push((name, text)); }
+            }
         }
     }
     v

@@ -1,0 +1,329 @@
+#[path = "../physics.rs"]
+mod physics;
+#[path = "../maps.rs"]
+mod maps;
+
+use macroquad::prelude::*;
+use physics::Brush;
+use std::path::{Path, PathBuf};
+
+fn window_conf() -> Conf {
+    Conf {
+        window_title: "Quacher Developer · Map Workshop".to_string(),
+        window_width: 1440,
+        window_height: 900,
+        window_resizable: true,
+        ..Default::default()
+    }
+}
+
+const MATERIALS: [&str; 9] = [
+    "Cemento", "Legno", "Pietra", "Neon", "Oro",
+    "Vetro", "Metallo", "Mattone", "Tecnico",
+];
+const COLORS: [Color; 9] = [
+    Color::new(0.52, 0.55, 0.59, 1.0),
+    Color::new(0.43, 0.27, 0.13, 1.0),
+    Color::new(0.36, 0.39, 0.43, 1.0),
+    Color::new(0.28, 0.58, 0.70, 1.0),
+    Color::new(0.75, 0.57, 0.19, 1.0),
+    Color::new(0.35, 0.68, 0.78, 0.72),
+    Color::new(0.30, 0.34, 0.39, 1.0),
+    Color::new(0.55, 0.25, 0.18, 1.0),
+    Color::new(0.19, 0.48, 0.39, 1.0),
+];
+
+#[derive(Clone, Copy, PartialEq)]
+enum Tool { Block, RampZ, Spawn, RampX, Booster }
+
+fn slug(s: &str) -> String {
+    let mut out = String::new();
+    for c in s.chars() {
+        if c.is_ascii_alphanumeric() {
+            out.push(c.to_ascii_lowercase());
+        } else if !out.ends_with('-') {
+            out.push('-');
+        }
+    }
+    out.trim_matches('-').to_string()
+}
+
+fn map_text(items: &[String]) -> String {
+    if items.is_empty() { "v;".to_string() } else { format!("v;{}", items.join(";")) }
+}
+
+fn ray_to_plane(camera_pos: Vec3, target: Vec3, mouse: Vec2, plane_y: f32) -> Option<Vec3> {
+    let forward = (target - camera_pos).normalize_or_zero();
+    let right = forward.cross(Vec3::Y).normalize_or_zero();
+    let up = right.cross(forward).normalize_or_zero();
+    let nx = mouse.x / screen_width() * 2.0 - 1.0;
+    let ny = 1.0 - mouse.y / screen_height() * 2.0;
+    let aspect = screen_width() / screen_height().max(1.0);
+    let tangent = (60.0f32.to_radians() * 0.5).tan();
+    let direction = (forward + right * nx * aspect * tangent + up * ny * tangent).normalize_or_zero();
+    if direction.y.abs() < 0.0001 { return None; }
+    let distance = (plane_y - camera_pos.y) / direction.y;
+    if distance < 0.0 { return None; }
+    Some(camera_pos + direction * distance)
+}
+
+fn grid_coord(v: f32) -> i32 {
+    (v / 32.0).round().clamp(-224.0, 224.0) as i32
+}
+
+fn draw_grid() {
+    let grid = Color::new(0.24, 0.29, 0.34, 0.72);
+    let axis_x = Color::new(0.85, 0.28, 0.24, 0.95);
+    let axis_z = Color::new(0.25, 0.55, 0.92, 0.95);
+    for i in -224..=224 {
+        let p = i as f32 * 32.0;
+        let c = if i == 0 { axis_x } else { grid };
+        draw_line_3d(vec3(p, 0.0, -224.0 * 32.0), vec3(p, 0.0, 224.0 * 32.0), c);
+        let c = if i == 0 { axis_z } else { grid };
+        draw_line_3d(vec3(-224.0 * 32.0, 0.0, p), vec3(224.0 * 32.0, 0.0, p), c);
+    }
+}
+
+fn brush_material(b: &Brush) -> Color {
+    COLORS[b.material.saturating_sub(1).min(8)]
+}
+
+fn draw_map(map: &[Brush], spawns: &[Vec3], pads: &[(Vec3, Vec3)]) {
+    for b in map {
+        let size = b.max - b.min;
+        let center = (b.max + b.min) * 0.5;
+        let color = if b.ramp {
+            Color::new(brush_material(b).r * 0.82, brush_material(b).g * 0.82, brush_material(b).b * 0.82, 1.0)
+        } else { brush_material(b) };
+        draw_cube(center, size, None, color);
+        draw_cube_wires(center, size, Color::new(0.06, 0.08, 0.10, 1.0));
+        if b.ramp {
+            let top_a = vec3(b.min.x, b.max.y, b.min.z);
+            let top_b = vec3(b.max.x, b.max.y, b.min.z);
+            let low_a = vec3(b.min.x, b.min.y, b.max.z);
+            let low_b = vec3(b.max.x, b.min.y, b.max.z);
+            draw_line_3d(top_a, low_a, WHITE);
+            draw_line_3d(top_b, low_b, WHITE);
+        }
+    }
+    for p in spawns {
+        draw_sphere(*p + Vec3::Y * 12.0, 10.0, None, GREEN);
+        draw_line_3d(*p, *p + Vec3::Y * 72.0, GREEN);
+    }
+    for (from, velocity) in pads {
+        let to = *from + *velocity * 0.35;
+        draw_sphere(*from, 9.0, None, ORANGE);
+        draw_line_3d(*from, to, ORANGE);
+        draw_sphere(to, 7.0, None, YELLOW);
+    }
+}
+
+fn panel(x: f32, y: f32, w: f32, h: f32) {
+    draw_rectangle(x, y, w, h, Color::new(0.035, 0.045, 0.06, 0.94));
+    draw_rectangle_lines(x, y, w, h, 1.0, Color::new(0.30, 0.36, 0.43, 1.0));
+}
+
+fn save_file(path: &Path, items: &[String]) -> Result<(), String> {
+    let text = map_text(items);
+    if !maps::validate(&text) { return Err("La mappa non supera la validazione del formato .map".into()); }
+    if let Some(parent) = path.parent() { std::fs::create_dir_all(parent).map_err(|e| e.to_string())?; }
+    std::fs::write(path, text).map_err(|e| e.to_string())
+}
+
+#[macroquad::main(window_conf)]
+async fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let source_path = args.iter().find(|a| !a.starts_with("--")).map(PathBuf::from);
+    let mut map_name = args.windows(2).find(|a| a[0] == "--new").map(|a| a[1].clone())
+        .or_else(|| source_path.as_ref().and_then(|p| p.file_stem().map(|s| s.to_string_lossy().to_string())))
+        .unwrap_or_else(|| "MiaMappa".into());
+    let initial = source_path.as_ref().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_else(|| "v;".into());
+    let mut items: Vec<String> = initial.split(';').filter(|s| !s.trim().is_empty() && s.trim() != "v")
+        .map(|s| s.trim().to_string()).collect();
+    if !maps::validate(&map_text(&items)) { items.clear(); }
+    let mut tool = Tool::Block;
+    let mut material = 0usize;
+    let mut base = 0i32;
+    let mut height = 4i32;
+    let mut start: Option<(i32, i32)> = None;
+    let mut booster_start: Option<(i32, i32)> = None;
+    let (mut yaw, mut pitch, mut distance) = (0.82f32, 0.62f32, 1850.0f32);
+    let mut target = vec3(0.0, 0.0, 0.0);
+    let mut last_mouse = mouse_position();
+    let mut top_view = false;
+    let mut status = "Pronto · Ctrl+S salva, F5 esporta, F6 prova nel gioco".to_string();
+    let mut status_until = 0.0f64;
+
+    loop {
+        let map_string = map_text(&items);
+        let (brushes, spawns, pads) = maps::parse(&map_string);
+        let mouse = mouse_position();
+        if is_mouse_button_down(MouseButton::Right) {
+            let delta = vec2(mouse.0 - last_mouse.0, mouse.1 - last_mouse.1);
+            yaw -= delta.x * 0.006;
+            pitch = (pitch + delta.y * 0.006).clamp(0.12, 1.48);
+        }
+        if is_key_down(KeyCode::W) { target += vec3(yaw.cos(), 0.0, yaw.sin()) * 14.0; }
+        if is_key_down(KeyCode::S) && !is_key_down(KeyCode::LeftControl) { target -= vec3(yaw.cos(), 0.0, yaw.sin()) * 14.0; }
+        if is_key_down(KeyCode::A) { target += vec3(yaw.sin(), 0.0, -yaw.cos()) * 14.0; }
+        if is_key_down(KeyCode::D) { target -= vec3(yaw.sin(), 0.0, -yaw.cos()) * 14.0; }
+        if is_key_down(KeyCode::Q) { target.y -= 12.0; }
+        if is_key_down(KeyCode::E) { target.y += 12.0; }
+        distance = (distance - mouse_wheel().1 * 100.0).clamp(250.0, 9000.0);
+        if is_key_pressed(KeyCode::Num1) { tool = Tool::Block; }
+        if is_key_pressed(KeyCode::Num2) { tool = Tool::RampZ; }
+        if is_key_pressed(KeyCode::Num3) { tool = Tool::Spawn; }
+        if is_key_pressed(KeyCode::Num4) { tool = Tool::RampX; }
+        if is_key_pressed(KeyCode::Num5) { tool = Tool::Booster; }
+        if is_key_pressed(KeyCode::M) { material = (material + 1) % MATERIALS.len(); }
+        if is_key_pressed(KeyCode::Up) { height = (height + 1).clamp(1, 32); }
+        if is_key_pressed(KeyCode::Down) { height = (height - 1).clamp(1, 32); }
+        if is_key_pressed(KeyCode::PageUp) { base = (base + 1).clamp(-224, 224); }
+        if is_key_pressed(KeyCode::PageDown) { base = (base - 1).clamp(-224, 224); }
+        if is_key_pressed(KeyCode::V) { top_view = !top_view; pitch = if top_view { 1.48 } else { 0.62 }; }
+        if is_key_pressed(KeyCode::Z) && (is_key_down(KeyCode::LeftControl) || is_key_down(KeyCode::RightControl)) {
+            items.pop();
+        }
+        if is_key_pressed(KeyCode::N) { map_name = format!("{}-edit", map_name); }
+
+        let camera_pos = if top_view {
+            target + vec3(0.0, distance, 0.01)
+        } else {
+            target + vec3(yaw.cos() * pitch.cos(), pitch.sin(), yaw.sin() * pitch.cos()) * distance
+        };
+        let camera = Camera3D {
+            position: camera_pos,
+            target,
+            up: Vec3::Y,
+            fovy: 60.0,
+            projection: Projection::Perspective,
+            ..Default::default()
+        };
+        let world_at = ray_to_plane(camera_pos, target, vec2(mouse.0, mouse.1), base as f32 * 32.0);
+        let grid_at = world_at.map(|p| (grid_coord(p.x), grid_coord(p.z)));
+        let inside = grid_at.map(|(x, z)| x.abs() <= 224 && z.abs() <= 224).unwrap_or(false);
+
+        if inside && is_mouse_button_pressed(MouseButton::Left) {
+            let at = grid_at.unwrap();
+            match tool {
+                Tool::Spawn => items.push(format!("s {} {}", at.0, at.1)),
+                Tool::Booster => {
+                    if let Some((x, z)) = booster_start.take() {
+                        items.push(format!("j {} {} {} {} {} {}", x, base, z, at.0, base, at.1));
+                    } else { booster_start = Some(at); }
+                }
+                _ => start = Some(at),
+            }
+        }
+        if let Some(a) = start {
+            if is_mouse_button_released(MouseButton::Left) {
+                if let Some((ex, ez)) = grid_at {
+                    let x = a.0.min(ex);
+                    let z = a.1.min(ez);
+                    let w = (a.0 - ex).abs().max(1);
+                    let d = (a.1 - ez).abs().max(1);
+                    let kind = match tool { Tool::RampZ => "r", Tool::RampX => "q", _ => "b" };
+                    items.push(format!("{kind} {x} {base} {z} {w} {height} {d} {}", material + 1));
+                }
+                start = None;
+            }
+        }
+
+        if inside && is_mouse_button_pressed(MouseButton::Right) && !is_mouse_button_down(MouseButton::Right) {
+            // Gestione click destro singolo: rimuove il solido sotto il puntatore.
+            let (x, z) = grid_at.unwrap();
+            let hit = items.iter().rposition(|item| {
+                let p: Vec<f32> = item.split_whitespace().skip(1).filter_map(|v| v.parse().ok()).collect();
+                p.len() >= 6 && x as f32 >= p[0] && x as f32 <= p[0] + p[3]
+                    && z as f32 >= p[2] && z as f32 <= p[2] + p[5]
+            });
+            if let Some(i) = hit { items.remove(i); }
+        }
+
+        if is_key_pressed(KeyCode::S) && is_key_down(KeyCode::LeftControl) {
+            let path = source_path.clone().unwrap_or_else(|| PathBuf::from(format!("maps/dev/{}.map", slug(&map_name))));
+            status = match save_file(&path, &items) {
+                Ok(()) => format!("Salvata: {}", path.display()),
+                Err(e) => format!("Errore salvataggio: {e}"),
+            };
+            status_until = get_time() + 4.0;
+        }
+        if is_key_pressed(KeyCode::F5) {
+            let path = PathBuf::from(format!("maps/overrides/{}.map", slug(&map_name)));
+            status = match save_file(&path, &items) {
+                Ok(()) => format!("Esportata: {} · verrà caricata dal gioco al posto della mappa omonima", path.display()),
+                Err(e) => format!("Errore export: {e}"),
+            };
+            status_until = get_time() + 6.0;
+        }
+        if is_key_pressed(KeyCode::F6) {
+            let test_path = PathBuf::from("maps/dev/test.map");
+            status = match save_file(&test_path, &items) {
+                Ok(()) => {
+                    let exe = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join(if cfg!(windows) { "quacher.exe" } else { "quacher" })));
+                    if let Some(game) = exe.filter(|p| p.exists()) {
+                        match std::process::Command::new(game).arg("--test-map").arg(&test_path).spawn() {
+                            Ok(_) => "Test avviato nel gioco normale".into(),
+                            Err(e) => format!("Mappa salvata, avvio gioco fallito: {e}"),
+                        }
+                    } else { "Mappa salvata in maps/dev/test.map; eseguibile Quacher non trovato accanto".into() }
+                }
+                Err(e) => format!("Errore test: {e}"),
+            };
+            status_until = get_time() + 6.0;
+        }
+
+        clear_background(Color::new(0.055, 0.065, 0.08, 1.0));
+        set_camera(&camera);
+        draw_grid();
+        draw_map(&brushes, &spawns, &pads);
+        if let Some((x, z)) = grid_at.filter(|_| inside) {
+            let p = vec3(x as f32 * 32.0, base as f32 * 32.0 + 2.0, z as f32 * 32.0);
+            draw_sphere(p, 7.0, None, YELLOW);
+        }
+        if let Some((x, z)) = start {
+            if let Some((ex, ez)) = grid_at {
+                let center = vec3((x + ex) as f32 * 16.0, base as f32 * 16.0 + height as f32 * 16.0, (z + ez) as f32 * 16.0);
+                let size = vec3(((x - ex).abs() + 1) as f32 * 32.0, height as f32 * 32.0, ((z - ez).abs() + 1) as f32 * 32.0);
+                draw_cube_wires(center, size, ORANGE);
+            }
+        }
+        set_default_camera();
+
+        panel(12.0, 12.0, 300.0, screen_height() - 24.0);
+        draw_text("QUACHER · MAP WORKSHOP", 26.0, 42.0, 24.0, GOLD);
+        draw_text(&format!("Mappa: {map_name}"), 26.0, 72.0, 19.0, WHITE);
+        draw_text(&format!("Brush: {}  Spawn: {}  Booster: {}", brushes.len(), spawns.len(), pads.len()), 26.0, 98.0, 16.0, LIGHTGRAY);
+        draw_text("STRUMENTI", 26.0, 136.0, 17.0, SKYBLUE);
+        for (i, label) in ["1  Blocco", "2  Rampa Z", "3  Spawn", "4  Rampa X", "5  Booster"].iter().enumerate() {
+            let selected = matches!((i, tool), (0, Tool::Block) | (1, Tool::RampZ) | (2, Tool::Spawn) | (3, Tool::RampX) | (4, Tool::Booster));
+            let y = 164.0 + i as f32 * 29.0;
+            draw_rectangle(24.0, y - 18.0, 270.0, 25.0, if selected { Color::new(0.22, 0.25, 0.29, 1.0) } else { Color::new(0.08, 0.10, 0.13, 1.0) });
+            draw_text(label, 34.0, y, 17.0, if selected { GOLD } else { WHITE });
+        }
+        draw_text("MATERIALI · M per scorrere", 26.0, 334.0, 17.0, SKYBLUE);
+        for i in 0..MATERIALS.len() {
+            let x = 26.0 + (i % 3) as f32 * 88.0;
+            let y = 350.0 + (i / 3) as f32 * 36.0;
+            draw_rectangle(x, y, 22.0, 22.0, COLORS[i]);
+            draw_rectangle_lines(x, y, 22.0, 22.0, 1.0, WHITE);
+            draw_text(&format!("{}{}", i + 1, if i == material { ">" } else { "" }), x + 28.0, y + 17.0, 15.0, WHITE);
+        }
+        draw_text(&format!("Base: {base}   Altezza: {height}"), 26.0, 474.0, 17.0, WHITE);
+        draw_text("Su/Giu: altezza · PagSu/Giu: base", 26.0, 500.0, 14.0, LIGHTGRAY);
+        draw_text("Mouse destro: ruota camera", 26.0, 532.0, 14.0, LIGHTGRAY);
+        draw_text("WASD: sposta · Q/E: quota", 26.0, 554.0, 14.0, LIGHTGRAY);
+        draw_text("Rotella: zoom · V: vista dall'alto", 26.0, 576.0, 14.0, LIGHTGRAY);
+        draw_text("Ctrl+Z: annulla · Ctrl+S: salva", 26.0, 608.0, 14.0, LIGHTGRAY);
+        draw_text("F5: esporta override · F6: testa", 26.0, 630.0, 14.0, LIGHTGRAY);
+        draw_text("N: cambia suffisso nome", 26.0, 652.0, 14.0, LIGHTGRAY);
+        draw_text("Coordinate .map: 1 cella = 32u", 26.0, 684.0, 14.0, LIGHTGRAY);
+        if get_time() < status_until || status_until == 0.0 {
+            draw_text(&status, 330.0, screen_height() - 22.0, 17.0, GREEN);
+        }
+        draw_text("Click sinistro: crea · Click destro: ruota / elimina da vista dall'alto", 330.0, 28.0, 16.0, WHITE);
+
+        last_mouse = mouse;
+        next_frame().await;
+    }
+}
