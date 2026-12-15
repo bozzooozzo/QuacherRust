@@ -1172,8 +1172,8 @@ async fn main() {
                     session = None;
                     while get_char_pressed().is_some() {}
                 }
-            } else if over {
-                // La schermata finale ha priorità: il backdrop del voto la coprirebbe.
+            } else if over && ended.is_some_and(|since| get_time() - since < 5.0) {
+                // Mostra prima il risultato; solo dopo il breve riepilogo apre la votazione.
             } else if voting {
                 ui::backdrop();
                 text("Vota la prossima mappa", 30.0, 60.0);
