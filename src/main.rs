@@ -546,7 +546,7 @@ async fn main() {
             if shadow_fraction < 1.0 {
                 let floor = shadow_from.lerp(shadow_to, shadow_fraction) + vec3(0.0, 0.12, 0.0);
                 let altitude = (p.y - floor.y).max(0.0);
-                draw::shadow(floor, 20.0 + altitude * 0.12, 0.22 / (1.0 + altitude / 280.0));
+                draw::shadow(floor, 24.0 + altitude * 0.14, 0.38 / (1.0 + altitude / 320.0));
             }
             draw::animate(a, p, get_frame_time());
             if a.id != my_id && a.dead < 1.5 {
