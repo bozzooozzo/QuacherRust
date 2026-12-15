@@ -63,12 +63,13 @@ fn extract_vpk(path: &Path, out: &Path) -> Result<usize,String> {
                 if length>0 {
                     let ap=archive_path(path,archive);
                     let source=if archive==DIRECTORY_ARCHIVE { &data } else { &fs::read(&ap).map_err(|e| format!("Archivio {}: {e}",ap.display()))? };
-                    let start=offset as usize;
+                    let start=if archive==DIRECTORY_ARCHIVE { tree_end.checked_add(offset as usize).ok_or("Offset VPK non valido")? } else { offset as usize };
                     let end=start.checked_add(length as usize).ok_or("Offset VPK non valido")?;
                     bytes.extend_from_slice(source.get(start..end).ok_or("Entry VPK fuori dai limiti")?);
                 }
                 let filename=if ext==" " || ext==" " { name.clone() } else { format!("{name}.{ext}") };
                 let relative=if folder==" " || folder==" " || folder=="." { PathBuf::from(filename) } else { PathBuf::from(folder).join(filename) };
+                if relative.is_absolute() || relative.components().any(|c| matches!(c, std::path::Component::ParentDir | std::path::Component::RootDir | std::path::Component::Prefix(_))) { return Err("Percorso file non sicuro nell'indice VPK".into()); }
                 let target=out.join(relative);
                 if let Some(parent)=target.parent(){fs::create_dir_all(parent).map_err(|e|e.to_string())?;}
                 fs::write(target,bytes).map_err(|e|e.to_string())?; count+=1;
