@@ -1149,6 +1149,37 @@ mod sniper_tests {
 }
 
 
+
+#[cfg(test)]
+mod gun_game_tests {
+    use super::*;
+
+    #[test]
+    fn corsa_alle_armi_avanza_a_ogni_kill_e_vince_all_ultima_arma() {
+        let mut world = World::new(Mode::GunGame);
+        let player = world.actors[0].id;
+        assert_eq!(world.actors[0].weapon, GUN_GAME_WEAPONS[0]);
+        for (stage, expected_weapon) in GUN_GAME_WEAPONS.iter().enumerate().skip(1) {
+            world.award_kill(player, false);
+            assert_eq!(world.actors[0].weapon, *expected_weapon);
+            assert_eq!(world.actors[0].frags, stage as i32);
+        }
+        world.award_kill(player, false);
+        assert_eq!(world.actors[0].frags, world.limit);
+        assert!(world.over());
+    }
+
+    #[test]
+    fn corsa_alle_armi_conserva_l_arma_dopo_il_respawn() {
+        let mut world = World::new(Mode::GunGame);
+        let mut player = std::mem::take(&mut world.actors[0]);
+        player.weapon = GUN_GAME_WEAPONS[3];
+        player.spawn = 1;
+        world.respawn(&mut player);
+        assert_eq!(player.weapon, GUN_GAME_WEAPONS[3]);
+    }
+}
+
 #[cfg(test)]
 mod siege_mode_tests {
     use super::*;

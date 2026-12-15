@@ -805,7 +805,7 @@ async fn main() {
             set.crosshair(screen_width() / 2.0, screen_height() / 2.0);
         } else {
             let (cx, cy) = (screen_width() * 0.5, screen_height() * 0.5);
-            let radius = (screen_height() * 0.43).min(screen_width() * 0.44);
+            let radius = (screen_height() * 0.49).min(screen_width() * 0.49);
             let shade = BLACK;
             draw_rectangle(0.0, 0.0, screen_width(), cy - radius, shade);
             draw_rectangle(0.0, cy + radius, screen_width(), screen_height() - cy - radius, shade);
