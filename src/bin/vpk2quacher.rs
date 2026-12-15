@@ -139,12 +139,34 @@ fn bsp_to_map(path: &Path, out: &Path) -> Result<String,String> {
     fs::write(out,&result).map_err(|e|e.to_string())?;
     Ok(format!("BSP v{version}: bounds {}x{}x{} celle; {} spawn. Geometria dettagliata/materiali/props non ricostruiti: conversione blockout.",w,h,d,records.iter().filter(|r|r.starts_with("s ")).count()))
 }
+
+fn collect_bsp_files(root: &Path, found: &mut Vec<PathBuf>) -> Result<(),String> {
+    for entry in fs::read_dir(root).map_err(|e|e.to_string())? {
+        let entry=entry.map_err(|e|e.to_string())?;
+        let path=entry.path();
+        if path.is_dir() { collect_bsp_files(&path,found)?; }
+        else if path.extension().and_then(|e|e.to_str()).is_some_and(|e|e.eq_ignore_ascii_case("bsp")) { found.push(path); }
+    }
+    Ok(())
+}
+
 fn main(){
     let args:Vec<String>=env::args().skip(1).collect();
     if args.len()<2 { eprintln!("Uso:\n  vpk2quacher <archivio_dir.vpk> <cartella_estrazione>\n  vpk2quacher <mappa.bsp> <output.map>"); std::process::exit(2); }
     let input=Path::new(&args[0]); let output=Path::new(&args[1]);
     let result=if input.extension().and_then(|s|s.to_str()).is_some_and(|s|s.eq_ignore_ascii_case("vpk")) {
-        extract_vpk(input,output).map(|n|format!("Estratti {n} file in {}. Cerca i BSP estratti e convertili con il secondo comando.",output.display()))
+        extract_vpk(input,output).and_then(|n| {
+            let mut bsps=Vec::new();
+            collect_bsp_files(output,&mut bsps)?;
+            let map_dir=output.join("quacher_maps");
+            let mut converted=0usize; let mut skipped=0usize;
+            for bsp in bsps {
+                let Some(stem)=bsp.file_stem() else { skipped+=1; continue; };
+                let destination=map_dir.join(stem).with_extension("map");
+                match bsp_to_map(&bsp,&destination) { Ok(_)=>converted+=1, Err(_)=>skipped+=1 }
+            }
+            Ok(format!("Estratti {n} file in {}. Convertite {converted} mappe BSP in {}. BSP non convertibili: {skipped}.",output.display(),map_dir.display()))
+        })
     } else if input.extension().and_then(|s|s.to_str()).is_some_and(|s|s.eq_ignore_ascii_case("bsp")) {
         bsp_to_map(input,output)
     } else { Err("Input non supportato: fornire un .vpk o un .bsp".into()) };
