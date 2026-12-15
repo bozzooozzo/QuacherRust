@@ -376,7 +376,7 @@ async fn main() {
         for (i, label) in ["1  Blocco", "2  Rampa Z", "3  Spawn", "4  Rampa X", "5  Booster", "6  Seleziona"].iter().enumerate() {
             let active = matches!((i, tool), (0, Tool::Block) | (1, Tool::RampZ) | (2, Tool::Spawn) | (3, Tool::RampX) | (4, Tool::Booster) | (5, Tool::Select));
             let y = 164.0 + i as f32 * 29.0;
-            draw_rectangle(24.0, y - 18.0, 270.0, 25.0, if selected { Color::new(0.22, 0.25, 0.29, 1.0) } else { Color::new(0.08, 0.10, 0.13, 1.0) });
+            draw_rectangle(24.0, y - 18.0, 270.0, 25.0, if active { Color::new(0.22, 0.25, 0.29, 1.0) } else { Color::new(0.08, 0.10, 0.13, 1.0) });
             draw_text(label, 34.0, y, 17.0, if active { GOLD } else { WHITE });
         }
         draw_text("MATERIALI · M per scorrere", 26.0, 334.0, 17.0, SKYBLUE);
