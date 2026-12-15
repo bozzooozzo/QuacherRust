@@ -25,7 +25,7 @@ jobs:
       - name: Test
         run: cargo test --all-targets
       - name: Build game and developer map editor
-        run: cargo build --release --bin quacher --bin quacher-dev --bin vpk2quacher
+        run: cargo build --release --bin quacher --bin quacher-dev --bin vpk2quacher --bin vpk2quacher-gui
   windows:
     name: Windows desktop (primary validation)
     runs-on: windows-latest
@@ -43,6 +43,7 @@ jobs:
           Copy-Item target/release/quacher.exe dist/quacher.exe
           Copy-Item target/release/quacher-dev.exe dist/quacher-dev.exe
           Copy-Item target/release/vpk2quacher.exe dist/vpk2quacher.exe
+          Copy-Item target/release/vpk2quacher-gui.exe dist/vpk2quacher-gui.exe
           Copy-Item assets dist/assets -Recurse
       - name: Upload Windows test build
         uses: actions/upload-artifact@v4
