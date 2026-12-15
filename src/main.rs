@@ -204,6 +204,7 @@ async fn main() {
         }
         if profile.open && session.is_none() { profile.menu(); limit_fps(set.fps); next_frame().await; continue; }
         let Some(s) = session.as_mut() else {
+            last_handicap_seen = None;
             if let Some(e) = editor.as_mut() {
                 match e.frame() {
                     1 => editor = None,
