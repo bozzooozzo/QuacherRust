@@ -156,7 +156,8 @@ pub fn cuboid(m: Mat4, c: Vec3, s: Vec3, col: Color) {
 
 /// Blocco di mappa con texture ripetuta.
 pub fn block(a: Vec3, b: Vec3, col: Color, texture: usize) {
-    shape(Mat4::IDENTITY, (a + b) * 0.5, b - a, 1.0, col, tex(texture), 128.0);
+    // Piastrelle più ampie: riduce drasticamente i poligoni generati per pavimenti e pareti enormi.
+    shape(Mat4::IDENTITY, (a + b) * 0.5, b - a, 1.0, col, tex(texture), 512.0);
 }
 
 pub fn frame(origin: Vec3, yaw: f32, pitch: f32) -> Mat4 {
