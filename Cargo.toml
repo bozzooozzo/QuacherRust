@@ -7,7 +7,7 @@ default-run = "quacher"
 [dependencies]
 macroquad = { version = "0.4.16", features = ["audio"] }
 # Separate desktop renderer prototype; pinned until the Bevy migration is validated.
-bevy = { version = "=0.20.1", default-features = false, features = ["3d", "default_platform"] }
+bevy = { version = "=0.20.1", default-features = false, features = ["default_app", "3d_bevy_render", "bevy_winit", "std", "multi_threaded", "x11", "wayland", "default_font"] }
 igd-next = "0.15"
 sha2 = "0.10"
 
