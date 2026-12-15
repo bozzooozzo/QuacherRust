@@ -530,7 +530,10 @@ async fn main() {
             if let Some(a) = mine.as_mut() {
                 previous = a.body.pos;
                 a.alt = alt;
-                (a.yaw, a.pitch, a.fire, a.body.auto_hop, a.weapon) = (yaw, pitch, fire, auto_hop, weapon);
+                (a.yaw, a.pitch, a.fire, a.body.auto_hop) = (yaw, pitch, fire, auto_hop);
+                if s.world.mode != Mode::GunGame {
+                    a.weapon = weapon;
+                }
             }
             if let Some(c) = s.client.as_mut() {
                 if let Some(a) = mine {
