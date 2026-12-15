@@ -208,6 +208,26 @@ impl World {
                 }
             }
         }
+        // Mappe personalizzate: se i punti standard non bastano, cerca superfici
+        // ampie e distribuisce altri pickup sui loro quarti.
+        let mut missing = 6usize.saturating_sub(self.items.iter().filter(|item| item.ammo).count());
+        for brush in &self.map {
+            if missing == 0 { break; }
+            let size = brush.max - brush.min;
+            if brush.ramp || size.x < 160.0 || size.z < 160.0 { continue; }
+            for (fx, fz) in [(0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75)] {
+                if missing == 0 { break; }
+                let top = vec3(brush.min.x + size.x * fx, brush.max.y + 500.0, brush.min.z + size.z * fz);
+                let (f, _) = trace(top, top - vec3(0.0, 600.0, 0.0), vec3(18.0, 0.0, 18.0), &self.map);
+                if f < 1.0 {
+                    let pos = top - vec3(0.0, 600.0 * f, 0.0);
+                    if !self.items.iter().any(|item| item.pos.distance(pos) < 160.0) {
+                        self.items.push(Item { pos, shield: false, ammo: true, wait: 0.0 });
+                        missing -= 1;
+                    }
+                }
+            }
+        }
     }
 
     fn pickups(&mut self) {
