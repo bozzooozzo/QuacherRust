@@ -1033,3 +1033,39 @@ mod map_tests {
         assert!(p.x.abs() < 256.0 && p.z.abs() < 256.0 && p.y > -1.0, "arrivo {p}");
     }
 }
+
+
+#[cfg(test)]
+mod exact_kill_target_tests {
+    use super::*;
+
+    #[test]
+    fn il_target_di_kill_non_puo_essere_superato_da_kill_simultanee() {
+        let mut w = World::new(Mode::Host);
+        w.start = 0.0;
+        w.actors[0].frags = w.limit - 1;
+        w.actors[0].kills = (w.limit - 1) as u32;
+
+        let victim = w.add(false);
+        let i = w.actors.iter().position(|a| a.id == victim).unwrap();
+        w.actors[i].shield = false;
+        w.actors[i].hp = 50;
+        let impact = w.actors[i].body.pos + vec3(0.0, 30.0, 0.0);
+        w.hurt(i, 0, 1000.0, Vec3::ZERO, Some(impact));
+
+        let killer = w.actors.iter().find(|a| a.id == 0).unwrap();
+        assert_eq!(killer.frags, w.limit);
+        assert_eq!(killer.kills, w.limit as u32);
+        assert!(w.over());
+
+        let second = w.add(false);
+        let j = w.actors.iter().position(|a| a.id == second).unwrap();
+        w.actors[j].shield = false;
+        w.actors[j].hp = 50;
+        let impact = w.actors[j].body.pos + vec3(0.0, 30.0, 0.0);
+        w.hurt(j, 0, 1000.0, Vec3::ZERO, Some(impact));
+        let killer = w.actors.iter().find(|a| a.id == 0).unwrap();
+        assert_eq!(killer.frags, w.limit, "il punteggio non deve salire oltre il target");
+        assert_eq!(killer.kills, w.limit as u32, "la scoreboard non deve mostrare una kill extra");
+    }
+}
