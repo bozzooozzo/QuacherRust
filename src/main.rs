@@ -153,6 +153,7 @@ async fn main() {
     let (mut room_code, mut joining, mut ended) = (String::new(), false, None::<f64>);
     let mut parts = fx::Particles::default();
     let (mut last_seq, mut marker, mut notice, mut voting) = (0u32, (0.0f64, false), (0.0f64, String::new()), false);
+    let mut end_vote_opened = false;
     let mut damage_flash = 0.0f32;
 
     let mut spawn_seen = 0;
@@ -725,6 +726,13 @@ async fn main() {
             text(&format!("{}:{:02}", t / 60, t % 60), screen_width() / 2.0 - 30.0, 34.0);
         }
         let over = s.world.over();
+        if over && online && !end_vote_opened {
+            voting = true;
+            voting_category = None;
+            end_vote_opened = true;
+        } else if !over {
+            end_vote_opened = false;
+        }
         if over {
             let since = *ended.get_or_insert(get_time());
             let w = screen_width();
@@ -742,8 +750,8 @@ async fn main() {
                 draw_text(&format!("{}. {who}", i + 1), w / 2.0 - 180.0, y, 28.0, if *id == my_id { GOLD } else { WHITE });
                 draw_text(&format!("{frags}"), w / 2.0 + 150.0, y, 28.0, WHITE);
             }
-            let left = (5.0 - (get_time() - since)).max(0.0).ceil();
-            text(&format!("Nuova partita tra {left}"), w / 2.0 - 130.0, screen_height() - 90.0);
+            let left = (30.0 - (get_time() - since)).max(0.0).ceil();
+            text(&format!("Votazione mappa / nuova partita tra {left}"), w / 2.0 - 210.0, screen_height() - 90.0);
         } else {
             ended = None;
         }
