@@ -34,7 +34,22 @@ const COLORS: [Color; 9] = [
 ];
 
 #[derive(Clone, Copy, PartialEq)]
-enum Tool { Block, RampZ, Spawn, RampX, Booster, Select }
+enum Tool { Block, RampZ, Spawn, RampX, Booster, Select, Prefab }
+
+const PREFABS: [&str; 7] = ["Cassa", "Barile", "Sacchi", "Colonna", "Scala", "Copertura", "Container"];
+fn prefab_records(x: i32, y: i32, z: i32, kind: usize, material: usize) -> Vec<String> {
+    let m = material + 1;
+    let b = |dx: i32, dy: i32, dz: i32, w: i32, h: i32, d: i32, mat: usize| format!("b {} {} {} {} {} {} {}", x+dx, y+dy, z+dz, w, h, d, mat);
+    match kind % PREFABS.len() {
+        0 => vec![b(0,0,0,4,3,4,m), b(0,3,0,4,1,1,m), b(0,3,3,4,1,1,m)],
+        1 => vec![b(1,0,1,2,1,2,7), b(1,1,1,2,2,2,7), b(1,3,1,2,1,2,7)],
+        2 => vec![b(0,0,0,4,1,2,2), b(0,1,0,4,1,2,2), b(0,2,0,4,1,2,2)],
+        3 => vec![b(1,0,1,2,6,2,m), b(0,6,0,4,1,4,m)],
+        4 => vec![b(0,0,0,4,1,2,m), b(1,1,0,3,1,2,m), b(2,2,0,2,1,2,m), b(3,3,0,1,1,2,m)],
+        5 => vec![b(0,0,0,5,1,1,m), b(0,0,4,5,1,1,m), b(0,0,1,1,1,3,m), b(4,0,1,1,1,3,m), b(0,3,0,5,1,5,m)],
+        _ => vec![b(0,0,0,8,1,5,7), b(0,1,0,1,3,5,7), b(7,1,0,1,3,5,7), b(1,1,0,6,3,1,7), b(1,1,4,6,3,1,7), b(1,4,0,6,1,5,7)],
+    }
+}
 
 fn slug(s: &str) -> String {
     let mut out = String::new();
@@ -176,6 +191,7 @@ async fn main() {
         .map(|s| s.trim().to_string()).collect();
     if !maps::validate(&map_text(&items, auto_bounds)) { items.clear(); auto_bounds = false; }
     let mut tool = Tool::Block;
+    let mut prefab_kind = 0usize;
     let mut material = 0usize;
     let mut base = 0i32;
     let mut height = 4i32;
@@ -212,6 +228,8 @@ async fn main() {
         if is_key_pressed(KeyCode::Key4) { tool = Tool::RampX; }
         if is_key_pressed(KeyCode::Key5) { tool = Tool::Booster; }
         if is_key_pressed(KeyCode::Key6) { tool = Tool::Select; }
+        if is_key_pressed(KeyCode::Key7) { tool = Tool::Prefab; }
+        if is_key_pressed(KeyCode::P) { prefab_kind = (prefab_kind + 1) % PREFABS.len(); tool = Tool::Prefab; }
         if is_key_pressed(KeyCode::M) {
             material = (material + 1) % MATERIALS.len();
             if let Some(index) = selected { if let Some(item) = items.get_mut(index) { edit_brush(item, 0, 0, 0, 0, Some(material)); } }
@@ -277,12 +295,14 @@ async fn main() {
                     }).map(|(index, _)| index);
                 }
                 Tool::Spawn => items.push(format!("s {} {}", at.0, at.1)),
+                Tool::Prefab => items.extend(prefab_records(at.0, base, at.1, prefab_kind, material)), 
                 Tool::Booster => {
                     if let Some((x, z)) = booster_start.take() {
                         items.push(format!("j {} {} {} {} {} {}", x, base, z, at.0, base, at.1));
                     } else { booster_start = Some(at); }
                 }
-                _ => start = Some(at),
+                Tool::Block | Tool::RampZ | Tool::RampX => start = Some(at),
+                _ => {},
             }
         }
         if let Some(a) = start {
@@ -375,21 +395,23 @@ async fn main() {
         draw_text(&format!("Mappa: {map_name}"), 26.0, 72.0, 19.0, WHITE);
         draw_text(&format!("Brush: {}  Spawn: {}  Booster: {}", brushes.len(), spawns.len(), pads.len()), 26.0, 98.0, 16.0, LIGHTGRAY);
         draw_text("STRUMENTI", 26.0, 136.0, 17.0, SKYBLUE);
-        for (i, label) in ["1  Blocco", "2  Rampa Z", "3  Spawn", "4  Rampa X", "5  Booster", "6  Seleziona"].iter().enumerate() {
-            let active = matches!((i, tool), (0, Tool::Block) | (1, Tool::RampZ) | (2, Tool::Spawn) | (3, Tool::RampX) | (4, Tool::Booster) | (5, Tool::Select));
+        for (i, label) in ["1  Blocco", "2  Rampa Z", "3  Spawn", "4  Rampa X", "5  Booster", "6  Seleziona", "7  Oggetto prefab"].iter().enumerate() {
+            let active = matches!((i, tool), (0, Tool::Block) | (1, Tool::RampZ) | (2, Tool::Spawn) | (3, Tool::RampX) | (4, Tool::Booster) | (5, Tool::Select) | (6, Tool::Prefab));
             let y = 164.0 + i as f32 * 29.0;
             draw_rectangle(24.0, y - 18.0, 270.0, 25.0, if active { Color::new(0.22, 0.25, 0.29, 1.0) } else { Color::new(0.08, 0.10, 0.13, 1.0) });
             draw_text(label, 34.0, y, 17.0, if active { GOLD } else { WHITE });
         }
-        draw_text("MATERIALI · M per scorrere", 26.0, 334.0, 17.0, SKYBLUE);
+        draw_text("7: oggetto · P: cambia prefab", 26.0, 306.0, 14.0, GOLD);
+        draw_text(&format!("Prefab: {}", PREFABS[prefab_kind]), 26.0, 326.0, 16.0, WHITE);
+        draw_text("MATERIALI · M per scorrere", 26.0, 350.0, 17.0, SKYBLUE);
         for i in 0..MATERIALS.len() {
             let x = 26.0 + (i % 3) as f32 * 88.0;
-            let y = 350.0 + (i / 3) as f32 * 36.0;
+            let y = 366.0 + (i / 3) as f32 * 36.0;
             draw_rectangle(x, y, 22.0, 22.0, COLORS[i]);
             draw_rectangle_lines(x, y, 22.0, 22.0, 1.0, WHITE);
             draw_text(&format!("{}{}", i + 1, if i == material { ">" } else { "" }), x + 28.0, y + 17.0, 15.0, WHITE);
         }
-        draw_text(&format!("Base: {base}   Altezza: {height}"), 26.0, 474.0, 17.0, WHITE);
+        draw_text(&format!("Base: {base}   Altezza: {height}"), 26.0, 490.0, 17.0, WHITE);
         draw_text("Su/Giu: altezza · PagSu/Giu: base", 26.0, 500.0, 14.0, LIGHTGRAY);
         draw_text("Seleziona: 6 · IJKL: sposta · Backspace: elimina", 26.0, 520.0, 13.0, LIGHTGRAY);
         draw_text("M: materiale · altezza/base su oggetto selezionato", 26.0, 542.0, 12.0, LIGHTGRAY);
