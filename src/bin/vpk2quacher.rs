@@ -62,7 +62,8 @@ fn extract_vpk(path: &Path, out: &Path) -> Result<usize,String> {
                 let mut bytes=pre.to_vec();
                 if length>0 {
                     let ap=archive_path(path,archive);
-                    let source=if archive==DIRECTORY_ARCHIVE { &data } else { &fs::read(&ap).map_err(|e| format!("Archivio {}: {e}",ap.display()))? };
+                    let external=if archive==DIRECTORY_ARCHIVE { None } else { Some(fs::read(&ap).map_err(|e| format!("Archivio {}: {e}",ap.display()))?) };
+                    let source: &[u8]=external.as_deref().unwrap_or(&data);
                     let start=if archive==DIRECTORY_ARCHIVE { tree_end.checked_add(offset as usize).ok_or("Offset VPK non valido")? } else { offset as usize };
                     let end=start.checked_add(length as usize).ok_or("Offset VPK non valido")?;
                     bytes.extend_from_slice(source.get(start..end).ok_or("Entry VPK fuori dai limiti")?);
