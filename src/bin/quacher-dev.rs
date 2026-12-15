@@ -9,12 +9,54 @@ use std::path::{Path, PathBuf};
 
 fn window_conf() -> Conf {
     Conf {
-        window_title: "Quacher Developer · Map Workshop".to_string(),
+        window_title: "Quacher Dev Studio · Developer Preview".to_string(),
         window_width: 1440,
         window_height: 900,
         window_resizable: true,
         ..Default::default()
     }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Workspace { Map, Assets, Materials, Characters, Animations }
+
+const WORKSPACES: [(&str, &str); 5] = [
+    ("F1  MAPPE", "Mappe"), ("F2  ASSET", "Asset"), ("F3  MATERIALI", "Materiali"),
+    ("F4  PERSONAGGI", "Personaggi"), ("F5  ANIMAZIONI", "Animazioni"),
+];
+
+fn draw_studio_tabs(active: Workspace) {
+    let tabs = [Workspace::Map, Workspace::Assets, Workspace::Materials, Workspace::Characters, Workspace::Animations];
+    draw_rectangle(0.0, 0.0, screen_width(), 58.0, Color::new(0.025, 0.032, 0.045, 0.98));
+    draw_text("QUACHER DEV STUDIO", 18.0, 36.0, 20.0, GOLD);
+    for (i, ((label, _), tab)) in WORKSPACES.iter().zip(tabs).enumerate() {
+        let x = 270.0 + i as f32 * 174.0;
+        let selected = active == tab;
+        draw_rectangle(x, 10.0, 164.0, 38.0, if selected { Color::new(0.20, 0.24, 0.29, 1.0) } else { Color::new(0.07, 0.09, 0.12, 1.0) });
+        draw_rectangle_lines(x, 10.0, 164.0, 38.0, 1.0, if selected { GOLD } else { Color::new(0.22, 0.27, 0.33, 1.0) });
+        draw_text(label, x + 10.0, 35.0, 15.0, if selected { GOLD } else { LIGHTGRAY });
+    }
+}
+
+fn draw_workspace_preview(workspace: Workspace) {
+    let (title, subtitle, status, rows): (&str, &str, &str, [&str; 4]) = match workspace {
+        Workspace::Assets => ("ASSET LIBRARY", "Importazione e gestione dei modelli 3D del gioco.", "In preparazione · glTF 2.0 / GLB · anteprima mesh e dipendenze", ["Modelli personaggi e props", "Armi e componenti", "Texture e mappe normal", "Importazione, validazione e cache"]),
+        Workspace::Materials => ("MATERIAL WORKSHOP", "Libreria condivisa dei materiali PBR.", "In preparazione · metallic / roughness / normal / occlusion", ["Base color e texture", "Metallic e roughness", "Normal e ambient occlusion", "Emissive, alpha e preview"]),
+        Workspace::Characters => ("CHARACTER WORKSHOP", "Costruzione e anteprima dei personaggi realistici.", "Prima priorità grafica · rig umanoide e silhouette FPS", ["Modello e parti equipaggiamento", "Scheletro e punti di attacco", "Materiali e varianti", "Preview in terza e prima persona"]),
+        Workspace::Animations => ("ANIMATION WORKSHOP", "Timeline e stati di animazione del personaggio.", "In preparazione · clip glTF, blending e livelli animazione", ["Idle, walk e run", "Salto, atterraggio e hit reaction", "Mira, fuoco e ricarica", "Preview sincronizzata con il gioco"]),
+        Workspace::Map => ("MAP WORKSHOP", "", "", ["", "", "", ""]),
+    };
+    clear_background(Color::new(0.045, 0.055, 0.072, 1.0));
+    draw_text(title, 72.0, 150.0, 34.0, GOLD);
+    draw_text(subtitle, 72.0, 190.0, 21.0, WHITE);
+    draw_rectangle(72.0, 225.0, screen_width() - 144.0, 1.0, Color::new(0.28, 0.34, 0.42, 1.0));
+    for (i, row) in rows.iter().enumerate() {
+        let y = 280.0 + i as f32 * 68.0;
+        draw_rectangle(72.0, y - 28.0, (screen_width() - 144.0).min(760.0), 48.0, Color::new(0.075, 0.09, 0.115, 1.0));
+        draw_text(row, 94.0, y + 2.0, 19.0, LIGHTGRAY);
+    }
+    draw_text(status, 72.0, screen_height() - 54.0, 17.0, SKYBLUE);
+    draw_text("Le aree condivideranno progetto, libreria asset e renderer.", 72.0, screen_height() - 26.0, 14.0, GRAY);
 }
 
 const MATERIALS: [&str; 9] = [
@@ -204,8 +246,26 @@ async fn main() {
     let mut top_view = false;
     let mut status = "Pronto · Ctrl+S salva, F5 esporta, F6 prova nel gioco".to_string();
     let mut status_until = 0.0f64;
+    let mut workspace = Workspace::Map;
 
     loop {
+        if is_key_pressed(KeyCode::F1) { workspace = Workspace::Map; }
+        if is_key_pressed(KeyCode::F2) { workspace = Workspace::Assets; }
+        if is_key_pressed(KeyCode::F3) { workspace = Workspace::Materials; }
+        if is_key_pressed(KeyCode::F4) { workspace = Workspace::Characters; }
+        if is_key_pressed(KeyCode::F5) { workspace = Workspace::Animations; }
+        let tab_mouse = mouse_position();
+        if is_mouse_button_pressed(MouseButton::Left) && tab_mouse.1 >= 8.0 && tab_mouse.1 <= 52.0 {
+            let index = ((tab_mouse.0 - 270.0) / 174.0).floor() as i32;
+            workspace = match index { 0 => Workspace::Map, 1 => Workspace::Assets, 2 => Workspace::Materials, 3 => Workspace::Characters, 4 => Workspace::Animations, _ => workspace };
+        }
+        if workspace != Workspace::Map {
+            draw_workspace_preview(workspace);
+            draw_studio_tabs(workspace);
+            last_mouse = mouse_position();
+            next_frame().await;
+            continue;
+        }
         let map_string = map_text(&items, auto_bounds);
         let (brushes, spawns, pads) = maps::parse(&map_string);
         let mouse = mouse_position();
@@ -281,7 +341,7 @@ async fn main() {
         let grid_at = world_at.map(|p| (grid_coord(p.x), grid_coord(p.z)));
         // La sidebar è una zona UI: non deve piazzare blocchi quando si cliccano
         // le etichette dei tool o dei materiali.
-        let inside = mouse.0 > 320.0 && grid_at.map(|(x, z)| x.abs() <= 224 && z.abs() <= 224).unwrap_or(false);
+        let inside = mouse.0 > 320.0 && mouse.1 > 60.0 && grid_at.map(|(x, z)| x.abs() <= 224 && z.abs() <= 224).unwrap_or(false);
 
         if inside && is_mouse_button_pressed(MouseButton::Left) {
             let at = grid_at.unwrap();
@@ -390,7 +450,7 @@ async fn main() {
         set_default_camera();
 
         panel(12.0, 12.0, 300.0, screen_height() - 24.0);
-        draw_text("QUACHER · MAP WORKSHOP", 26.0, 42.0, 24.0, GOLD);
+        draw_text("MAP WORKSPACE", 26.0, 42.0, 22.0, GOLD);
         draw_text(&format!("Mappa: {map_name}"), 26.0, 72.0, 19.0, WHITE);
         draw_text(&format!("Brush: {}  Spawn: {}  Booster: {}", brushes.len(), spawns.len(), pads.len()), 26.0, 98.0, 16.0, LIGHTGRAY);
         draw_text("STRUMENTI", 26.0, 136.0, 17.0, SKYBLUE);
@@ -425,6 +485,7 @@ async fn main() {
             draw_text(&status, 330.0, screen_height() - 22.0, 17.0, GREEN);
         }
         draw_text("Click sinistro: crea · Click destro: ruota / elimina da vista dall'alto", 330.0, 28.0, 16.0, WHITE);
+        draw_studio_tabs(workspace);
 
         last_mouse = mouse;
         next_frame().await;
