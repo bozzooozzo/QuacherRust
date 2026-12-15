@@ -931,6 +931,8 @@ mod map_tests {
     #[test]
     fn pickup_munizioni_rifornisce_le_riserve() {
         let mut w = World::new(Mode::Host);
+        assert!(w.items.iter().filter(|item| item.ammo).count() >= 6, "servono almeno sei pickup munizioni");
+        assert_eq!(HANDICAP_NAMES.len(), 10, "roulette: tre handicap esistenti più sei nuovi e nessuno");
         let item = w.items.iter().position(|item| item.ammo).expect("pickup munizioni");
         let pos = w.items[item].pos;
         w.actors[0].body.pos = pos;
