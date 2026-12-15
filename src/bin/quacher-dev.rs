@@ -34,7 +34,7 @@ const COLORS: [Color; 9] = [
 ];
 
 #[derive(Clone, Copy, PartialEq)]
-enum Tool { Block, RampZ, Spawn, RampX, Booster }
+enum Tool { Block, RampZ, Spawn, RampX, Booster, Select }
 
 fn slug(s: &str) -> String {
     let mut out = String::new();
@@ -125,6 +125,21 @@ fn panel(x: f32, y: f32, w: f32, h: f32) {
     draw_rectangle_lines(x, y, w, h, 1.0, Color::new(0.30, 0.36, 0.43, 1.0));
 }
 
+fn edit_brush(item: &mut String, dx: i32, dy: i32, dz: i32, dh: i32, material: Option<usize>) {
+    let mut parts: Vec<String> = item.split_whitespace().map(str::to_string).collect();
+    if parts.len() < 7 || !matches!(parts.first().map(String::as_str), Some("b" | "r" | "q")) { return; }
+    for (index, delta) in [(1, dx), (2, dy), (3, dz), (5, dh)] {
+        if delta != 0 {
+            if let Ok(value) = parts[index].parse::<i32>() { parts[index] = (value + delta).clamp(-224, 448).to_string(); }
+        }
+    }
+    if let Some(material) = material {
+        if parts.len() == 7 { parts.push((material + 1).to_string()); }
+        else { parts[7] = (material + 1).to_string(); }
+    }
+    *item = parts.join(" ");
+}
+
 fn save_file(path: &Path, items: &[String], auto_bounds: bool) -> Result<(), String> {
     let text = map_text(items, auto_bounds);
     if !maps::validate(&text) { return Err("La mappa non supera la validazione del formato .map".into()); }
@@ -163,6 +178,7 @@ async fn main() {
     let mut height = 4i32;
     let mut start: Option<(i32, i32)> = None;
     let mut booster_start: Option<(i32, i32)> = None;
+    let mut selected: Option<usize> = None;
     let (mut yaw, mut pitch, mut distance) = (0.82f32, 0.62f32, 1850.0f32);
     let mut target = vec3(0.0, 0.0, 0.0);
     let mut last_mouse = mouse_position();
@@ -192,14 +208,38 @@ async fn main() {
         if is_key_pressed(KeyCode::Key3) { tool = Tool::Spawn; }
         if is_key_pressed(KeyCode::Key4) { tool = Tool::RampX; }
         if is_key_pressed(KeyCode::Key5) { tool = Tool::Booster; }
-        if is_key_pressed(KeyCode::M) { material = (material + 1) % MATERIALS.len(); }
-        if is_key_pressed(KeyCode::Up) { height = (height + 1).clamp(1, 32); }
-        if is_key_pressed(KeyCode::Down) { height = (height - 1).clamp(1, 32); }
-        if is_key_pressed(KeyCode::PageUp) { base = (base + 1).clamp(-224, 224); }
-        if is_key_pressed(KeyCode::PageDown) { base = (base - 1).clamp(-224, 224); }
+        if is_key_pressed(KeyCode::Key6) { tool = Tool::Select; }
+        if is_key_pressed(KeyCode::M) {
+            material = (material + 1) % MATERIALS.len();
+            if let Some(index) = selected { if let Some(item) = items.get_mut(index) { edit_brush(item, 0, 0, 0, 0, Some(material)); } }
+        }
+        if is_key_pressed(KeyCode::Up) {
+            if let Some(index) = selected { if let Some(item) = items.get_mut(index) { edit_brush(item, 0, 0, 0, 1, None); } }
+            else { height = (height + 1).clamp(1, 32); }
+        }
+        if is_key_pressed(KeyCode::Down) {
+            if let Some(index) = selected { if let Some(item) = items.get_mut(index) { edit_brush(item, 0, 0, 0, -1, None); } }
+            else { height = (height - 1).clamp(1, 32); }
+        }
+        if is_key_pressed(KeyCode::PageUp) {
+            if let Some(index) = selected { if let Some(item) = items.get_mut(index) { edit_brush(item, 0, 1, 0, 0, None); } }
+            else { base = (base + 1).clamp(-224, 224); }
+        }
+        if is_key_pressed(KeyCode::PageDown) {
+            if let Some(index) = selected { if let Some(item) = items.get_mut(index) { edit_brush(item, 0, -1, 0, 0, None); } }
+            else { base = (base - 1).clamp(-224, 224); }
+        }
+        if let Some(index) = selected {
+            if is_key_pressed(KeyCode::J) { if let Some(item) = items.get_mut(index) { edit_brush(item, -1, 0, 0, 0, None); } }
+            if is_key_pressed(KeyCode::L) { if let Some(item) = items.get_mut(index) { edit_brush(item, 1, 0, 0, 0, None); } }
+            if is_key_pressed(KeyCode::I) { if let Some(item) = items.get_mut(index) { edit_brush(item, 0, 0, -1, 0, None); } }
+            if is_key_pressed(KeyCode::K) { if let Some(item) = items.get_mut(index) { edit_brush(item, 0, 0, 1, 0, None); } }
+            if is_key_pressed(KeyCode::Backspace) { if index < items.len() { items.remove(index); } selected = None; }
+        }
         if is_key_pressed(KeyCode::V) { top_view = !top_view; pitch = if top_view { 1.48 } else { 0.62 }; }
         if is_key_pressed(KeyCode::Z) && (is_key_down(KeyCode::LeftControl) || is_key_down(KeyCode::RightControl)) {
             items.pop();
+            selected = None;
         }
         if is_key_pressed(KeyCode::N) { map_name = format!("{}-edit", map_name); }
 
@@ -223,6 +263,13 @@ async fn main() {
         if inside && is_mouse_button_pressed(MouseButton::Left) {
             let at = grid_at.unwrap();
             match tool {
+                Tool::Select => {
+                    selected = items.iter().enumerate().rev().find(|(_, item)| {
+                        let p: Vec<f32> = item.split_whitespace().skip(1).filter_map(|v| v.parse().ok()).collect();
+                        p.len() >= 6 && at.0 as f32 >= p[0] && at.0 as f32 <= p[0] + p[3]
+                            && at.1 as f32 >= p[2] && at.1 as f32 <= p[2] + p[5]
+                    }).map(|(index, _)| index);
+                }
                 Tool::Spawn => items.push(format!("s {} {}", at.0, at.1)),
                 Tool::Booster => {
                     if let Some((x, z)) = booster_start.take() {
@@ -294,6 +341,16 @@ async fn main() {
         set_camera(&camera);
         draw_grid();
         draw_map(&brushes, &spawns, &pads);
+        if let Some(index) = selected {
+            if let Some(item) = items.get(index) {
+                let p: Vec<f32> = item.split_whitespace().skip(1).filter_map(|v| v.parse().ok()).collect();
+                if p.len() >= 6 {
+                    let center = vec3((p[0] + p[3] * 0.5) * 32.0, (p[1] + p[4] * 0.5) * 32.0, (p[2] + p[5] * 0.5) * 32.0);
+                    let size = vec3(p[3] * 32.0, p[4] * 32.0, p[5] * 32.0);
+                    draw_cube_wires(center, size + Vec3::splat(3.0), GOLD);
+                }
+            }
+        }
         if let Some((x, z)) = grid_at.filter(|_| inside) {
             let p = vec3(x as f32 * 32.0, base as f32 * 32.0 + 2.0, z as f32 * 32.0);
             draw_sphere(p, 7.0, None, YELLOW);
@@ -312,11 +369,11 @@ async fn main() {
         draw_text(&format!("Mappa: {map_name}"), 26.0, 72.0, 19.0, WHITE);
         draw_text(&format!("Brush: {}  Spawn: {}  Booster: {}", brushes.len(), spawns.len(), pads.len()), 26.0, 98.0, 16.0, LIGHTGRAY);
         draw_text("STRUMENTI", 26.0, 136.0, 17.0, SKYBLUE);
-        for (i, label) in ["1  Blocco", "2  Rampa Z", "3  Spawn", "4  Rampa X", "5  Booster"].iter().enumerate() {
-            let selected = matches!((i, tool), (0, Tool::Block) | (1, Tool::RampZ) | (2, Tool::Spawn) | (3, Tool::RampX) | (4, Tool::Booster));
+        for (i, label) in ["1  Blocco", "2  Rampa Z", "3  Spawn", "4  Rampa X", "5  Booster", "6  Seleziona"].iter().enumerate() {
+            let active = matches!((i, tool), (0, Tool::Block) | (1, Tool::RampZ) | (2, Tool::Spawn) | (3, Tool::RampX) | (4, Tool::Booster) | (5, Tool::Select));
             let y = 164.0 + i as f32 * 29.0;
             draw_rectangle(24.0, y - 18.0, 270.0, 25.0, if selected { Color::new(0.22, 0.25, 0.29, 1.0) } else { Color::new(0.08, 0.10, 0.13, 1.0) });
-            draw_text(label, 34.0, y, 17.0, if selected { GOLD } else { WHITE });
+            draw_text(label, 34.0, y, 17.0, if active { GOLD } else { WHITE });
         }
         draw_text("MATERIALI · M per scorrere", 26.0, 334.0, 17.0, SKYBLUE);
         for i in 0..MATERIALS.len() {
@@ -328,6 +385,8 @@ async fn main() {
         }
         draw_text(&format!("Base: {base}   Altezza: {height}"), 26.0, 474.0, 17.0, WHITE);
         draw_text("Su/Giu: altezza · PagSu/Giu: base", 26.0, 500.0, 14.0, LIGHTGRAY);
+        draw_text("Seleziona: 6 · IJKL: sposta · Backspace: elimina", 26.0, 520.0, 14.0, LIGHTGRAY);
+        draw_text("M: materiale · altezza/base su oggetto selezionato", 26.0, 542.0, 13.0, LIGHTGRAY);
         draw_text("Mouse destro: ruota · Shift+destro: elimina", 26.0, 532.0, 14.0, LIGHTGRAY);
         draw_text("WASD: sposta · Q/E: quota", 26.0, 554.0, 14.0, LIGHTGRAY);
         draw_text("Rotella: zoom · V: vista dall'alto", 26.0, 576.0, 14.0, LIGHTGRAY);
