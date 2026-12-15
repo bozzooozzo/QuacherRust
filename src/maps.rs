@@ -144,6 +144,16 @@ pub fn category(name: &str) -> &'static str {
     else { "Arena" }
 }
 
+/// Slug condiviso con quacher-dev per associare gli override ai nomi mappa.
+fn map_slug(name: &str) -> String {
+    let mut slug = String::new();
+    for c in name.chars() {
+        if c.is_ascii_alphanumeric() { slug.push(c.to_ascii_lowercase()); }
+        else if !slug.ends_with('-') { slug.push('-'); }
+    }
+    slug.trim_matches('-').to_string()
+}
+
 /// Mappe integrate più quelle salvate dall'editor.
 fn scale_map_text(text: &str, factor: f32) -> String {
     text.split(';').map(|record| {
@@ -168,11 +178,8 @@ fn scale_map_text(text: &str, factor: f32) -> String {
 pub fn all() -> Vec<(String, String)> {
     let mut v: Vec<_> = BUILTIN.iter().map(|(n, t)| {
         let name = n.to_string();
-        let slug: String = n.chars().filter_map(|c| {
-            if c.is_ascii_alphanumeric() { Some(c.to_ascii_lowercase()) }
-            else if c.is_whitespace() { Some('-') } else { None }
-        }).collect();
-        let override_path = format!("maps/overrides/{}.map", slug.trim_matches('-'));
+        let slug = map_slug(n);
+        let override_path = format!("maps/overrides/{slug}.map");
         // Gli override sono già esportati nelle coordinate definitive: non vanno
         // riscalati una seconda volta come le mappe Arena/Sandbox integrate.
         let text = std::fs::read_to_string(&override_path).ok()
@@ -194,6 +201,7 @@ pub fn all() -> Vec<(String, String)> {
             let path = entry.path();
             if path.extension().and_then(|e| e.to_str()) != Some("map") { continue; }
             let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else { continue; };
+            if BUILTIN.iter().any(|(builtin, _)| map_slug(builtin) == stem) { continue; }
             let name = format!("Custom {}", stem);
             if v.iter().any(|(existing, _)| existing == &name) { continue; }
             if let Ok(text) = std::fs::read_to_string(&path) {
@@ -206,6 +214,13 @@ pub fn all() -> Vec<(String, String)> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn slug_override_corrisponde_anche_ai_nomi_con_parentesi() {
+        assert_eq!(super::map_slug("Casa (CQB)"), "casa-cqb");
+        assert_eq!(super::map_slug("Ponte Rotto (vuoto)"), "ponte-rotto-vuoto");
+        assert_eq!(super::map_slug("Distretto (competitiva)"), "distretto-competitiva");
+    }
+
     #[test]
     fn validazione_mappa_rifiuta_input_malformati() {
         assert!(super::validate("v;b -54 0 -54 108 1 108;s 0 0"));
