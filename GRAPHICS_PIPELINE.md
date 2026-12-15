@@ -34,7 +34,11 @@ The current renderer is heavily procedural and immediate-mode. Its custom OBJ pa
 
 ### Version policy
 
-Do not blindly select a version from an old tutorial. During the first spike, select the current stable Bevy release that works with the project's pinned Rust toolchain and required desktop targets. Pin the exact Bevy version and commit the lockfile. Avoid floating dependency versions in release builds.
+- Initial pinned version: **Bevy 0.20.1** (`=0.20.1`), the latest stable release selected for this spike.
+- Use the stable Rust toolchain and keep it current; Bevy's MSRV tracks recent stable Rust.
+- Keep Bevy's features explicit and minimal for the first 3D desktop slice (`3d` and `default_platform`). Add UI/audio/import extras only when the corresponding subsystem is migrated.
+- Keep the dependency pinned exactly and commit the resolved Cargo.lock as part of the dependency baseline. Do not float versions in release builds.
+- Re-evaluate the pin only at a deliberate engine-upgrade milestone, with Windows and Linux builds.
 
 ## 3. Current project baseline and migration boundary
 
@@ -276,9 +280,10 @@ The existing Map Workshop must be integrated as the Map workspace, not discarded
 
 - Keep the current Macroquad game runnable.
 - Record baseline build/test status and representative CPU/GPU frame times.
-- Select and pin a stable Bevy release compatible with the project's Rust toolchain and Windows/Linux targets.
-- Add a minimal Bevy desktop executable as a separate binary; do not replace the default game binary yet.
-- Verify window creation, input, asset loading and a simple 3D scene on Windows and Linux.
+- Pin Bevy 0.20.1 with the explicit `3d` and `default_platform` feature set; use current stable Rust.
+- Add `src/bin/quacher_bevy.rs` as a minimal, separate Bevy desktop executable with a camera, lit ground plane and test block.
+- Keep `quacher` as Cargo's default executable; do not replace or package the Bevy prototype as the public game.
+- Build the Bevy prototype in both Windows and Linux CI jobs. Validate actual window launch on desktop before declaring the spike complete.
 
 Exit criteria: both legacy and Bevy binaries compile; the Bevy binary opens a scene on both desktop targets; dependency versions are locked.
 
