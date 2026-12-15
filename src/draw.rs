@@ -716,8 +716,8 @@ pub fn menu(ip: &str, error: &str, player_name: &str) -> Option<usize> {
     draw_circle(tag_x + 19.0, 47.0, 5.0, LIME);
     draw_text(name, tag_x + 32.0, 54.0, 20.0, WHITE);
 
-    let labels = ["Pratica", "Deathmatch FFA", "Handicap Roulette", "Ospita partita", "Entra con codice", "Impostazioni", "Esci"];
-    let choices = [0, 1, 7, 2, 3, 5, 6];
+    let labels = ["Pratica", "Deathmatch FFA", "Handicap Roulette", "Siege CQB", "Ospita partita", "Entra con codice", "Impostazioni", "Esci"];
+    let choices = [0, 1, 7, 8, 2, 3, 5, 6];
     let mut chosen = None;
     let button_w = panel_w - 42.0;
     let start_y = panel_y + 26.0;
