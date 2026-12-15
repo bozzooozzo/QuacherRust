@@ -417,7 +417,8 @@ async fn main() {
         set.auto_hop ^= !profile.open && is_key_pressed(KeyCode::H) && !set.keys.contains(&KeyCode::H);
         let auto_hop = set.auto_hop;
         let online = s.server.is_some() || s.client.is_some();
-        if let Some(i) = s.server.as_mut().and_then(|sv| sv.winner()) {
+        if s.world.over() {
+            if let Some(i) = s.server.as_mut().and_then(|sv| sv.winner()) {
             if let Some((_, text)) = maps::all().get(i) {
                 s.world.load(text);
                 for actor in &mut s.world.actors {
@@ -432,6 +433,7 @@ async fn main() {
                 end_vote_opened = false;
                 grabbed = true;
                 grab(true);
+            }
             }
         }
         // Stanza: annuncio il mio indirizzo e ricevo quello degli altri.

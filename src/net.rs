@@ -420,6 +420,7 @@ impl Client {
                 if text != w.text {
                     w.load(&text);
                     self.spawn = 0;
+                    self.vote = 0.0;
                 }
                 continue;
             }
