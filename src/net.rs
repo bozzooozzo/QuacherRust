@@ -246,9 +246,23 @@ impl Server {
     /// Mappa scelta dalla maggioranza dei giocatori umani, se c'è.
     pub fn winner(&mut self) -> Option<usize> {
         let humans = self.clients.len() + 1;
-        let win = self.votes.values().copied().find(|m| self.votes.values().filter(|v| *v == m).count() * 2 > humans)?;
-        self.votes.clear();
-        Some(win)
+        if self.votes.is_empty() { return None; }
+        let mut counts = std::collections::HashMap::<usize, usize>::new();
+        for &map in self.votes.values() { *counts.entry(map).or_default() += 1; }
+        let highest = counts.values().copied().max().unwrap_or(0);
+        let leaders: Vec<usize> = counts.iter().filter_map(|(&map, &count)| (count == highest).then_some(map)).collect();
+        let majority = highest * 2 > humans;
+        // In caso di parità si decide casualmente solo dopo che tutti i giocatori attivi hanno votato.
+        let all_voted = self.votes.len() >= humans;
+        let win = if majority {
+            leaders.first().copied()
+        } else if all_voted && !leaders.is_empty() {
+            Some(leaders[macroquad::rand::gen_range(0, leaders.len())])
+        } else {
+            None
+        };
+        if win.is_some() { self.votes.clear(); }
+        win
     }
 
     pub fn send(&mut self, w: &World) {
