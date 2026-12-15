@@ -44,29 +44,40 @@ pub fn backdrop() {
 
 /// Pannello scuro con bordo accentato.
 pub fn panel(x: f32, y: f32, w: f32, h: f32) {
-    draw_rectangle(x + 4.0, y + 5.0, w, h, Color::new(0.0, 0.0, 0.0, 0.32));
-    draw_rectangle(x, y, w, h, Color::new(0.025, 0.035, 0.065, 0.94));
-    draw_rectangle(x, y, w, 2.0, ORANGE);
-    draw_rectangle_lines(x, y, w, h, 1.0, Color::new(0.9, 0.55, 0.22, 0.28));
+    draw_rectangle(x + 7.0, y + 9.0, w, h, Color::new(0.0, 0.0, 0.0, 0.42));
+    draw_rectangle(x, y, w, h, Color::new(0.018, 0.027, 0.05, 0.96));
+    draw_rectangle(x + 1.0, y + 1.0, w - 2.0, 38.0, Color::new(0.08, 0.10, 0.15, 0.55));
+    draw_rectangle(x, y, w, 3.0, ORANGE);
+    draw_rectangle(x, y + 3.0, 3.0, h - 6.0, Color::new(0.95, 0.38, 0.10, 0.65));
+    draw_rectangle_lines(x, y, w, h, 1.0, Color::new(0.95, 0.55, 0.22, 0.34));
+    draw_line(x + 18.0, y + 44.0, x + w - 18.0, y + 44.0, 1.0, Color::new(0.75, 0.82, 0.95, 0.12));
 }
 
 pub fn button(label: &str, x: f32, y: f32, w: f32) -> bool {
-    let r = Rect::new(x, y, w, 48.0);
+    let h = 48.0;
+    let r = Rect::new(x, y, w, h);
     let index = NAV_INDEX.with(|v| { let n = v.get(); v.set(n + 1); n });
     NAV_COUNT.with(|v| v.set(v.get().max(index + 1)));
     let focused = PAD_NAV.with(Cell::get) && NAV_SELECTED.with(|v| v.get() == index);
-    let over = r.contains(mouse_position().into()) || focused;
-    let dx = if over { 3.0 } else { 0.0 };
-    let fill = if over { Color::new(0.82, 0.36, 0.08, 0.98) } else { Color::new(0.075, 0.095, 0.145, 0.96) };
-    draw_rectangle(x + 3.0, y + 4.0, w, 48.0, Color::new(0.0, 0.0, 0.0, 0.42));
-    draw_rectangle(x + dx, y, w, 48.0, fill);
-    draw_rectangle(x + dx, y, 4.0, 48.0, ORANGE);
-    draw_rectangle(x + dx, y, w, 1.0, Color::new(1.0, 1.0, 1.0, 0.16));
-    let font_size = if w < 115.0 { 22 } else { 25 };
+    let mouse_over = r.contains(mouse_position().into());
+    let over = mouse_over || focused;
+    let press = mouse_over && is_mouse_button_pressed(MouseButton::Left)
+        || focused && NAV_CONFIRM.with(|v| { let yes = v.get(); v.set(false); yes });
+    let accent = if over { Color::new(1.0, 0.56, 0.20, 1.0) } else { ORANGE };
+    let fill = if over { Color::new(0.17, 0.105, 0.075, 0.99) } else { Color::new(0.045, 0.062, 0.095, 0.98) };
+    draw_rectangle(x + 3.0, y + 5.0, w, h, Color::new(0.0, 0.0, 0.0, 0.40));
+    draw_rectangle(x, y, w, h, fill);
+    draw_rectangle(x, y, 3.0, h, accent);
+    draw_rectangle(x + 3.0, y, w - 3.0, 1.0, Color::new(1.0, 1.0, 1.0, if over { 0.22 } else { 0.08 }));
+    if over {
+        draw_rectangle(x + 3.0, y + h - 2.0, w - 3.0, 2.0, Color::new(1.0, 0.48, 0.14, 0.7));
+        draw_circle(x + 17.0, y + h * 0.5, 3.0, accent);
+    }
+    let font_size = if w < 115.0 { 21 } else { 23 };
     let size = measure_text(label, None, font_size, 1.0);
-    let tx = x + dx + ((w - size.width) / 2.0).max(8.0);
-    draw_text(label, tx, y + 31.0, font_size as f32, WHITE);
-    (r.contains(mouse_position().into()) && is_mouse_button_pressed(MouseButton::Left)) || (focused && NAV_CONFIRM.with(|v| { let yes = v.get(); v.set(false); yes }))
+    let tx = x + (w - size.width) * 0.5;
+    draw_text(label, tx, y + 30.0, font_size as f32, if over { WHITE } else { Color::new(0.88, 0.91, 0.97, 1.0) });
+    press
 }
 
 pub const ACTIONS: [&str; 6] = ["Avanti", "Indietro", "Sinistra", "Destra", "Salto", "Ultima arma"];
