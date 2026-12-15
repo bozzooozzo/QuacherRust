@@ -577,7 +577,7 @@ async fn main() {
             let m = Mat4::from_translation(item.pos + vec3(0.0, 28.0 + bob, 0.0)) * spin;
             if item.ammo {
                 draw_sphere(item.pos + vec3(0.0, 30.0 + bob, 0.0), 25.0, None, Color::new(1.0, 0.68, 0.08, 0.16));
-                draw_line_3d(item.pos + vec3(0.0, 5.0, 0.0), item.pos + vec3(0.0, 92.0 + bob, 0.0), 3.0, GOLD);
+                draw_line_3d(item.pos + vec3(0.0, 5.0, 0.0), item.pos + vec3(0.0, 92.0 + bob, 0.0), GOLD);
                 draw::cuboid(m, Vec3::ZERO, vec3(28.0, 24.0, 24.0), GOLD);
                 draw::cuboid(m, Vec3::ZERO, vec3(11.0, 28.0, 28.0), DARKGREEN);
                 draw::cuboid(m, Vec3::ZERO, vec3(30.0, 5.0, 5.0), WHITE);
