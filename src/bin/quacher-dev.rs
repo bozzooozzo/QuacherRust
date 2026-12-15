@@ -128,10 +128,13 @@ fn panel(x: f32, y: f32, w: f32, h: f32) {
 fn edit_brush(item: &mut String, dx: i32, dy: i32, dz: i32, dh: i32, material: Option<usize>) {
     let mut parts: Vec<String> = item.split_whitespace().map(str::to_string).collect();
     if parts.len() < 7 || !matches!(parts.first().map(String::as_str), Some("b" | "r" | "q")) { return; }
-    for (index, delta) in [(1, dx), (2, dy), (3, dz), (5, dh)] {
+    for (index, delta) in [(1, dx), (2, dy), (3, dz)] {
         if delta != 0 {
-            if let Ok(value) = parts[index].parse::<i32>() { parts[index] = (value + delta).clamp(-224, 448).to_string(); }
+            if let Ok(value) = parts[index].parse::<i32>() { parts[index] = (value + delta).clamp(-224, 224).to_string(); }
         }
+    }
+    if dh != 0 {
+        if let Ok(value) = parts[5].parse::<i32>() { parts[5] = (value + dh).clamp(1, 448).to_string(); }
     }
     if let Some(material) = material {
         if parts.len() == 7 { parts.push((material + 1).to_string()); }
@@ -265,8 +268,9 @@ async fn main() {
             match tool {
                 Tool::Select => {
                     selected = items.iter().enumerate().rev().find(|(_, item)| {
+                        let kind = item.split_whitespace().next();
                         let p: Vec<f32> = item.split_whitespace().skip(1).filter_map(|v| v.parse().ok()).collect();
-                        p.len() >= 6 && at.0 as f32 >= p[0] && at.0 as f32 <= p[0] + p[3]
+                        matches!(kind, Some("b" | "r" | "q")) && p.len() >= 6 && at.0 as f32 >= p[0] && at.0 as f32 <= p[0] + p[3]
                             && at.1 as f32 >= p[2] && at.1 as f32 <= p[2] + p[5]
                     }).map(|(index, _)| index);
                 }
@@ -301,7 +305,7 @@ async fn main() {
                 p.len() >= 6 && x as f32 >= p[0] && x as f32 <= p[0] + p[3]
                     && z as f32 >= p[2] && z as f32 <= p[2] + p[5]
             });
-            if let Some(i) = hit { items.remove(i); }
+            if let Some(i) = hit { items.remove(i); selected = None; }
         }
 
         if is_key_pressed(KeyCode::S) && is_key_down(KeyCode::LeftControl) {
