@@ -30,3 +30,14 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Test
         run: cargo test --all-targets
+      - name: Build Windows test executable
+        run: cargo build --release --bin launcher
+      - name: Upload Windows test build
+        uses: actions/upload-artifact@v4
+        with:
+          name: Quacher-Windows-test-build
+          path: |
+            target/release/launcher.exe
+            assets/models/LEGGIMI.txt
+          if-no-files-found: error
+          retention-days: 14
