@@ -213,6 +213,10 @@ fn gun(m: Mat4, w: usize, flash: f32) {
             b(-8.1, 0.4, 8.0, 4.0, 1.4, 1.4, STEEL);
             b(8.1, 0.4, 8.0, 4.0, 1.4, 1.4, STEEL);
             b(0.0, 2.0, 8.0, 1.4, 1.3, 3.0, GOLD);
+            // Impugnatura fasciata, rivetti della testa e filo di taglio.
+            for z in [-6.0, -3.0, 0.0, 3.0, 6.0] { b(0.0, -0.5, z, 2.35, 0.28, 0.55, BROWN); }
+            for x in [-4.5, 4.5] { bolt(x, 0.45, 8.0, CHROME); }
+            b(0.0, 2.15, 9.65, 0.35, 0.25, 1.0, WHITE);
             return;
         }
         // SCHIOPPO: fucile a pompa classico con calcio, astina mobile e mirino.
@@ -228,6 +232,11 @@ fn gun(m: Mat4, w: usize, flash: f32) {
             grip(0.0, -4.0, -1.0);
             rail(0.0, 2.3, 1.0, 5.0);
             bolt(-1.9, 0.0, -2.0, CHROME);
+            // Piastra del castello, finestrella d'espulsione e fascetta sul serbatoio.
+            b(2.05, 0.25, -1.0, 0.22, 1.7, 3.0, CHROME);
+            b(2.18, 0.35, -1.0, 0.12, 0.85, 1.7, BLACK);
+            for z in [-2.0, 1.0, 4.0, 7.0] { b(0.0, -3.15, z, 3.55, 0.22, 0.35, DARK); }
+            for x in [-1.6, 1.6] { bolt(x, 1.0, -3.0, CHROME); }
             return;
         }
         // DOPPIA CANNA: due canne parallele, bindella e legno laterale.
@@ -244,6 +253,10 @@ fn gun(m: Mat4, w: usize, flash: f32) {
             grip(0.0, -4.0, -1.0);
             b(-2.8, 0.0, -1.5, 0.8, 2.0, 4.0, GOLD);
             b(2.8, 0.0, -1.5, 0.8, 2.0, 4.0, GOLD);
+            // Cerniera, bindella superiore e perni separati delle due canne.
+            for x in [-1.25, 1.25] { bolt(x, 2.0, -2.0, CHROME); b(x, 1.95, 4.0, 0.35, 0.3, 8.0, DARK); }
+            b(0.0, 2.15, 6.0, 0.7, 0.25, 9.0, CHROME);
+            b(0.0, -0.1, -5.0, 5.2, 0.35, 4.5, DARK);
             return;
         }
         // SPARACHIODI: utensile pneumatico con caricatore verticale di chiodi.
@@ -262,6 +275,11 @@ fn gun(m: Mat4, w: usize, flash: f32) {
             grip(0.0, -4.0, -4.0);
             bolt(-2.6, 1.4, -2.0, GOLD);
             bolt(2.6, 1.4, -2.0, GOLD);
+            // Corpo pneumatico, griglia di raffreddamento e indicatore pressione.
+            for side in [-1.0f32, 1.0] { for k in 0..4 { b(side * 2.75, -0.4 + k as f32 * 0.9, 0.0, 0.28, 0.35, 2.8, CHROME); } }
+            b(0.0, 3.0, 1.4, 1.3, 0.45, 1.0, BLACK);
+            b(0.0, 3.28, 1.4, 0.65, 0.12, 0.45, LIME);
+            for z in [-2.5, 2.5] { bolt(0.0, 2.1, z, CHROME); }
             return;
         }
         // PERFORATORE: trapano industriale pesante con punta elicoidale e motore.
@@ -279,6 +297,11 @@ fn gun(m: Mat4, w: usize, flash: f32) {
             b(0.0, -4.0, -3.0, 3.0, 3.0, 4.0, DARK);
             b(0.0, 3.7, -4.0, 3.0, 1.0, 3.0, ORANGE);
             rail(0.0, 3.2, -1.0, 6.0);
+            // Feritoie del motore, ghiera del mandrino e impugnatura antiscivolo.
+            for side in [-1.0f32, 1.0] { for k in 0..4 { b(side * 3.28, 0.0, -5.0 + k as f32 * 1.35, 0.22, 2.0, 0.7, CHROME); } }
+            for z in [5.0, 6.0, 7.0] { b(0.0, 0.2, z, 2.2, 2.2, 0.22, DARK); }
+            b(0.0, 0.2, 16.0, 1.0, 1.0, 0.6, GOLD);
+            b(0.0, -5.6, -3.0, 3.1, 0.35, 3.5, MAROON);
             return;
         }
         // LANCIAGRANATE: tamburo rotante, camera di lancio e impugnatura robusta.
@@ -299,6 +322,10 @@ fn gun(m: Mat4, w: usize, flash: f32) {
             b(-3.2, 0.0, -4.0, 0.9, 2.0, 6.0, CHROME);
             b(3.2, 0.0, -4.0, 0.9, 2.0, 6.0, CHROME);
             b(0.0, 3.8, -3.0, 1.5, 1.0, 3.0, LIME);
+            // Tamburo con pannelli di accesso, perni e numerazione delle camere.
+            for side in [-1.0f32, 1.0] { for k in 0..3 { b(side * 3.15, -1.0 + k as f32 * 1.0, 1.5, 0.35, 0.45, 0.5, CHROME); } }
+            b(0.0, 3.2, -4.5, 3.8, 0.35, 1.2, DARKGREEN);
+            bolt(-2.8, 2.0, -4.0, GOLD); bolt(2.8, 2.0, -4.0, GOLD);
             return;
         }
         // LANCIARAZZI: tubo di lancio, testata, alette posteriori e mirino.
@@ -318,6 +345,10 @@ fn gun(m: Mat4, w: usize, flash: f32) {
             grip(0.0, -5.0, -5.0);
             b(-3.1, 1.0, -1.0, 1.0, 1.0, 7.0, GOLD);
             b(3.1, 1.0, -1.0, 1.0, 1.0, 7.0, GOLD);
+            // Fasce strutturali del tubo, marcature e supporti posteriori.
+            for z in [-5.0, -1.0, 3.0, 7.0] { b(0.0, 0.0, z, 5.35, 5.35, 0.42, DARK); }
+            b(0.0, 3.2, 2.0, 2.0, 0.25, 3.0, ORANGE);
+            for side in [-1.0f32, 1.0] { bolt(side * 2.4, 2.2, -4.0, CHROME); }
             return;
         }
         // FOLGORATORE: condensatore centrale e due elettrodi con archi elettrici.
@@ -339,6 +370,10 @@ fn gun(m: Mat4, w: usize, flash: f32) {
             }
             b(0.0, -4.0, -3.0, 3.0, 3.0, 4.0, DARK);
             grip(0.0, -5.0, -5.0);
+            // Isolatori ceramici, bobine e indicatori di carica.
+            for side in [-1.0f32, 1.0] { for k in 0..4 { b(side * 3.5, 0.5, 5.0 + k as f32 * 2.0, 1.8, 2.4, 0.55, if k % 2 == 0 { SKYBLUE } else { CHROME }); } }
+            b(0.0, 3.0, -2.0, 2.0, 0.35, 3.5, BLACK);
+            b(0.0, 3.25, -2.0, 1.1, 0.12, 2.0, LIME);
             if kick > 0.0 {
                 for side in [-1.0f32, 1.0] {
                     b(side * 3.5, 0.5, 14.0, 1.2, 1.2, 2.0, WHITE);
@@ -363,6 +398,10 @@ fn gun(m: Mat4, w: usize, flash: f32) {
                 b(side * 3.4, 0.5, 4.0, 0.8, 1.0, 4.0, SKYBLUE);
             }
             grip(0.0, -5.0, -5.0);
+            // Radiatore laterale, viti del telaio e display di stato.
+            for side in [-1.0f32, 1.0] { for k in 0..4 { b(side * 3.55, 0.0, -2.5 + k as f32 * 1.6, 0.3, 2.0, 0.8, CHROME); } }
+            for x in [-2.3, 2.3] { bolt(x, 2.0, -3.0, CHROME); }
+            b(0.0, 3.7, -3.0, 1.8, 0.22, 2.0, LIME);
             for k in 0..4 {
                 let pulse = 0.8 + (t * 7.0 + k as f32 * 1.5).sin().abs() * 0.5;
                 b(0.0, 0.0, -1.5 + k as f32 * 2.2, pulse, pulse, 0.6, VIOLET);
