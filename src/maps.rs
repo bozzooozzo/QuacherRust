@@ -76,21 +76,21 @@ pub fn parse(text: &str) -> (Vec<Brush>, Vec<Vec3>, Vec<(Vec3, Vec3)>) {
             (Some("b"), &[x, y, z, w, h, d, material]) => {
                 let mut b = block(x.clamp(-224.0, 224.0), y.clamp(-224.0, 224.0), z.clamp(-224.0, 224.0),
                     w.clamp(0.0, 448.0), h.clamp(0.0, 448.0), d.clamp(0.0, 448.0));
-                b.material = material.clamp(0.0, 8.0) as usize;
+                b.material = material.clamp(0.0, 9.0) as usize;
                 map.push(b);
             },
             (Some("r"), &[x, y, z, w, h, d]) | (Some("r"), &[x, y, z, w, h, d, _]) => {
                 let b = block(x.clamp(-224.0, 224.0), y.clamp(-224.0, 224.0), z.clamp(-224.0, 224.0),
                     w.clamp(0.0, 448.0), h.clamp(0.0, 448.0), d.clamp(0.0, 448.0));
                 let mut ramp = Brush::ramp(b.min, b.max);
-                if let Some(material) = n.get(6) { ramp.material = material.clamp(0.0, 8.0) as usize; }
+                if let Some(material) = n.get(6) { ramp.material = material.clamp(0.0, 9.0) as usize; }
                 map.push(ramp);
             }
             (Some("q"), &[x, y, z, w, h, d]) | (Some("q"), &[x, y, z, w, h, d, _]) => {
                 let b = block(x.clamp(-224.0, 224.0), y.clamp(-224.0, 224.0), z.clamp(-224.0, 224.0),
                     w.clamp(0.0, 448.0), h.clamp(0.0, 448.0), d.clamp(0.0, 448.0));
                 let mut ramp = Brush::ramp_x(b.min, b.max);
-                if let Some(material) = n.get(6) { ramp.material = material.clamp(0.0, 8.0) as usize; }
+                if let Some(material) = n.get(6) { ramp.material = material.clamp(0.0, 9.0) as usize; }
                 map.push(ramp);
             }
             (Some("s"), &[x, z]) => spawns.push(vec3(x.clamp(-224.0, 224.0) * 32.0, 1.0, z.clamp(-224.0, 224.0) * 32.0)),
@@ -244,6 +244,13 @@ mod tests {
         assert_eq!(map[0].ramp_axis, 1);
         assert_eq!(map[0].material, 5);
         assert_eq!(map[1].material, 3);
+    }
+
+    #[test]
+    fn il_nono_materiale_dell_editor_viene_conservato() {
+        let (map, _, _) = super::parse("v;b 0 0 0 4 2 4 9;r 4 0 0 4 2 4 9;q 8 0 0 4 2 4 9");
+        assert_eq!(map.len(), 3);
+        assert!(map.iter().all(|brush| brush.material == 9));
     }
 
     #[test]
