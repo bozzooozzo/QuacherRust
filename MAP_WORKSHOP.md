@@ -27,7 +27,7 @@ Open a built-in map by its exact displayed name:
 
 The packaged desktop build contains both \`quacher\` and \`quacher-dev\`.
 
-## Controls
+## Map workspace controls
 
 - Right mouse: orbit the 3D camera; Shift + right click: delete the brush under the cursor.
 - WASD: move the camera target; Q/E: lower/raise it; mouse wheel: zoom.
@@ -82,4 +82,4 @@ Material IDs are 1–9: Cement, Wood, Stone, Neon, Gold, Glass, Metal, Brick, Te
 
 ## Current scope
 
-The developer workshop currently includes a 3D perspective viewport, orbit/pan/zoom, top view, grid snapping, axis-aligned brushes, two ramp types, spawns, boosters, seven grouped prefab object patterns, material presets, undo, file save/export and direct in-game test launch. The VPK tool extracts Source assets and converts BSP bounds/player starts into a playable blockout. It is not yet a full Source Hammer replacement: arbitrary vertex/face editing, entity properties, texture alignment, visgroups and compile/lighting tools are future work.
+The Map workspace currently includes a 3D perspective viewport, orbit/pan/zoom, top view, grid snapping, axis-aligned brushes, two ramp types, spawns, boosters, seven grouped prefab object patterns, material presets, file save/export and direct in-game test launch. The other four workspaces are navigation shells only at this stage. The VPK tool extracts Source assets and converts BSP bounds/player starts into a playable blockout. It is not yet a full Source Hammer replacement: arbitrary vertex/face editing, entity properties, texture alignment, visgroups and compile/lighting tools are future work.
