@@ -176,12 +176,15 @@ impl Settings {
                 if row(1, format!("Schermo intero: {}", on(self.fullscreen))) != 0 {
                     self.toggle_fullscreen();
                 }
-                const CAPS: [u32; 7] = [60, 75, 120, 144, 165, 240, 0];
-                let name = if self.fps == 0 { "illimitati".into() } else { self.fps.to_string() };
+                // Preset comuni, dai portatili ai monitor ad alto refresh.
+                // 0 disattiva il limite; il valore resta salvato in quacher.cfg.
+                const CAPS: [u32; 13] = [30, 45, 60, 75, 90, 120, 144, 165, 180, 240, 300, 360, 0];
+                let name = if self.fps == 0 { "illimitati".into() } else { format!("{} FPS", self.fps) };
                 let step = row(2, format!("Limite FPS: {name}"));
                 if step != 0 {
-                    let i = CAPS.iter().position(|&c| c == self.fps).unwrap_or(3) as i32;
-                    self.fps = CAPS[(i + step).rem_euclid(7) as usize];
+                    let i = CAPS.iter().position(|&c| c == self.fps).unwrap_or(6) as i32;
+                    self.fps = CAPS[(i + step).rem_euclid(CAPS.len() as i32) as usize];
+                    self.save();
                 }
             }
             2 => self.volume = (self.volume + row(0, format!("Volume: {:.0}%", self.volume * 100.0)) as f32 * 0.1).clamp(0.0, 1.0),
