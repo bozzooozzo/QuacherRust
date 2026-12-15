@@ -217,7 +217,7 @@ impl World {
             }
             // Griglia sfalsata: distribuisce i pickup su tutta l'estensione
             // dell'arena e il raycast li appoggia al pavimento o alle piattaforme.
-            let fractions = [0.12, 0.31, 0.50, 0.69, 0.88];
+            let fractions: [f32; 5] = [0.12, 0.31, 0.50, 0.69, 0.88];
             for (row, &fz) in fractions.iter().enumerate() {
                 for (col, &fx) in fractions.iter().enumerate() {
                     if ammo_spots.len() >= 12 { break; }
