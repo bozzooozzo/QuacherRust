@@ -25,7 +25,7 @@ jobs:
       - name: Test
         run: cargo test --all-targets
       - name: Build game and developer map editor
-        run: cargo build --release --bin quacher --bin quacher-dev --bin vpk2quacher --bin vpk2quacher-gui
+        run: cargo build --release --bin quacher --bin quacher-dev --bin vpk2quacher --bin vpk2quacher-gui --bin quacher-bevy
   windows:
     name: Windows desktop (primary validation)
     runs-on: windows-latest
