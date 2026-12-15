@@ -343,6 +343,24 @@ pub fn soldier(pos: Vec3, a: &Actor) {
         part(aim, [side * 9.0 * wide, 8.0, 8.0 - kick], [5.0, 5.0, 11.0], 0.9, STEEL);
     }
     gun(aim * Mat4::from_translation(vec3(5.0, 8.0, 14.0 - kick)), a.weapon, a.flash);
+
+    // Giunti anatomici arrotondati: interrompono la silhouette "a blocchi"
+    // e rendono più credibili spalle, gomiti, ginocchia e guanti.
+    let orb = |m: Mat4, p: Vec3, r: f32, c: Color| {
+        draw_sphere(m.transform_point3(p), r, None, c);
+    };
+    for side in [-1.0f32, 1.0] {
+        orb(body, vec3(side * 10.5 * wide, 18.0, 0.0), 4.4, CHROME);
+        orb(aim, vec3(side * 11.5 * wide, 10.0, 1.0), 3.1, skin);
+        orb(aim, vec3(side * 9.0 * wide, 5.0, 10.0 - kick), 3.0, DARK);
+        orb(root, vec3(side * 5.5 * wide, 10.0, 0.0), 3.0, STEEL);
+    }
+    // Piastre toraciche, fibbia e minuteria leggibile anche a distanza media.
+    part(body, [0.0, 14.0, 7.65], [5.0, 8.0, 1.0], 0.85, STEEL);
+    part(body, [0.0, 9.0, 7.55], [6.0, 1.5, 1.0], 1.0, GOLD);
+    for side in [-1.0f32, 1.0] {
+        part(body, [side * 5.4, 15.0, 7.25], [2.0, 5.0, 0.8], 1.0, if v % 2 == 0 { SKYBLUE } else { LIME });
+    }
     // testa
     let head = body * Mat4::from_translation(vec3(0.0, 22.0, 0.0)) * Mat4::from_rotation_y((t * 0.8).sin() * 0.25 * (1.0 - a.amp));
     match v {
@@ -412,30 +430,71 @@ pub fn soldier(pos: Vec3, a: &Actor) {
 pub fn menu(ip: &str, error: &str, player_name: &str) -> Option<usize> {
     crate::ui::backdrop();
     let t = get_time() as f32;
-    set_camera(&Camera3D { position: vec3(0.0, 70.0, 230.0), target: vec3(-55.0, 30.0, 0.0), up: Vec3::Y, fovy: 45f32.to_radians(), z_near: 4.0, z_far: 2000.0, ..Default::default() });
-    for (i, (x, z, w)) in [(-47.0, 25.0, 7), (-13.0, -15.0, 2), (13.0, 35.0, 6), (41.0, -10.0, 4), (60.0, 40.0, 5)].into_iter().enumerate() {
+    let sw = screen_width();
+    let sh = screen_height();
+
+    // Vetrina 3D: i personaggi sono il fulcro visivo, senza coprire i comandi.
+    set_camera(&Camera3D {
+        position: vec3(0.0, 78.0, 250.0),
+        target: vec3(8.0, 34.0, 0.0),
+        up: Vec3::Y,
+        fovy: 43f32.to_radians(),
+        z_near: 4.0,
+        z_far: 2200.0,
+        ..Default::default()
+    });
+    for (i, (x, z, w)) in [(-55.0, 24.0, 7), (-20.0, -18.0, 2), (20.0, 32.0, 6), (54.0, -12.0, 4), (82.0, 42.0, 5)].into_iter().enumerate() {
         let base = Mat4::from_translation(vec3(x, -5.0, z));
-        shape(base, Vec3::ZERO, vec3(30.0, 8.0, 30.0), 0.85, DARK, None, 0.0);
-        cuboid(base, vec3(0.0, 4.5, 0.0), vec3(24.0, 1.0, 24.0), ORANGE);
-        let yaw = std::f32::consts::FRAC_PI_2 + (t * 0.7 + i as f32 * 2.0).sin() * 0.6;
-        soldier(vec3(x, 0.0, z), &Actor { id: (i + (t / 6.0) as usize) as u32, yaw, weapon: w, hp: 100, ..Default::default() });
+        shape(base, Vec3::ZERO, vec3(32.0, 8.0, 32.0), 0.85, DARK, None, 0.0);
+        cuboid(base, vec3(0.0, 4.5, 0.0), vec3(25.0, 1.0, 25.0), Color::new(0.9, 0.34, 0.08, 1.0));
+        let yaw = std::f32::consts::FRAC_PI_2 + (t * 0.55 + i as f32 * 1.7).sin() * 0.32;
+        soldier(vec3(x, 0.0, z), &Actor { id: (i + (t / 8.0) as usize) as u32, yaw, weapon: w, hp: 100, ..Default::default() });
     }
     set_default_camera();
-    draw_text("QUACHER", 64.0, 104.0, 96.0, BLACK);
-    draw_text("QUACHER", 60.0, 100.0, 96.0, GOLD);
-    draw_rectangle(60.0, 112.0, 320.0, 4.0, ORANGE);
-    draw_text(&format!("OPERATORE  {player_name}"), screen_width() - 330.0, 58.0, 22.0, GOLD);
+
+    // Pannello principale coerente con le altre schermate e adattato alla finestra.
+    let panel_w = (sw * 0.36).clamp(360.0, 470.0).min(sw - 40.0);
+    let panel_x = 38.0;
+    let panel_y = 132.0;
+    let panel_h = (sh - panel_y - 34.0).max(500.0).min(sh - 150.0);
+    crate::ui::panel(panel_x, panel_y, panel_w, panel_h);
+    draw_text("QUACHER", panel_x + 22.0, 91.0, 66.0, Color::new(0.0, 0.0, 0.0, 0.55));
+    draw_text("QUACHER", panel_x + 18.0, 87.0, 66.0, GOLD);
+    draw_rectangle(panel_x + 20.0, 99.0, 210.0, 3.0, ORANGE);
+    draw_text("ARENA COMBAT  /  ONLINE & OFFLINE", panel_x + 22.0, 122.0, 14.0, LIGHTGRAY);
+
+    let name = if player_name.trim().is_empty() { "OPERATORE" } else { player_name };
+    let tag_w = measure_text(name, None, 20, 1.0).width + 54.0;
+    let tag_x = (sw - tag_w - 28.0).max(panel_x + panel_w + 16.0);
+    draw_rectangle(tag_x, 28.0, tag_w, 38.0, Color::new(0.025, 0.04, 0.075, 0.88));
+    draw_rectangle(tag_x, 28.0, 3.0, 38.0, ORANGE);
+    draw_circle(tag_x + 19.0, 47.0, 5.0, LIME);
+    draw_text(name, tag_x + 32.0, 54.0, 20.0, WHITE);
+
+    let labels = ["Pratica", "Deathmatch FFA", "Handicap Roulette", "Ospita partita", "Entra con codice", "Impostazioni", "Esci"];
+    let choices = [0, 1, 7, 2, 3, 5, 6];
     let mut chosen = None;
-    for (i, label) in ["Pratica", "Deathmatch FFA", "Handicap Roulette", "Ospita partita", "Entra con codice", "Impostazioni", "Esci"].iter().enumerate() {
-        if crate::ui::button(label, 60.0, 132.0 + i as f32 * 58.0, 320.0) {
-            chosen = Some([0, 1, 7, 2, 3, 5, 6][i]);
+    let button_w = panel_w - 42.0;
+    let start_y = panel_y + 26.0;
+    let gap = if sh < 650.0 { 51.0 } else { 56.0 };
+    for (i, label) in labels.iter().enumerate() {
+        if crate::ui::button(label, panel_x + 21.0, start_y + i as f32 * gap, button_w) {
+            chosen = Some(choices[i]);
         }
     }
-    if crate::ui::button("Editor mappe", screen_width() - 260.0, screen_height() - 70.0, 230.0) {
+
+    let input_y = (panel_y + panel_h - 58.0).max(start_y + 7.0 * gap + 5.0);
+    draw_text("CODICE STANZA", panel_x + 22.0, input_y, 14.0, GOLD);
+    draw_text(&format!("{ip}_"), panel_x + 22.0, input_y + 28.0, 20.0, LIGHTGRAY);
+    if !error.is_empty() {
+        draw_text(error, panel_x + 22.0, (input_y + 52.0).min(sh - 8.0), 16.0, RED);
+    }
+
+    let editor_w = 210.0;
+    if crate::ui::button("EDITOR MAPPE", sw - editor_w - 32.0, sh - 66.0, editor_w) {
         chosen = Some(4);
     }
-    draw_text(&format!("Codice stanza (scrivi o Ctrl+V): {ip}_"), 60.0, 565.0, 26.0, LIGHTGRAY);
-    draw_text(error, 60.0, 600.0, 24.0, RED);
+    draw_text("BUILD 0.2  •  COMBAT SYSTEM", sw - 330.0, sh - 22.0, 14.0, Color::new(0.72, 0.76, 0.84, 0.72));
     chosen
 }
 
