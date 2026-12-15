@@ -223,18 +223,21 @@ async fn main() {
                 draw_text(if mode == Mode::Host { "Configura stanza" } else { "Scegli la mappa" }, 240.0, 74.0, 44.0, ORANGE);
                 if mode != Mode::Practice {
                     let y = screen_height() - 70.0;
-                    let w = (screen_width() - 100.0) / 4.0;
-                    let col = |i: usize| 30.0 + i as f32 * (w + 13.0);
+                    let columns = if mode == Mode::Host { 5.0 } else { 4.0 };
+                    let w = (screen_width() - 120.0) / columns;
+                    let col = |i: usize| 24.0 + i as f32 * (w + 18.0);
                     ui::panel(18.0, y - 22.0, screen_width() - 36.0, 84.0);
                     if mode == Mode::Deathmatch && ui::button(&format!("Bot: {}", LEVELS[level].0), col(0), y, w) { level = (level + 1) % 5; }
                     if mode == Mode::Host && ui::button(&format!("Bot: {bot_count}"), col(0), y, w) { bot_count = (bot_count + 1) % 7; }
-                    if mode == Mode::Host && ui::button(if draft_mode { "Map Draft" } else { "Tutti contro tutti" }, col(1), y, w) { draft_mode = !draft_mode; }
+                    if mode == Mode::Host && ui::button(&format!("Difficoltà: {}", LEVELS[level].0), col(1), y, w) { level = (level + 1) % LEVELS.len(); }
+                    if mode == Mode::Host && ui::button(if draft_mode { "Map Draft" } else { "Tutti contro tutti" }, col(2), y, w) { draft_mode = !draft_mode; }
                     if mode == Mode::Host && draft_mode { draw_text("Map Draft: ognuno invia la propria mappa Custom 1.", 30.0, y - 34.0, 20.0, GOLD); }
-                    if ui::button(&format!("Kill: {limit}"), col(2), y, w) {
+                    let offset = if mode == Mode::Host { 3 } else { 1 };
+                    if ui::button(&format!("Kill: {limit}"), col(offset), y, w) {
                         limit = [10, 20, 30, 50, 100][([10, 20, 30, 50, 100].iter().position(|&v| v == limit).unwrap_or(0) + 1) % 5];
                     }
                     let t = if minutes == 0 { "no".into() } else { format!("{minutes} min") };
-                    if ui::button(&format!("Tempo: {t}"), col(3), y, w) { minutes = (minutes + 5) % 25; }
+                    if ui::button(&format!("Tempo: {t}"), col(offset + 1), y, w) { minutes = (minutes + 5) % 25; }
                 }
                 let list = maps::all();
                 let categories = ["Arena", "Competitiva", "Surf", "Sandbox", "Personalizzate"];
