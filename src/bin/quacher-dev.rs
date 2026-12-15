@@ -48,8 +48,9 @@ fn slug(s: &str) -> String {
     out.trim_matches('-').to_string()
 }
 
-fn map_text(items: &[String]) -> String {
-    if items.is_empty() { "v;".to_string() } else { format!("v;{}", items.join(";")) }
+fn map_text(items: &[String], auto_bounds: bool) -> String {
+    let records = items.join(";");
+    if auto_bounds { records } else if records.is_empty() { "v;".to_string() } else { format!("v;{records}") }
 }
 
 fn ray_to_plane(camera_pos: Vec3, target: Vec3, mouse: Vec2, plane_y: f32) -> Option<Vec3> {
@@ -124,8 +125,8 @@ fn panel(x: f32, y: f32, w: f32, h: f32) {
     draw_rectangle_lines(x, y, w, h, 1.0, Color::new(0.30, 0.36, 0.43, 1.0));
 }
 
-fn save_file(path: &Path, items: &[String]) -> Result<(), String> {
-    let text = map_text(items);
+fn save_file(path: &Path, items: &[String], auto_bounds: bool) -> Result<(), String> {
+    let text = map_text(items, auto_bounds);
     if !maps::validate(&text) { return Err("La mappa non supera la validazione del formato .map".into()); }
     if let Some(parent) = path.parent() { std::fs::create_dir_all(parent).map_err(|e| e.to_string())?; }
     std::fs::write(path, text).map_err(|e| e.to_string())
@@ -150,9 +151,10 @@ async fn main() {
     let builtin_text = builtin_name.as_ref().and_then(|name| maps::all().into_iter().find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, text)| text));
     let initial = source_path.as_ref().and_then(|p| std::fs::read_to_string(p).ok())
         .or(builtin_text).unwrap_or_else(|| "v;".into());
+    let mut auto_bounds = !initial.starts_with("v;");
     let mut items: Vec<String> = initial.split(';').filter(|s| !s.trim().is_empty() && s.trim() != "v")
         .map(|s| s.trim().to_string()).collect();
-    if !maps::validate(&map_text(&items)) { items.clear(); }
+    if !maps::validate(&map_text(&items, auto_bounds)) { items.clear(); auto_bounds = false; }
     let mut tool = Tool::Block;
     let mut material = 0usize;
     let mut base = 0i32;
@@ -167,7 +169,7 @@ async fn main() {
     let mut status_until = 0.0f64;
 
     loop {
-        let map_string = map_text(&items);
+        let map_string = map_text(&items, auto_bounds);
         let (brushes, spawns, pads) = maps::parse(&map_string);
         let mouse = mouse_position();
         let delete_click = is_mouse_button_pressed(MouseButton::Right) && is_key_down(KeyCode::LeftShift);
@@ -255,7 +257,7 @@ async fn main() {
 
         if is_key_pressed(KeyCode::S) && is_key_down(KeyCode::LeftControl) {
             let path = source_path.clone().unwrap_or_else(|| PathBuf::from(format!("maps/dev/{}.map", slug(&map_name))));
-            status = match save_file(&path, &items) {
+            status = match save_file(&path, &items, auto_bounds) {
                 Ok(()) => format!("Salvata: {}", path.display()),
                 Err(e) => format!("Errore salvataggio: {e}"),
             };
@@ -263,7 +265,7 @@ async fn main() {
         }
         if is_key_pressed(KeyCode::F5) {
             let path = PathBuf::from(format!("maps/overrides/{}.map", slug(&map_name)));
-            status = match save_file(&path, &items) {
+            status = match save_file(&path, &items, auto_bounds) {
                 Ok(()) => format!("Esportata: {} · verrà caricata dal gioco al posto della mappa omonima", path.display()),
                 Err(e) => format!("Errore export: {e}"),
             };
@@ -271,7 +273,7 @@ async fn main() {
         }
         if is_key_pressed(KeyCode::F6) {
             let test_path = PathBuf::from("maps/dev/test.map");
-            status = match save_file(&test_path, &items) {
+            status = match save_file(&test_path, &items, auto_bounds) {
                 Ok(()) => {
                     let exe = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join(if cfg!(windows) { "quacher.exe" } else { "quacher" })));
                     if let Some(game) = exe.filter(|p| p.exists()) {
