@@ -154,6 +154,7 @@ async fn main() {
     let (mut shown, mut shown_at) = (6usize, 0.0);
     let mut pause_settings = false;
     let mut map_category: Option<String> = None;
+    let mut menu_page = 0usize;
     let mut voting_category: Option<String> = None;
     let mut editor: Option<ui::Editor> = None;
     let (mut settings_open, mut picking) = (false, None::<Mode>);
@@ -331,7 +332,7 @@ async fn main() {
             voting_category = None;
             lobby = None;
             room_code.clear();
-            let choice = draw::menu(&ip, &error, &profile.name);
+            let choice = draw::menu(&ip, &error, &profile.name, &mut menu_page);
             // Ctrl+V incolla il codice dell'amico
             if (is_key_down(KeyCode::LeftControl) || is_key_down(KeyCode::RightControl)) && is_key_pressed(KeyCode::V) {
                 if let Some(t) = macroquad::miniquad::window::clipboard_get() {
@@ -349,19 +350,19 @@ async fn main() {
             }
             match choice {
                 Some(0) => { weapon_loadout = vec![6, 3, 8]; weapon_slot = 0; weapon = 6; picking = Some(Mode::Practice); },
-                Some(1) => { weapon_loadout = vec![6, 3, 8]; weapon_slot = 0; weapon = 6; picking = Some(Mode::Deathmatch); },
-                Some(7) => { weapon_loadout = vec![6, 3, 8]; weapon_slot = 0; weapon = 6; picking = Some(Mode::HandicapRoulette); },
-                Some(8) => { weapon_loadout = vec![1, 10, 11]; weapon_slot = 0; weapon = 1; picking = Some(Mode::Siege); },
-                Some(9) => { weapon_loadout = vec![game::GUN_GAME_WEAPONS[0]]; weapon_slot = 0; weapon = game::GUN_GAME_WEAPONS[0]; picking = Some(Mode::GunGame); },
-                Some(2) => { weapon_loadout = vec![6, 3, 8]; weapon_slot = 0; weapon = 6; picking = Some(Mode::Host); },
-                Some(3) => match {
-                    // sei caratteri senza punti = codice stanza
+                Some(1) => menu_page = 1,
+                Some(2) => menu_page = 2,
+                Some(3) => settings_open = true,
+                Some(4) => editor = Some(ui::Editor::open(1)),
+                Some(10) => { weapon_loadout = vec![6, 3, 8]; weapon_slot = 0; weapon = 6; picking = Some(Mode::Deathmatch); },
+                Some(11) => { weapon_loadout = vec![6, 3, 8]; weapon_slot = 0; weapon = 6; picking = Some(Mode::HandicapRoulette); },
+                Some(12) => { weapon_loadout = vec![game::GUN_GAME_WEAPONS[0]]; weapon_slot = 0; weapon = game::GUN_GAME_WEAPONS[0]; picking = Some(Mode::GunGame); },
+                Some(13) => { weapon_loadout = vec![1, 10, 11]; weapon_slot = 0; weapon = 1; picking = Some(Mode::Siege); },
+                Some(20) => { weapon_loadout = vec![6, 3, 8]; weapon_slot = 0; weapon = 6; picking = Some(Mode::Host); },
+                Some(21) => match {
                     let code = ip.trim().to_string();
                     joining = code.len() == 8 && code.chars().all(|c| c.is_ascii_alphanumeric());
-                    if joining {
-                        lobby = Some(room::open(&code, false));
-                        room_code = code.to_uppercase();
-                    }
+                    if joining { lobby = Some(room::open(&code, false)); room_code = code.to_uppercase(); }
                     if joining { net::Client::new("0.0.0.0:9") } else { Err(std::io::Error::other("Il codice ha 8 caratteri")) }
                 } {
                     Ok(client) => {
@@ -373,10 +374,8 @@ async fn main() {
                     }
                     Err(e) => error = e.to_string(),
                 },
-                Some(4) => editor = Some(ui::Editor::open(1)),
-                Some(5) => settings_open = true,
-                Some(_) => break,
-                None => {}
+                Some(99) => { menu_page = 0; error.clear(); },
+                _ => {}
             }
             limit_fps(set.fps); next_frame().await;
             continue;
