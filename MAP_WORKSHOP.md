@@ -5,7 +5,7 @@ Standalone desktop-only editor for creating, editing, exporting and testing Quac
 ## Build and launch
 
 \`\`\`sh
-cargo build --release --bin quacher --bin quacher-dev
+cargo build --release --bin quacher --bin quacher-dev --bin vpk2quacher
 # Linux/macOS:
 ./target/release/quacher-dev --new "NomeMappa"
 # Windows:
@@ -32,7 +32,8 @@ The packaged desktop build contains both \`quacher\` and \`quacher-dev\`.
 - Right mouse: orbit the 3D camera; Shift + right click: delete the brush under the cursor.
 - WASD: move the camera target; Q/E: lower/raise it; mouse wheel: zoom.
 - V: toggle top view.
-- 1: block; 2: Z ramp; 3: spawn; 4: X ramp; 5: booster.
+- 1: block; 2: Z ramp; 3: spawn; 4: X ramp; 5: booster; 6: select; 7: prefab object.
+- With prefab tool selected, `P` cycles through crate, barrel, sandbags, pillar, stairs, cover and container; click once to place the object from grouped blocks.
 - Left click/drag: create a brush; left click with Spawn: place a spawn; two clicks with Booster: set start and end.
 - 6: select a brush; IJKL: move it; Up/Down: change its height; PageUp/PageDown: change its base; M: change its material; Backspace: delete it.
 - M: cycle the nine material presets.
@@ -42,6 +43,23 @@ The packaged desktop build contains both \`quacher\` and \`quacher-dev\`.
 - F5: export to \`maps/overrides/<slug>.map\`.
 - F6: save a temporary test map and launch the regular game directly on it.
 - \`--builtin "Map Name"\`: start from an existing built-in map. Exporting with F5 overrides that map without changing the source code.
+
+## Source VPK/BSP compatibility
+
+The standalone `vpk2quacher` utility has two stages. First extract a Source VPK archive:
+
+```sh
+./target/release/vpk2quacher pak01_dir.vpk extracted_assets
+```
+
+Then convert a BSP found in the extracted tree into a Quacher `.map` blockout:
+
+```sh
+./target/release/vpk2quacher extracted_assets/maps/de_dust2.bsp maps/dev/de_dust2.map
+./target/release/quacher-dev maps/dev/de_dust2.map
+```
+
+On Windows use `target\\release\\vpk2quacher.exe` and Windows paths. The importer validates VPK v1/v2 archives, extracts their entries (including numbered companion archives), and reads Source BSP headers, vertex bounds and common player-start entities. BSP conversion is intentionally conservative: it creates a playable perimeter/floor blockout and preserves recognized spawn locations. It does **not** reconstruct original brush CSG, detailed face geometry, displacement surfaces, lighting, models, materials or game-specific entities. Those require a richer BSP-to-brush reconstruction and asset/material pipeline; extracted assets remain available for future mapping. `.vpk` itself is an archive, not a map format; `.bsp` is the compiled map inside it.
 
 ## Export and replacement
 
@@ -64,4 +82,4 @@ Material IDs are 1–9: Cement, Wood, Stone, Neon, Gold, Glass, Metal, Brick, Te
 
 ## Current scope
 
-This is the first developer-workshop pass: 3D perspective viewport, orbit/pan/zoom, top view, grid snapping, axis-aligned brushes, two ramp types, spawns, boosters, material presets, undo, file save/export and direct in-game test launch. It is not yet a full Source Hammer replacement: arbitrary vertex/face editing, entity properties, texture alignment, visgroups and compile/lighting tools are future work.
+The developer workshop currently includes a 3D perspective viewport, orbit/pan/zoom, top view, grid snapping, axis-aligned brushes, two ramp types, spawns, boosters, seven grouped prefab object patterns, material presets, undo, file save/export and direct in-game test launch. The VPK tool extracts Source assets and converts BSP bounds/player starts into a playable blockout. It is not yet a full Source Hammer replacement: arbitrary vertex/face editing, entity properties, texture alignment, visgroups and compile/lighting tools are future work.
