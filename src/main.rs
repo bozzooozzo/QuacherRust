@@ -737,10 +737,12 @@ async fn main() {
             text(&format!("{}:{:02}", t / 60, t % 60), screen_width() / 2.0 - 30.0, 34.0);
         }
         let over = s.world.over();
-        if over && online && !end_vote_opened {
+        if over && !end_vote_opened {
             voting = true;
             voting_category = None;
             end_vote_opened = true;
+            grabbed = false;
+            grab(false);
         } else if !over {
             end_vote_opened = false;
         }
@@ -955,8 +957,28 @@ async fn main() {
                     ui::grid(&categories.iter().map(|s| s.to_string()).collect::<Vec<_>>(), 120.0).map(|i| { voting_category = Some(categories[i].to_string()); usize::MAX })
                 };
                 if let Some(v) = pick.filter(|v| *v != usize::MAX) {
-                    if let Some(c) = s.client.as_mut() { c.vote = v as f32 + 1.0; }
-                    if let Some(sv) = s.server.as_mut() { sv.votes.insert(0, v); }
+                    if let Some(c) = s.client.as_mut() {
+                        c.vote = v as f32 + 1.0;
+                    } else if let Some(sv) = s.server.as_mut() {
+                        sv.votes.insert(0, v);
+                    } else {
+                        // Match locale: la scelta avvia davvero la prossima partita.
+                        if let Some((_, map_text)) = list.get(v) {
+                            s.world.load(map_text);
+                            for actor in &mut s.world.actors {
+                                actor.frags = 0;
+                                actor.kills = 0;
+                                actor.deaths = 0;
+                                actor.headshots = 0;
+                            }
+                            ended = None;
+                            end_vote_opened = false;
+                            voting = false;
+                            voting_category = None;
+                            grabbed = true;
+                            grab(true);
+                        }
+                    }
                 }
                 if ui::button("Indietro", screen_width() - 210.0, 30.0, 180.0) {
                     if voting_category.is_some() { voting_category = None; } else { voting = false; }
