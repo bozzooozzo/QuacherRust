@@ -22,7 +22,7 @@ enum Workspace { Map, Assets, Materials, Characters, Animations }
 
 const WORKSPACES: [(&str, &str); 5] = [
     ("F1  MAPPE", "Mappe"), ("F2  ASSET", "Asset"), ("F3  MATERIALI", "Materiali"),
-    ("F4  PERSONAGGI", "Personaggi"), ("F5  ANIMAZIONI", "Animazioni"),
+    ("F4  PERSONAGGI", "Personaggi"), ("F8  ANIMAZIONI", "Animazioni"),
 ];
 
 fn draw_studio_tabs(active: Workspace) {
@@ -253,7 +253,7 @@ async fn main() {
         if is_key_pressed(KeyCode::F2) { workspace = Workspace::Assets; }
         if is_key_pressed(KeyCode::F3) { workspace = Workspace::Materials; }
         if is_key_pressed(KeyCode::F4) { workspace = Workspace::Characters; }
-        if is_key_pressed(KeyCode::F5) { workspace = Workspace::Animations; }
+        if is_key_pressed(KeyCode::F8) { workspace = Workspace::Animations; }
         let tab_mouse = mouse_position();
         if is_mouse_button_pressed(MouseButton::Left) && tab_mouse.1 >= 8.0 && tab_mouse.1 <= 52.0 {
             let index = ((tab_mouse.0 - 270.0) / 174.0).floor() as i32;
