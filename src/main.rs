@@ -435,6 +435,341 @@ async fn main() {
             }
         }
         let _ = upnp.as_ref().map(|r: &std::sync::mpsc::Receiver<String>| r.try_recv());
+        wheel |= mouse_wheel().1 != 0.0;
+        let slots = [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3];
+        let slot_pick = slots.iter().position(|&k| is_key_pressed(k)).or_else(|| is_key_pressed(set.keys[5]).then_some((weapon_slot + 1) % weapon_loadout.len()));
+        if pad_weapon_edge { weapon_slot = (weapon_slot + 1) % weapon_loadout.len(); weapon = weapon_loadout[weapon_slot]; }
+        if let Some(slot) = slot_pick {
+            weapon_slot = slot.min(weapon_loadout.len() - 1);
+            weapon = weapon_loadout[weapon_slot];
+        }
+
+        let axis = |p, m| (is_key_down(p) as i32 - is_key_down(m) as i32) as f32;
+        let my_id = s.client.as_ref().map_or(0, |c| c.id);
+        if let Some(c) = s.client.as_mut() {
+            c.receive(&mut s.world);
+            if c.id != u32::MAX && !draft_sent {
+                let personal = std::fs::read_to_string("maps/custom1.map").unwrap_or_default();
+                let submission = if personal.trim().is_empty() { maps::BUILTIN[0].1 } else { &personal };
+                c.send_map_submission(submission);
+                draft_sent = true;
+            }
+        }
+        acc += get_frame_time().min(0.1);
+        while acc >= TICK {
+            if let Some(sv) = s.server.as_mut() {
+                sv.receive(&mut s.world);
+            }
+            let input = Input { forward: if grabbed { (axis(set.keys[0], set.keys[1]) + pad_forward).clamp(-1.0, 1.0) } else { 0.0 }, side: if grabbed { (axis(set.keys[3], set.keys[2]) + pad_side).clamp(-1.0, 1.0) } else { 0.0 }, jump_held: grabbed && (is_key_down(set.keys[4]) || pad_jump), wheel_jump: grabbed && wheel, yaw };
+            let fire = click || grabbed && (is_mouse_button_down(MouseButton::Left) || pad_fire);
+            let alt = grabbed && weapon == 6 && (is_mouse_button_down(MouseButton::Right) || pad_alt);
+            let frozen = s.world.lobby || s.world.start > 0.0 || s.world.over();
+            let mut mine = s.world.actors.iter_mut().find(|a| a.id == my_id);
+            if let Some(a) = mine.as_mut() {
+                previous = a.body.pos;
+                a.alt = alt;
+                (a.yaw, a.pitch, a.fire, a.body.auto_hop, a.weapon) = (yaw, pitch, fire, auto_hop, weapon);
+            }
+            if let Some(c) = s.client.as_mut() {
+                if let Some(a) = mine {
+                    if a.hp > 0 && !frozen {
+                        a.body.tick(&input, &s.world.map);
+                        apply_pads(&s.world.pads, &mut a.body);
+                    }
+                    c.send_name(&profile.name);
+                    c.send(Some(a), fire);
+                } else {
+                    c.send_name(&profile.name);
+                    c.send(None, false);
+                }
+            } else {
+                s.world.tick(&input);
+            }
+            if let Some(sv) = s.server.as_mut() {
+                sv.send(&s.world);
+            }
+            (wheel, click) = (false, false);
+            acc -= TICK;
+        }
+
+        let my_id = s.client.as_ref().map_or(0, |c| c.id);
+        if let Some(a) = s.world.actors.iter().find(|a| a.id == my_id) {
+            let life = s.client.as_ref().map_or(a.spawn, |c| c.spawn);
+            if life != spawn_seen {
+                spawn_seen = life;
+                (yaw, pitch) = ((-a.body.pos.z).atan2(-a.body.pos.x), 0.0);
+                previous = a.body.pos;
+            }
+        }
+        clear_background(SKYBLUE);
+        for i in 0..40 {
+            let f = i as f32 / 39.0;
+            draw_rectangle(0.0, screen_height() * i as f32 / 40.0, screen_width(), screen_height() / 40.0 + 1.0, Color::new(0.2 + f * 0.6, 0.35 + f * 0.4, 0.65 + f * 0.15, 1.0));
+        }
+        let me = s.world.actors.iter().find(|a| a.id == my_id).map(|a| (a.body.pos, a.hp, a.frags, a.body.vel));
+        if let Some(a) = s.world.actors.iter().find(|a| a.id == my_id) {
+            let now = a.shots_fired as u64;
+            if now >= last_shots { stats.shots += now - last_shots; }
+            last_shots = now;
+            let deaths = a.deaths as u64;
+            if deaths >= last_deaths { stats.deaths += deaths - last_deaths; }
+            last_deaths = deaths;
+        }
+        let pos = me.map_or(vec3(0.0, 300.0, 0.0), |(p, ..)| {
+            if previous.distance(p) > 100.0 { p } else { previous.lerp(p, acc / TICK) }
+        });
+        let eye = pos + vec3(0.0, 46.0, 0.0);
+        let world_camera = Camera3D { position: eye, target: eye + look(yaw, pitch), up: Vec3::Y, fovy: (2.0 * ((set.fov.to_radians() / 2.0).tan() * screen_height() / screen_width()).atan()), z_near: 4.0, z_far: 10000.0, ..Default::default() };
+        set_camera(&world_camera);
+        draw::sky();
+        for (i, b) in s.world.map.iter().enumerate() {
+            let color = match i {
+                0 => Color::new(0.32, 0.34, 0.36, 1.0),
+                1..=4 => Color::new(0.42, 0.45, 0.55, 1.0),
+                _ if b.max.y <= 96.0 => Color::new(0.8, 0.52, 0.28, 1.0),
+                _ if b.max.y <= 160.0 => Color::new(0.7, 0.66, 0.56, 1.0),
+                _ => Color::new(0.5, 0.38, 0.4, 1.0),
+            };
+            draw_brush(b, color);
+        }
+        for a in s.world.actors.iter_mut() {
+            // Interpolazione: niente scatti per i giocatori in rete.
+            let target = a.body.pos;
+            let p = if a.seen.distance(target) > 150.0 { target } else { a.seen.lerp(target, (get_frame_time() * 25.0).min(1.0)) };
+            // Proiezione sul pavimento: ombra più larga e trasparente durante i salti.
+            let shadow_from = p + vec3(0.0, 3.0, 0.0);
+            let shadow_to = shadow_from - vec3(0.0, 1200.0, 0.0);
+            let (shadow_fraction, _) = physics::trace(shadow_from, shadow_to, Vec3::ZERO, &s.world.map);
+            if shadow_fraction < 1.0 {
+                let floor = shadow_from.lerp(shadow_to, shadow_fraction) + vec3(0.0, 0.12, 0.0);
+                let altitude = (p.y - floor.y).max(0.0);
+                draw::shadow(floor, 20.0 + altitude * 0.12, 0.22 / (1.0 + altitude / 280.0));
+            }
+            draw::animate(a, p, get_frame_time());
+            if a.id != my_id && a.dead < 1.5 {
+                draw::soldier(p, a);
+                if a.shield && a.hp > 0 {
+                    draw_sphere_wires(p + vec3(0.0, 30.0, 0.0), 40.0, None, SKYBLUE);
+                }
+            }
+            if a.hp <= 0 {
+                continue;
+            }
+            if a.flash > 0.0 && (a.weapon == 1 || a.weapon == 2 || a.weapon == 7 || a.weapon == 8) {
+                let from = p + vec3(0.0, 46.0, 0.0);
+                let (len, col) = if a.weapon == 8 { (5000.0, PURPLE) } else if a.weapon == 7 { (600.0, SKYBLUE) } else { (900.0, YELLOW) };
+                let dir = look(a.yaw, a.pitch);
+                let end = from + dir * len * physics::trace(from, from + dir * len, Vec3::ZERO, &s.world.map).0;
+                draw_line_3d(from + dir * 24.0, end, col);
+            }
+        }
+        let spin = Mat4::from_rotation_y(get_time() as f32 * 2.0);
+        for (p, _) in &s.world.pads {
+            draw_cube(*p + vec3(0.0, 3.0, 0.0), vec3(72.0, 6.0, 72.0), None, SKYBLUE);
+            let rise = (get_time() as f32 * 60.0) % 40.0;
+            draw_cube_wires(*p + vec3(0.0, 8.0 + rise, 0.0), vec3(56.0, 2.0, 56.0), WHITE);
+        }
+        for item in s.world.items.iter().filter(|i| i.wait <= 0.0) {
+            let m = Mat4::from_translation(item.pos + vec3(0.0, 22.0, 0.0)) * spin;
+            if item.shield {
+                draw::cuboid(m, Vec3::ZERO, vec3(18.0, 22.0, 6.0), BLUE);
+                draw::cuboid(m, Vec3::ZERO, vec3(8.0, 10.0, 9.0), GOLD);
+            } else {
+                draw::cuboid(m, Vec3::ZERO, vec3(22.0, 8.0, 8.0), RED);
+                draw::cuboid(m, Vec3::ZERO, vec3(8.0, 22.0, 8.0), RED);
+            }
+        }
+        for shot in &s.world.shots {
+            fx::projectile(&mut parts, shot.kind, shot.pos, shot.vel);
+        }
+        // Eventi: esplosioni, colpi a segno, uccisioni
+        let mut heard = [false; 15];
+        for e in s.world.events.iter().filter(|e| e.seq > last_seq) {
+            if e.kind == 0 {
+                parts.explosion(e.pos);
+                let far = s.world.actors.iter().find(|a| a.id == my_id).map_or(0.0, |a| a.body.pos.distance(e.pos));
+                fx::play(&audio, fx::BOOM_S, set.volume / (1.0 + far / 700.0));
+                continue;
+            }
+            let head = e.kind == 2 || e.kind == 4;
+            parts.burst(e.pos, if head { 22 } else { 10 }, 160.0, 0.4, 4.0, if head { GOLD } else { RED }, 500.0);
+            if e.by == my_id {
+                if e.kind >= 3 { stats.kills += 1; }
+                if e.kind == 4 { stats.headshots += 1; }
+                marker = (get_time(), e.kind >= 3);
+                heard[if head { fx::HEAD } else { fx::HIT }] = true;
+                if e.kind >= 3 {
+                    heard[fx::KILL] = true;
+                    let victim = s.world.actors.iter().find(|a| a.id == e.on).map_or(String::new(), |a| player_name(s, a.id, a.bot));
+                    notice = (get_time(), format!("{} {victim}", if head { "HEADSHOT!" } else { "ELIMINATO" }));
+                } else if head {
+                    notice = (get_time(), "HEADSHOT".to_string());
+                }
+            }
+            if e.on == my_id { heard[fx::HURT] = true; damage_flash = 1.0; }
+        }
+        last_seq = s.world.events.iter().map(|e| e.seq).fold(last_seq, u32::max);
+        for (i, on) in heard.iter().enumerate() {
+            if *on {
+                fx::play(&audio, i, set.volume);
+            }
+        }
+        parts.draw(get_frame_time());
+        if let Some(a) = s.world.actors.iter().find(|a| a.id == my_id && a.hp > 0) {
+            if weapon != shown {
+                (shown, shown_at) = (weapon, get_time());
+            }
+            let raise = ((get_time() - shown_at) * 5.0).min(1.0) as f32;
+            set_camera(&Camera3D { position: eye, target: eye + look(yaw, pitch), up: Vec3::Y, fovy: 62f32.to_radians(), z_near: 4.0, z_far: 10000.0, ..Default::default() });
+            draw::viewmodel(eye, yaw, pitch, weapon, a.flash, a.walk, a.amp * (1.0 - a.air), raise);
+        }
+        set_default_camera();
+        let matrix = world_camera.matrix();
+        for a in s.world.actors.iter().filter(|a| a.id != my_id && a.hp > 0) {
+            let head = a.seen + vec3(0.0, 72.0, 0.0);
+            let clip = matrix * head.extend(1.0);
+            if clip.w <= 0.0 || eye.distance(head) > 3000.0 || physics::trace(eye, a.seen + vec3(0.0, 50.0, 0.0), Vec3::ZERO, &s.world.map).0 < 1.0 {
+                continue;
+            }
+            let (x, y) = ((clip.x / clip.w + 1.0) * 0.5 * screen_width(), (1.0 - clip.y / clip.w) * 0.5 * screen_height());
+            let name = player_name(s, a.id, a.bot);
+            let size = measure_text(&name, None, 20, 1.0);
+            draw_rectangle(x - size.width / 2.0 - 6.0, y - 17.0, size.width + 12.0, 23.0, Color::new(0.0, 0.0, 0.0, 0.55));
+            draw_text(&name, x - size.width / 2.0, y, 20.0, if a.bot { LIGHTGRAY } else { WHITE });
+        }
+        // Vignettatura rossa periferica, breve e discreta quando subisci danno.
+        if damage_flash > 0.0 {
+            for i in 0..9 {
+                let edge = i as f32 * 7.0;
+                let alpha = damage_flash * (0.055 - i as f32 * 0.0045).max(0.012);
+                let col = Color::new(0.72, 0.015, 0.025, alpha);
+                draw_rectangle(0.0, edge, screen_width(), 7.5, col);
+                draw_rectangle(0.0, screen_height() - edge - 7.5, screen_width(), 7.5, col);
+                draw_rectangle(edge, 0.0, 7.5, screen_height(), col);
+                draw_rectangle(screen_width() - edge - 7.5, 0.0, 7.5, screen_height(), col);
+            }
+        }
+        // Suoni di armi e salti
+        if let Some(a) = s.world.actors.iter().find(|a| a.id == my_id) {
+            let now = a.flash > 0.0;
+            if now && !shooting {
+                fx::play(&audio, a.weapon, set.volume);
+            }
+            shooting = now;
+            let air = a.body.vel.y > 200.0;
+            if air && !airborne {
+                fx::play(&audio, fx::JUMP, set.volume * 0.6);
+            }
+            airborne = air;
+        }
+        if online {
+        }
+        if let Some(a) = s.world.actors.iter().find(|a| a.id == my_id) {
+            let h = screen_height();
+            let w = screen_width();
+            // HUD arena: stato del giocatore in basso a sinistra, arma e munizioni a destra.
+            ui::panel(18.0, h - 104.0, 254.0, 86.0);
+            draw_rectangle(32.0, h - 82.0, 18.0, 18.0, RED);
+            draw_rectangle(38.0, h - 88.0, 6.0, 30.0, RED);
+            draw_text(&profile.name, 62.0, h - 72.0, 22.0, GOLD);
+            draw_text("HP", 32.0, h - 42.0, 16.0, LIGHTGRAY);
+            draw_rectangle(66.0, h - 54.0, 112.0, 13.0, DARKGRAY);
+            draw_rectangle(66.0, h - 54.0, 112.0 * a.hp.clamp(0, 100) as f32 / 100.0, 13.0, if a.hp > 50 { GREEN } else if a.hp > 25 { GOLD } else { RED });
+            draw_text("AR", 188.0, h - 42.0, 16.0, LIGHTGRAY);
+            draw_rectangle(214.0, h - 54.0, 42.0, 13.0, DARKGRAY);
+            draw_rectangle(214.0, h - 54.0, 42.0 * a.armor.clamp(0, 100) as f32 / 100.0, 13.0, SKYBLUE);
+            ui::panel(w - 292.0, h - 104.0, 274.0, 86.0);
+            draw_text(WEAPONS[weapon].0, w - 274.0, h - 72.0, 21.0, WHITE);
+            draw_text(&format!("SLOT {} / 3", weapon_slot + 1), w - 274.0, h - 42.0, 16.0, GOLD);
+            draw_text(&format!("{}", a.ammo[weapon]), w - 112.0, h - 43.0, 34.0, GOLD);
+            draw_text("AMMO", w - 274.0, h - 23.0, 13.0, LIGHTGRAY);
+            draw_text(&format!("FRAG  {}", a.frags), w - 150.0, 34.0, 20.0, GOLD);
+        }
+        if set.speed {
+            if let Some((_, _, _, vel)) = me {
+                draw_text(&format!("{:.0} ups", vel.x.hypot(vel.z)), screen_width() - 110.0, screen_height() - 28.0, 20.0, WHITE);
+            }
+        }
+        // La scoreboard è nascosta durante il gioco e appare solo tenendo TAB.
+        if is_key_down(KeyCode::Tab) && s.world.mode != Mode::Practice {
+            let w = screen_width().min(760.0);
+            let x = (screen_width() - w) * 0.5;
+            ui::panel(x, 70.0, w, (s.world.actors.len().min(14) as f32 * 34.0) + 82.0);
+            draw_text("GIOCATORE", x + 20.0, 105.0, 19.0, GOLD);
+            draw_text("K", x + w - 245.0, 105.0, 19.0, GOLD);
+            draw_text("D", x + w - 195.0, 105.0, 19.0, GOLD);
+            draw_text("HS%", x + w - 145.0, 105.0, 19.0, GOLD);
+            draw_text("PING", x + w - 85.0, 105.0, 19.0, GOLD);
+            let mut rows: Vec<_> = s.world.actors.iter().collect();
+            rows.sort_by(|a, b| b.kills.cmp(&a.kills).then(b.frags.cmp(&a.frags)));
+            for (i, a) in rows.iter().take(14).enumerate() {
+                let y = 138.0 + i as f32 * 34.0;
+                let who = if a.id == my_id { profile.name.clone() } else { player_name(s, a.id, a.bot) };
+                let hs = if a.kills > 0 { a.headshots as f32 * 100.0 / a.kills as f32 } else { 0.0 };
+                draw_text(&who, x + 20.0, y, 21.0, if a.id == my_id { GOLD } else { WHITE });
+                draw_text(&a.kills.to_string(), x + w - 245.0, y, 21.0, WHITE);
+                draw_text(&a.deaths.to_string(), x + w - 195.0, y, 21.0, WHITE);
+                draw_text(&format!("{hs:.0}%"), x + w - 145.0, y, 21.0, WHITE);
+                let ping = if a.id == my_id { s.client.as_ref().map_or(0, |c| c.ping_ms) } else { 0 };
+                let ping_text = if a.id == my_id || (s.server.is_some() && a.id == 0) { format!("{ping} ms") } else { "—".to_string() };
+                draw_text(&ping_text, x + w - 85.0, y, 21.0, WHITE);
+            }
+        }
+        if s.client.as_ref().is_some_and(|c| c.last.elapsed().as_secs() >= 3 || c.id == u32::MAX) {
+            text(if s.client.as_ref().is_some_and(|c| c.id == u32::MAX) { "Cerco la partita..." } else { "Connessione persa con chi ospita" }, 20.0, 70.0);
+            text("Controlla codice, firewall di chi ospita e versione.", 20.0, 100.0);
+        }
+        set.crosshair(screen_width() / 2.0, screen_height() / 2.0);
+        if s.world.time_left >= 0.0 {
+            let t = s.world.time_left.ceil() as u32;
+            text(&format!("{}:{:02}", t / 60, t % 60), screen_width() / 2.0 - 30.0, 34.0);
+        }
+        let over = s.world.over();
+        if over {
+            let since = *ended.get_or_insert(get_time());
+            let w = screen_width();
+            draw_rectangle(0.0, 0.0, w, screen_height(), Color::new(0.0, 0.0, 0.0, 0.75));
+            let mut ranking: Vec<_> = s.world.actors.iter().map(|a| (a.frags, a.id, a.bot)).collect();
+            ranking.sort_by(|a, b| b.0.cmp(&a.0));
+            let won = ranking.first().is_some_and(|r| r.1 == my_id);
+            let title = if won { "VITTORIA!" } else { "SCONFITTA" };
+            let size = measure_text(title, None, 80, 1.0);
+            draw_text(title, (w - size.width) / 2.0, 110.0, 80.0, if won { GOLD } else { RED });
+            ui::panel(w / 2.0 - 200.0, 140.0, 400.0, ranking.len().min(12) as f32 * 32.0 + 20.0);
+            for (i, (frags, id, bot)) in ranking.iter().take(12).enumerate() {
+                let who = if *id == my_id { profile.name.clone() } else { player_name(s, *id, *bot) };
+                let y = 172.0 + i as f32 * 32.0;
+                draw_text(&format!("{}. {who}", i + 1), w / 2.0 - 180.0, y, 28.0, if *id == my_id { GOLD } else { WHITE });
+                draw_text(&format!("{frags}"), w / 2.0 + 150.0, y, 28.0, WHITE);
+            }
+            let left = (5.0 - (get_time() - since)).max(0.0).ceil();
+            text(&format!("Nuova partita tra {left}"), w / 2.0 - 130.0, screen_height() - 90.0);
+        } else {
+            ended = None;
+        }
+        if s.world.start > 0.0 {
+            let n = format!("{}", s.world.start.ceil());
+            draw_text(&n, screen_width() / 2.0 - 25.0, screen_height() / 2.0 - 80.0, 120.0, GOLD);
+        }
+        if s.world.actors.iter().any(|a| a.id == my_id && a.shield && a.hp > 0) && s.world.mode != Mode::Practice {
+            text("PROTETTO (finché non ti muovi)", screen_width() / 2.0 - 190.0, screen_height() - 120.0);
+        }
+        if s.server.as_ref().is_some_and(|_| !grabbed || s.world.actors.len() < 2) {
+            ui::panel(16.0, 145.0, 410.0, 46.0);
+            draw_text(&format!("CODICE STANZA: {room_code}"), 28.0, 176.0, 32.0, GOLD);
+        }
+        let (cx, cy) = (screen_width() / 2.0, screen_height() / 2.0);
+        if get_time() - marker.0 < 0.18 {
+            let col = if marker.1 { RED } else { WHITE };
+            for (dx, dy) in [(1.0, 1.0), (-1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)] {
+                draw_line(cx + dx * 9.0, cy + dy * 9.0, cx + dx * 18.0, cy + dy * 18.0, 3.0, col);
+            }
+        }
+        if get_time() - notice.0 < 0.9 {
+            let size = measure_text(&notice.1, None, 40, 1.0);
+            draw_text(&notice.1, cx - size.width / 2.0, cy + 80.0, 40.0, GOLD);
+        }
+
         if (!profile.open && is_key_pressed(KeyCode::B) && !set.keys.contains(&KeyCode::B)) || pad_loadout_edge {
             loadout_open = !loadout_open;
             if loadout_open {
