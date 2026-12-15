@@ -157,6 +157,8 @@ async fn main() {
     let (mut last_seq, mut marker, mut notice, mut voting) = (0u32, (0.0f64, false), (0.0f64, String::new()), false);
     let mut end_vote_opened = false;
     let mut damage_flash = 0.0f32;
+    let mut last_handicap_seen: Option<usize> = None;
+    let mut handicap_banner_until = 0.0f64;
 
     let mut spawn_seen = 0;
     let mut was_lobby = false;
@@ -571,10 +573,15 @@ async fn main() {
             draw_cube_wires(*p + vec3(0.0, 8.0 + rise, 0.0), vec3(56.0, 2.0, 56.0), WHITE);
         }
         for item in s.world.items.iter().filter(|i| i.wait <= 0.0) {
-            let m = Mat4::from_translation(item.pos + vec3(0.0, 22.0, 0.0)) * spin;
+            let bob = (get_time() as f32 * 3.2 + item.pos.x * 0.01).sin() * 5.0;
+            let m = Mat4::from_translation(item.pos + vec3(0.0, 28.0 + bob, 0.0)) * spin;
             if item.ammo {
-                draw::cuboid(m, Vec3::ZERO, vec3(20.0, 18.0, 20.0), GOLD);
-                draw::cuboid(m, Vec3::ZERO, vec3(8.0, 22.0, 8.0), DARKGREEN);
+                draw_sphere(item.pos + vec3(0.0, 30.0 + bob, 0.0), 25.0, None, Color::new(1.0, 0.68, 0.08, 0.16));
+                draw_line_3d(item.pos + vec3(0.0, 5.0, 0.0), item.pos + vec3(0.0, 92.0 + bob, 0.0), 3.0, GOLD);
+                draw::cuboid(m, Vec3::ZERO, vec3(28.0, 24.0, 24.0), GOLD);
+                draw::cuboid(m, Vec3::ZERO, vec3(11.0, 28.0, 28.0), DARKGREEN);
+                draw::cuboid(m, Vec3::ZERO, vec3(30.0, 5.0, 5.0), WHITE);
+                draw_cube_wires(item.pos + vec3(0.0, 28.0 + bob, 0.0), vec3(34.0, 30.0, 30.0), WHITE);
             } else if item.shield {
                 draw::cuboid(m, Vec3::ZERO, vec3(18.0, 22.0, 6.0), BLUE);
                 draw::cuboid(m, Vec3::ZERO, vec3(8.0, 10.0, 9.0), GOLD);
@@ -767,8 +774,19 @@ async fn main() {
         }
         if s.world.mode == Mode::HandicapRoulette {
             if let Some(actor) = s.world.actors.iter().find(|a| a.id == my_id) {
-                let label = ["Nessuno", "Senza salto", "Movimento lento", "Strafe invertito"][actor.handicap.min(3)];
+                if last_handicap_seen != Some(actor.handicap) {
+                    last_handicap_seen = Some(actor.handicap);
+                    handicap_banner_until = get_time() + 3.0;
+                }
+                let label = game::HANDICAP_NAMES[actor.handicap.min(game::HANDICAP_NAMES.len() - 1)];
                 text(&format!("HANDICAP: {label}"), 24.0, 150.0);
+                text(&format!("PROSSIMO CAMBIO: {:.1}s", s.world.handicap_seconds_left()), 24.0, 182.0);
+                if get_time() < handicap_banner_until {
+                    let title = format!("NUOVO HANDICAP: {label}");
+                    let w = measure_text(&title, None, 36, 1.0).width;
+                    draw_rectangle(screen_width() / 2.0 - w / 2.0 - 24.0, 80.0, w + 48.0, 58.0, Color::new(0.02, 0.03, 0.06, 0.88));
+                    draw_text(&title, screen_width() / 2.0 - w / 2.0, 120.0, 36.0, GOLD);
+                }
             }
         }
         if s.server.as_ref().is_some_and(|_| !grabbed || s.world.actors.len() < 2) {
