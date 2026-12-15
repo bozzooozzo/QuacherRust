@@ -1124,3 +1124,20 @@ mod sniper_tests {
         assert!(w.actors[head_i].hp <= 0, "il colpo alla testa deve uccidere immediatamente");
     }
 }
+
+
+#[cfg(test)]
+mod siege_mode_tests {
+    use super::*;
+
+    #[test]
+    fn modalita_siege_usa_solo_armi_cqb_per_giocatori_e_bot() {
+        let w = World::new(Mode::Siege);
+        assert_eq!(w.actors[0].weapon, 11);
+        assert_eq!(WEAPONS[10].0, "SMG");
+        assert_eq!(WEAPONS[11].0, "Fucile d'assalto");
+        for bot in w.actors.iter().filter(|a| a.bot) {
+            assert!([1, 2, 10, 11].contains(&bot.weapon), "arma non CQB assegnata al bot: {}", bot.weapon);
+        }
+    }
+}

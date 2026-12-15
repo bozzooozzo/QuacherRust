@@ -1129,7 +1129,7 @@ async fn main() {
                 ui::backdrop();
                 text("Vota la prossima mappa", 30.0, 60.0);
                 let list = maps::all();
-                let categories = ["Arena", "Competitiva", "Surf", "Sandbox", "Personalizzate"];
+                let categories = ["Arena", "Competitiva", "Surf", "Sandbox", "CQB", "Personalizzate"];
                 if vote_submitted {
                     ui::panel(screen_width() / 2.0 - 250.0, screen_height() / 2.0 - 65.0, 500.0, 130.0);
                     text("VOTO REGISTRATO", screen_width() / 2.0 - 160.0, screen_height() / 2.0 - 8.0);
