@@ -140,7 +140,7 @@ fn shape(m: Mat4, c: Vec3, s: Vec3, top: f32, col: Color, texture: Option<Textur
 pub fn shadow(pos: Vec3, radius: f32, opacity: f32) {
     for layer in 0..4 {
         let k = 1.0 + layer as f32 * 0.16;
-        let alpha = (opacity * (1.0 - layer as f32 * 0.19)).clamp(0.0, 0.28);
+        let alpha = (opacity * (1.0 - layer as f32 * 0.19)).clamp(0.0, 0.38);
         draw_cube(pos + vec3(0.0, 0.025 + layer as f32 * 0.012, 0.0),
             vec3(radius * k, 0.08, radius * k), None, Color::new(0.008, 0.012, 0.02, alpha));
     }
