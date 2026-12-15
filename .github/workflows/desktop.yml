@@ -1,4 +1,4 @@
-name: Desktop build and tests
+name: Desktop build and tests (Windows priority)
 
 on:
   workflow_dispatch:
@@ -27,17 +27,15 @@ jobs:
       - name: Build game and developer map editor
         run: cargo build --release --bin quacher --bin quacher-dev --bin vpk2quacher
   windows:
-    name: Windows desktop
+    name: Windows desktop (primary validation)
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - name: Test
         run: cargo test --all-targets
-      - name: Build Windows executables
-        run: |
-          cargo build --release --bin quacher
-          cargo build --release --bin quacher-dev --bin vpk2quacher
+      - name: Build Windows executables (game + developer tools)
+        run: cargo build --release --bin quacher --bin quacher-dev --bin vpk2quacher
       - name: Package Windows build
         shell: pwsh
         run: |
