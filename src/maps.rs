@@ -2,7 +2,7 @@
 use crate::physics::Brush;
 use macroquad::prelude::*;
 
-pub const BUILTIN: [(&str, &str); 20] = [
+pub const BUILTIN: [(&str, &str); 22] = [
     ("Palestra (surf)", "v;b -52 -14 -40 104 1 80;b -53 -14 -40 1 32 80;b 52 -14 -40 1 32 80;b -52 -14 -41 104 32 1;b -52 -14 40 104 32 1;r -48 0 -30 96 14 8;r -48 0 -10 96 14 8;r -48 0 10 96 14 8;r -48 0 30 96 14 8;s -42 15 -29;s 42 15 -9;s -42 15 11;s 42 15 31"),
     ("Bastione", "b -8 0 -8 16 4 16;b -2 4 -2 4 3 4;b -3 0 -14 6 1 2;b -3 0 12 6 1 2;b -14 0 -3 2 1 6;b 12 0 -3 2 1 6;b -3 0 -12 6 2 2;b -3 0 10 6 2 2;b -12 0 -3 2 2 6;b 10 0 -3 2 2 6;b -3 0 -10 6 3 2;b -3 0 8 6 3 2;b -10 0 -3 2 3 6;b 8 0 -3 2 3 6;b -26 0 -26 6 3 6;b -26 0 20 6 3 6;b 20 0 -26 6 3 6;b 20 0 20 6 3 6;b -30 0 -20 2 6 12;b -30 0 8 2 6 12;b 28 0 -20 2 6 12;b 28 0 8 2 6 12;s -34 -34;s 34 34;s -34 34;s 34 -34;s 0 30;s 0 -30"),
     ("Anello", "b -3 0 -3 6 10 6;b -19 0 -20 14 6 2;b -19 0 18 14 6 2;b 5 0 -20 14 6 2;b 5 0 18 14 6 2;b -20 0 -18 2 6 13;b -20 0 5 2 6 13;b 18 0 -18 2 6 13;b 18 0 5 2 6 13;b -13 0 -13 3 2 3;b -13 0 10 3 2 3;b 10 0 -13 3 2 3;b 10 0 10 3 2 3;b -32 0 -32 5 4 5;b -32 0 27 5 4 5;b 27 0 -32 5 4 5;b 27 0 27 5 4 5;s -34 -34;s 34 34;s -34 34;s 34 -34;s 0 28;s 28 0;s -28 0"),
@@ -23,6 +23,8 @@ pub const BUILTIN: [(&str, &str); 20] = [
     ("Scivolo (surf)", "v;b -48 -14 -30 96 1 60;b -49 -14 -30 1 30 60;b 48 -14 -30 1 30 60;b -48 -14 -31 96 30 1;b -48 -14 30 96 30 1;r -40 0 -20 80 14 8;r -40 0 4 80 14 8;s -34 15 -19;s 34 15 5"),
     ("Distretto (competitiva)", "v;b -54 -1 -54 108 1 108;b -55 0 -54 1 16 108;b 54 0 -54 1 16 108;b -54 0 -55 108 16 1;b -54 0 54 108 16 1;b -42 0 -42 18 4 2;b 24 0 -42 18 4 2;b -42 0 40 18 4 2;b 24 0 40 18 4 2;b -26 0 -28 2 6 18;b 24 0 -28 2 6 18;b -26 0 10 2 6 18;b 24 0 10 2 6 18;b -16 0 -12 10 5 3;b 6 0 9 10 5 3;b -8 0 -34 16 3 2;b -8 0 32 16 3 2;b -40 0 -8 8 3 4;b 32 0 4 8 3 4;b -44 0 -44 12 2 12;b 32 0 32 12 2 12;b -2 0 -2 4 2 4;s -46 0 0;s -46 0 8;s -46 0 -8;s 46 0 0;s 46 0 8;s 46 0 -8"),
     ("Terminale (competitiva)", "v;b -54 -1 -54 108 1 108;b -55 0 -54 1 16 108;b 54 0 -54 1 16 108;b -54 0 -55 108 16 1;b -54 0 54 108 16 1;b -38 0 -38 28 5 3;b 10 0 -38 28 5 3;b -38 0 35 28 5 3;b 10 0 35 28 5 3;b -30 0 -30 3 7 22;b 27 0 -30 3 7 22;b -30 0 8 3 7 22;b 27 0 8 3 7 22;b -12 0 -18 24 4 4;b -12 0 14 24 4 4;b -4 0 -6 8 8 12;b -44 0 -12 10 3 8;b 34 0 4 10 3 8;b -42 0 28 8 3 5;b 34 0 -30 8 3 5;s -46 0 0;s -46 0 10;s -46 0 -10;s 46 0 0;s 46 0 10;s 46 0 -10"),
+    ("Casa (CQB)", "v;b -30 -1 -24 60 1 48;b -30 0 -24 1 12 48;b 29 0 -24 1 12 48;b -30 0 -24 60 12 1;b -30 0 23 60 12 1;b -3 0 -18 1 10 12;b -3 0 2 1 10 16;b -28 0 -1 20 9 1;b 8 0 -1 20 9 1;b -18 0 10 8 4 5;b 10 0 -14 7 4 5;b -24 0 7 5 3 4;b 20 0 8 5 3 4;s -24 -18;s 24 18;s -24 18;s 24 -18;s -12 8;s 12 -8"),
+    ("Magazzino (CQB)", "v;b -32 -1 -24 64 1 48;b -32 0 -24 1 14 48;b 31 0 -24 1 14 48;b -32 0 -24 64 14 1;b -32 0 23 64 14 1;b -12 0 -18 1 10 14;b -12 0 2 1 10 16;b 10 0 -18 1 10 14;b 10 0 2 1 10 16;b -26 0 -8 8 4 6;b 18 0 -8 8 4 6;b -26 0 10 8 4 6;b 18 0 10 8 4 6;b -4 0 -2 8 3 4;b -4 0 12 8 3 4;s -26 -18;s 26 18;s -26 18;s 26 -18;s 0 -19;s 0 19"),
 ];
 
 /// Valida una mappa ricevuta dalla rete prima di passarla al parser.
@@ -40,7 +42,7 @@ pub fn validate(text: &str) -> bool {
             Ok(v) => v,
             Err(_) => return false,
         };
-        if !values.iter().all(|v| v.is_finite() && v.abs() <= 112.0) { return false; }
+        if !values.iter().all(|v| v.is_finite() && v.abs() <= 448.0) { return false; }
         let valid_count = match kind {
             "v" => values.is_empty(),
             "b" | "r" | "q" => values.len() == 6 || values.len() == 7,
@@ -56,8 +58,7 @@ pub fn validate(text: &str) -> bool {
 pub fn parse(text: &str) -> (Vec<Brush>, Vec<Vec3>, Vec<(Vec3, Vec3)>) {
     let mut pads = vec![];
     let block = |x: f32, y: f32, z: f32, w: f32, h: f32, d: f32| Brush::block(vec3(x, y, z) * 32.0, vec3(x + w, y + h, z + d) * 32.0);
-    let mut map = vec![block(-56.0, -1.0, -56.0, 112.0, 1.0, 112.0), block(-57.0, 0.0, -56.0, 1.0, 16.0, 112.0),
-        block(56.0, 0.0, -56.0, 1.0, 16.0, 112.0), block(-56.0, 0.0, -57.0, 112.0, 16.0, 1.0), block(-56.0, 0.0, 56.0, 112.0, 16.0, 1.0)];
+    let mut map: Vec<Brush> = Vec::new();
     let mut spawns = vec![];
     if text.starts_with("v;") {
         map.clear(); // mappa sospesa: niente pavimento né muri
@@ -70,35 +71,35 @@ pub fn parse(text: &str) -> (Vec<Brush>, Vec<Vec3>, Vec<(Vec3, Vec3)>) {
             // Le coordinate hanno un limite, ma larghezza/altezza/profondità
             // sono dimensioni: non vanno troncate allo stesso limite delle coordinate.
             (Some("b"), &[x, y, z, w, h, d]) => map.push(block(
-                x.clamp(-56.0, 56.0), y.clamp(-56.0, 56.0), z.clamp(-56.0, 56.0),
-                w.clamp(0.0, 112.0), h.clamp(0.0, 112.0), d.clamp(0.0, 112.0))),
+                x.clamp(-224.0, 224.0), y.clamp(-224.0, 224.0), z.clamp(-224.0, 224.0),
+                w.clamp(0.0, 448.0), h.clamp(0.0, 448.0), d.clamp(0.0, 448.0))),
             (Some("b"), &[x, y, z, w, h, d, material]) => {
-                let mut b = block(x.clamp(-56.0, 56.0), y.clamp(-56.0, 56.0), z.clamp(-56.0, 56.0),
-                    w.clamp(0.0, 112.0), h.clamp(0.0, 112.0), d.clamp(0.0, 112.0));
-                b.material = material.clamp(0.0, 8.0) as usize;
+                let mut b = block(x.clamp(-224.0, 224.0), y.clamp(-224.0, 224.0), z.clamp(-224.0, 224.0),
+                    w.clamp(0.0, 448.0), h.clamp(0.0, 448.0), d.clamp(0.0, 448.0));
+                b.material = material.clamp(0.0, 9.0) as usize;
                 map.push(b);
             },
             (Some("r"), &[x, y, z, w, h, d]) | (Some("r"), &[x, y, z, w, h, d, _]) => {
-                let b = block(x.clamp(-56.0, 56.0), y.clamp(-56.0, 56.0), z.clamp(-56.0, 56.0),
-                    w.clamp(0.0, 112.0), h.clamp(0.0, 112.0), d.clamp(0.0, 112.0));
+                let b = block(x.clamp(-224.0, 224.0), y.clamp(-224.0, 224.0), z.clamp(-224.0, 224.0),
+                    w.clamp(0.0, 448.0), h.clamp(0.0, 448.0), d.clamp(0.0, 448.0));
                 let mut ramp = Brush::ramp(b.min, b.max);
-                if let Some(material) = n.get(6) { ramp.material = material.clamp(0.0, 8.0) as usize; }
+                if let Some(material) = n.get(6) { ramp.material = material.clamp(0.0, 9.0) as usize; }
                 map.push(ramp);
             }
             (Some("q"), &[x, y, z, w, h, d]) | (Some("q"), &[x, y, z, w, h, d, _]) => {
-                let b = block(x.clamp(-56.0, 56.0), y.clamp(-56.0, 56.0), z.clamp(-56.0, 56.0),
-                    w.clamp(0.0, 112.0), h.clamp(0.0, 112.0), d.clamp(0.0, 112.0));
+                let b = block(x.clamp(-224.0, 224.0), y.clamp(-224.0, 224.0), z.clamp(-224.0, 224.0),
+                    w.clamp(0.0, 448.0), h.clamp(0.0, 448.0), d.clamp(0.0, 448.0));
                 let mut ramp = Brush::ramp_x(b.min, b.max);
-                if let Some(material) = n.get(6) { ramp.material = material.clamp(0.0, 8.0) as usize; }
+                if let Some(material) = n.get(6) { ramp.material = material.clamp(0.0, 9.0) as usize; }
                 map.push(ramp);
             }
-            (Some("s"), &[x, z]) => spawns.push(vec3(x.clamp(-56.0, 56.0) * 32.0, 1.0, z.clamp(-56.0, 56.0) * 32.0)),
-            (Some("s"), &[x, y, z]) => spawns.push(vec3(x.clamp(-56.0, 56.0) * 32.0, y.clamp(-56.0, 56.0) * 32.0 + 1.0, z.clamp(-56.0, 56.0) * 32.0)),
+            (Some("s"), &[x, z]) => spawns.push(vec3(x.clamp(-224.0, 224.0) * 32.0, 1.0, z.clamp(-224.0, 224.0) * 32.0)),
+            (Some("s"), &[x, y, z]) => spawns.push(vec3(x.clamp(-224.0, 224.0) * 32.0, y.clamp(-224.0, 224.0) * 32.0 + 1.0, z.clamp(-224.0, 224.0) * 32.0)),
             // booster: x y z del punto di partenza, x y z di arrivo
             (Some("j"), &[x, y, z, tx, ty, tz]) => {
                 let (from, to) = (
-                    vec3(x.clamp(-56.0, 56.0), y.clamp(-56.0, 56.0), z.clamp(-56.0, 56.0)) * 32.0,
-                    vec3(tx.clamp(-56.0, 56.0), ty.clamp(-56.0, 56.0), tz.clamp(-56.0, 56.0)) * 32.0
+                    vec3(x.clamp(-224.0, 224.0), y.clamp(-224.0, 224.0), z.clamp(-224.0, 224.0)) * 32.0,
+                    vec3(tx.clamp(-224.0, 224.0), ty.clamp(-224.0, 224.0), tz.clamp(-224.0, 224.0)) * 32.0
                 );
                 let time = (600.0 + (360000.0 - 1600.0 * (to.y - from.y)).max(0.0).sqrt()) / 800.0;
                 let flat = (to - from) / time;
@@ -109,24 +110,103 @@ pub fn parse(text: &str) -> (Vec<Brush>, Vec<Vec3>, Vec<(Vec3, Vec3)>) {
     }
     // Nessuno spawn esplicito: il gameplay sceglie i punti standard distribuiti,
     // invece di sovrapporre tutti gli attori al fallback centrale.
+    // Le mappe Arena/Sandbox scalano anche gli spawn: pavimento e perimetro
+    // devono quindi seguire l'estensione reale della geometria, non restare a 56u.
+    if !text.starts_with("v;") {
+        let (min_x, max_x, min_z, max_z) = if map.is_empty() {
+            (-56.0 * 32.0, 56.0 * 32.0, -56.0 * 32.0, 56.0 * 32.0)
+        } else {
+            map.iter().fold(
+                (f32::INFINITY, f32::NEG_INFINITY, f32::INFINITY, f32::NEG_INFINITY),
+                |(lx, hx, lz, hz), b| (lx.min(b.min.x), hx.max(b.max.x), lz.min(b.min.z), hz.max(b.max.z))
+            )
+        };
+        let margin = 20.0 * 32.0;
+        let (x0, z0) = (min_x - margin, min_z - margin);
+        let (width, depth) = (max_x - min_x + margin * 2.0, max_z - min_z + margin * 2.0);
+        let wall = 32.0;
+        map.insert(0, block(x0, -32.0, z0, width, 32.0, depth));
+        map.push(block(x0 - wall, 0.0, z0 - wall, wall, 512.0, depth + wall * 2.0));
+        map.push(block(x0 + width, 0.0, z0 - wall, wall, 512.0, depth + wall * 2.0));
+        map.push(block(x0, 0.0, z0 - wall, width, 512.0, wall));
+        map.push(block(x0, 0.0, z0 + depth, width, 512.0, wall));
+    }
     (map, spawns, pads)
 }
 
 /// Categoria usata nei menu e nei sottomenu di selezione.
 pub fn category(name: &str) -> &'static str {
     if name.starts_with("Custom ") { "Personalizzate" }
+    else if name.contains("(CQB)") { "CQB" }
     else if name.contains("surf") || name.contains("Surf") { "Surf" }
     else if name.contains("competitiva") { "Competitiva" }
     else if name.contains("vuoto") { "Sandbox" }
     else { "Arena" }
 }
 
+/// Slug condiviso con quacher-dev per associare gli override ai nomi mappa.
+fn map_slug(name: &str) -> String {
+    let mut slug = String::new();
+    for c in name.chars() {
+        if c.is_ascii_alphanumeric() { slug.push(c.to_ascii_lowercase()); }
+        else if !slug.ends_with('-') { slug.push('-'); }
+    }
+    slug.trim_matches('-').to_string()
+}
+
+/// Mappe integrate più quelle salvate dall'editor.
+fn scale_map_text(text: &str, factor: f32) -> String {
+    text.split(';').map(|record| {
+        let mut parts = record.split_whitespace();
+        let Some(kind) = parts.next() else { return String::new(); };
+        let mut values: Vec<String> = parts.map(|value| {
+            value.parse::<f32>().map(|n| n.to_string()).unwrap_or_else(|_| value.to_string())
+        }).collect();
+        let scaled = match kind {
+            "b" | "r" | "q" => values.len().min(6),
+            "s" | "j" => values.len(),
+            _ => 0,
+        };
+        for value in values.iter_mut().take(scaled) {
+            if let Ok(n) = value.parse::<f32>() { *value = (n * factor).to_string(); }
+        }
+        std::iter::once(kind.to_string()).chain(values).collect::<Vec<_>>().join(" ")
+    }).collect::<Vec<_>>().join(";")
+}
+
 /// Mappe integrate più quelle salvate dall'editor.
 pub fn all() -> Vec<(String, String)> {
-    let mut v: Vec<_> = BUILTIN.iter().map(|(n, t)| (n.to_string(), t.to_string())).collect();
+    let mut v: Vec<_> = BUILTIN.iter().map(|(n, t)| {
+        let name = n.to_string();
+        let slug = map_slug(n);
+        let override_path = format!("maps/overrides/{slug}.map");
+        // Gli override sono già esportati nelle coordinate definitive: non vanno
+        // riscalati una seconda volta come le mappe Arena/Sandbox integrate.
+        let text = std::fs::read_to_string(&override_path).ok()
+            .filter(|text| validate(text))
+            .unwrap_or_else(|| {
+                let category = category(n);
+                if category == "Arena" || category == "Sandbox" { scale_map_text(t, 4.0) } else { t.to_string() }
+            });
+        (name, text)
+    }).collect();
     for i in 1..=4 {
         if let Ok(t) = std::fs::read_to_string(format!("maps/custom{i}.map")) {
             v.push((format!("Custom {i}"), t));
+        }
+    }
+    // Le mappe esportate con nomi nuovi sono disponibili come mappe personalizzate.
+    if let Ok(entries) = std::fs::read_dir("maps/overrides") {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()) != Some("map") { continue; }
+            let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else { continue; };
+            if BUILTIN.iter().any(|(builtin, _)| map_slug(builtin) == stem) { continue; }
+            let name = format!("Custom {}", stem);
+            if v.iter().any(|(existing, _)| existing == &name) { continue; }
+            if let Ok(text) = std::fs::read_to_string(&path) {
+                if validate(&text) { v.push((name, text)); }
+            }
         }
     }
     v
@@ -134,6 +214,13 @@ pub fn all() -> Vec<(String, String)> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn slug_override_corrisponde_anche_ai_nomi_con_parentesi() {
+        assert_eq!(super::map_slug("Casa (CQB)"), "casa-cqb");
+        assert_eq!(super::map_slug("Ponte Rotto (vuoto)"), "ponte-rotto-vuoto");
+        assert_eq!(super::map_slug("Distretto (competitiva)"), "distretto-competitiva");
+    }
+
     #[test]
     fn validazione_mappa_rifiuta_input_malformati() {
         assert!(super::validate("v;b -54 0 -54 108 1 108;s 0 0"));
@@ -157,6 +244,38 @@ mod tests {
         assert_eq!(map[0].ramp_axis, 1);
         assert_eq!(map[0].material, 5);
         assert_eq!(map[1].material, 3);
+    }
+
+    #[test]
+    fn il_nono_materiale_dell_editor_viene_conservato() {
+        let (map, _, _) = super::parse("v;b 0 0 0 4 2 4 9;r 4 0 0 4 2 4 9;q 8 0 0 4 2 4 9");
+        assert_eq!(map.len(), 3);
+        assert!(map.iter().all(|brush| brush.material == 9));
+    }
+
+    #[test]
+    fn mappe_arena_allargate_di_quattro_volte() {
+        let (_, source) = super::BUILTIN.iter().find(|(name, _)| *name == "Bastione").unwrap();
+        let scaled = super::scale_map_text(source, 4.0);
+        let (map, _, _) = super::parse(&scaled);
+        let max_x = map.iter().map(|b| b.max.x).fold(f32::NEG_INFINITY, f32::max);
+        assert!(max_x > 56.0 * 32.0, "la mappa non ha superato la vecchia estensione: {max_x}");
+    }
+
+    #[test]
+    fn spawn_mappe_arena_scalate_sopra_il_pavimento() {
+        for (name, text) in super::all().iter().filter(|(name, _)| super::category(name) == "Arena" || super::category(name) == "Sandbox") {
+            let (map, spawns, _) = super::parse(text);
+            assert!(!spawns.is_empty(), "{name}: nessuno spawn");
+            for spawn in spawns {
+                let from = spawn + macroquad::math::vec3(0.0, 300.0, 0.0);
+                let to = spawn - macroquad::math::vec3(0.0, 300.0, 0.0);
+                let (fraction, _) = crate::physics::trace(from, to, macroquad::math::vec3(16.0, 0.0, 16.0), &map);
+                assert!(fraction < 1.0, "{name}: spawn senza pavimento sotto {spawn}");
+                let landed = from.lerp(to, fraction);
+                assert!((landed.y - spawn.y).abs() < 80.0, "{name}: pavimento troppo distante dallo spawn {spawn} -> {landed}");
+            }
+        }
     }
 
     #[test]

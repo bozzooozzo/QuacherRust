@@ -67,7 +67,7 @@ fn valid_client_packet(v: &[f32]) -> bool {
         && v[2].abs() <= 100_000.0 && v[3].abs() <= 100_000.0 && v[4].abs() <= 100_000.0
         && v[5].abs() <= 1000.0 && v[6].abs() <= 1000.0
         && (0.0..=3.0).contains(&v[7]) && v[7].fract() == 0.0
-        && (0.0..=8.0).contains(&v[8]) && v[8].fract() == 0.0
+        && (0.0..=11.0).contains(&v[8]) && v[8].fract() == 0.0
         && (0.0..=32.0).contains(&v[9]) && v[9].fract() == 0.0
 }
 
@@ -109,7 +109,7 @@ pub struct Server {
     pub friends: Vec<SocketAddr>,
     pub names: std::collections::HashMap<u32, String>,
     pub votes: std::collections::HashMap<u32, usize>,
-    pub fill_bots: bool,
+    pub bot_count: usize,
     pub draft_mode: bool,
     draft_submissions: std::collections::HashMap<u32, String>,
     draft_order: Vec<String>,
@@ -123,7 +123,7 @@ impl Server {
     pub fn new() -> std::io::Result<Self> {
         let socket = UdpSocket::bind(("0.0.0.0", PORT))?;
         socket.set_nonblocking(true)?;
-        Ok(Server { socket, clients: vec![], nat: Nat::new(), friends: vec![], names: Default::default(), votes: Default::default(), fill_bots: true, draft_mode: false, draft_submissions: Default::default(), draft_order: vec![], draft_index: 0, draft_ready: false, draft_end: None, frame: 0 })
+        Ok(Server { socket, clients: vec![], nat: Nat::new(), friends: vec![], names: Default::default(), votes: Default::default(), bot_count: 3, draft_mode: false, draft_submissions: Default::default(), draft_order: vec![], draft_index: 0, draft_ready: false, draft_end: None, frame: 0 })
     }
 
     pub fn receive(&mut self, w: &mut World) {
@@ -158,7 +158,7 @@ impl Server {
                     a.pitch = v[6];
                     a.fire = v[7] as u8 & 1 != 0;
                     a.alt = v[7] as u8 & 2 != 0;
-                    a.weapon = (v[8].max(0.0) as usize).min(8);
+                    a.weapon = (v[8].max(0.0) as usize).min(11);
                 }
             }
         }
@@ -222,17 +222,15 @@ impl Server {
             self.draft_end = None;
         }
         // Riempie automaticamente i posti liberi con bot, fino a quattro partecipanti.
-        if self.fill_bots {
-            let desired = 4usize.saturating_sub(self.clients.len() + 1);
-            let current = w.actors.iter().filter(|a| a.bot).count();
-            if current < desired {
-                for _ in 0..(desired - current) { w.add(true); }
-            } else if current > desired {
-                let mut remove = current - desired;
-                w.actors.retain(|a| {
-                    if a.bot && remove > 0 { remove -= 1; false } else { true }
-                });
-            }
+        let desired = self.bot_count.min(6).min(7usize.saturating_sub(self.clients.len() + 1));
+        let current = w.actors.iter().filter(|a| a.bot).count();
+        if current < desired {
+            for _ in 0..(desired - current) { w.add(true); }
+        } else if current > desired {
+            let mut remove = current - desired;
+            w.actors.retain(|a| {
+                if a.bot && remove > 0 { remove -= 1; false } else { true }
+            });
         }
     }
 
@@ -248,9 +246,23 @@ impl Server {
     /// Mappa scelta dalla maggioranza dei giocatori umani, se c'è.
     pub fn winner(&mut self) -> Option<usize> {
         let humans = self.clients.len() + 1;
-        let win = self.votes.values().copied().find(|m| self.votes.values().filter(|v| *v == m).count() * 2 > humans)?;
-        self.votes.clear();
-        Some(win)
+        if self.votes.is_empty() { return None; }
+        let mut counts = std::collections::HashMap::<usize, usize>::new();
+        for &map in self.votes.values() { *counts.entry(map).or_default() += 1; }
+        let highest = counts.values().copied().max().unwrap_or(0);
+        let leaders: Vec<usize> = counts.iter().filter_map(|(&map, &count)| (count == highest).then_some(map)).collect();
+        let majority = highest * 2 > humans;
+        // In caso di parità si decide casualmente solo dopo che tutti i giocatori attivi hanno votato.
+        let all_voted = self.votes.len() >= humans;
+        let win = if majority {
+            leaders.first().copied()
+        } else if all_voted && !leaders.is_empty() {
+            Some(leaders[macroquad::rand::gen_range(0, leaders.len())])
+        } else {
+            None
+        };
+        if win.is_some() { self.votes.clear(); }
+        win
     }
 
     pub fn send(&mut self, w: &World) {
@@ -408,6 +420,7 @@ impl Client {
                 if text != w.text {
                     w.load(&text);
                     self.spawn = 0;
+                    self.vote = 0.0;
                 }
                 continue;
             }
@@ -421,9 +434,9 @@ impl Client {
                 || !(0.0..=64.0).contains(&v[3]) || v[3].fract() != 0.0
                 || v[4] < -1.0 || v[4] > 60.0 || v[5] < 0.0 || v[5] > 100_000.0
                 || v[6] < -1.0 || v[6] > 86_400.0 || v[7] < 0.0 || v[7] > 65_535.0
-                || v.len() < 8 + v[2] as usize * 29 + v[3] as usize * 7
-                || (v.len() - (8 + v[2] as usize * 29 + v[3] as usize * 7)) % 7 != 0
-                || (v.len() - (8 + v[2] as usize * 29 + v[3] as usize * 7)) / 7 > 256 { continue; }
+                || v.len() < 8 + v[2] as usize * 32 + v[3] as usize * 7
+                || (v.len() - (8 + v[2] as usize * 32 + v[3] as usize * 7)) % 7 != 0
+                || (v.len() - (8 + v[2] as usize * 32 + v[3] as usize * 7)) / 7 > 256 { continue; }
             self.last = Instant::now();
             if self.ping_waiting { self.ping_ms = self.ping_mark.elapsed().as_millis().min(u32::MAX as u128) as u32; self.ping_waiting = false; }
             self.id = v[1] as u32;
@@ -434,11 +447,11 @@ impl Client {
             for (i, item) in w.items.iter_mut().enumerate() {
                 item.wait = ((v[7] as u32 >> i) & 1) as f32;
             }
-            let end = 8 + v[2] as usize * 29;
+            let end = 8 + v[2] as usize * 32;
             let shots_end = end + v[3] as usize * 7;
-            w.shots = v[end..shots_end].chunks_exact(7).map(|c| Shot { pos: vec3(c[1], c[2], c[3]), vel: vec3(c[4], c[5], c[6]), kind: (c[0] as usize).min(9), owner: 0, life: 0.1 }).collect();
+            w.shots = v[end..shots_end].chunks_exact(7).map(|c| Shot { pos: vec3(c[1], c[2], c[3]), vel: vec3(c[4], c[5], c[6]), kind: (c[0] as usize).min(12), owner: 0, life: 0.1 }).collect();
             w.events = v[shots_end..].chunks_exact(7).map(|c| Event { seq: c[0] as u32, kind: c[1] as u8, by: c[2] as u32, on: c[3] as u32, pos: vec3(c[4], c[5], c[6]), life: 0.5 }).collect();
-            for c in v[8..end].chunks_exact(29) {
+            for c in v[8..end].chunks_exact(32) {
                 let id = c[0] as u32;
                 let mut a = match old.iter().position(|a| a.id == id) {
                     Some(i) => old.swap_remove(i),
@@ -465,13 +478,13 @@ impl Client {
                         a.body.on_ground = false;
                     }
                 } else {
-                    a.weapon = (c[10] as usize).min(8);
+                    a.weapon = (c[10] as usize).min(11);
                 }
                 a.kick = kick;
                 a.shield = c[14] > 0.0;
                 a.armor = c[15] as i32;
-                for (ammo, value) in a.ammo.iter_mut().zip(&c[16..25]) { *ammo = (*value as i32).max(0); }
-                a.kills = c[25] as u32; a.deaths = c[26] as u32; a.headshots = c[27] as u32; a.shots_fired = c[28] as u32;
+                for (ammo, value) in a.ammo.iter_mut().zip(&c[16..28]) { *ammo = (*value as i32).max(0); }
+                a.kills = c[28] as u32; a.deaths = c[29] as u32; a.headshots = c[30] as u32; a.shots_fired = c[31] as u32;
                 w.actors.push(a);
             }
         }
@@ -486,7 +499,7 @@ mod loopback {
     fn chi_si_collega_riceve_stato_e_nomi_senza_limite_di_tempo() {
         let (mut s, mut c) = (Server::new().unwrap(), Client::new(&format!("127.0.0.1:{PORT}")).unwrap());
         s.set_host_name("Simone");
-        s.fill_bots = false;
+        s.bot_count = 0;
         let mut host = World::new(crate::game::Mode::Host);
         let mut remote = World::new(crate::game::Mode::Host);
         remote.actors.clear();

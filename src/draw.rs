@@ -3,7 +3,7 @@ use crate::game::{look, Actor};
 use macroquad::prelude::*;
 
 static MODELS: std::sync::OnceLock<Vec<Vec<[Vec3; 3]>>> = std::sync::OnceLock::new();
-const NAMES: [&str; 10] = ["soldato", "arma1", "arma2", "arma3", "arma4", "arma5", "arma6", "arma7", "arma8", "arma9"];
+const NAMES: [&str; 13] = ["soldato", "arma1", "arma2", "arma3", "arma4", "arma5", "arma6", "arma7", "arma8", "arma9", "arma10", "arma11", "arma12"];
 
 /// Legge solo vertici e facce di un file OBJ.
 fn parse_obj(text: &str) -> Vec<[Vec3; 3]> {
@@ -58,7 +58,7 @@ fn custom(i: usize, m: Mat4, col: Color) -> bool {
 
 thread_local!(static TEX: std::cell::RefCell<Vec<Texture2D>> = Default::default());
 // 0 pavimento, 1 muro, 2 cassa, 3 pietra, 4..8 corazze
-const TEXTURES: [&str; 9] = ["pavimento", "muro", "cassa", "pietra", "armatura1", "armatura2", "armatura3", "armatura4", "armatura5"];
+const TEXTURES: [&str; 9] = ["pavimento_hd", "muro_hd", "cassa_hd", "pietra_hd", "armatura1_hd", "armatura2_hd", "armatura3_hd", "armatura4_hd", "armatura5_hd"];
 
 fn pattern(kind: usize, x: u32, y: u32) -> f32 {
     let noise = ((x * 37 + y * 91 + x * y * 7) % 17) as f32 / 170.0;
@@ -83,10 +83,15 @@ pub fn load_textures() {
     let list = TEXTURES.iter().enumerate().map(|(k, name)| {
         let path = format!("assets/textures/{name}.png");
         if !std::path::Path::new(&path).exists() {
-            let mut img = Image::gen_image_color(32, 32, WHITE);
-            for y in 0..32 {
-                for x in 0..32 {
-                    let v = pattern(k, x, y);
+            // Texture tile 256x256: quattro volte la risoluzione precedente,
+            // con micro-variazioni per evitare superfici piatte e ripetizioni evidenti.
+            let mut img = Image::gen_image_color(256, 256, WHITE);
+            for y in 0..256 {
+                for x in 0..256 {
+                    let base = pattern(k, x / 8, y / 8);
+                    let grain = (((x * 73 + y * 151 + x * y * 19) % 29) as f32 / 290.0) - 0.05;
+                    let fleck = if (x * 13 + y * 7) % 113 < 3 { 0.09 } else { 0.0 };
+                    let v = (base + grain + fleck).clamp(0.0, 1.0);
                     img.set_pixel(x, y, Color::new(v, v, v, 1.0));
                 }
             }
@@ -94,7 +99,7 @@ pub fn load_textures() {
         }
         let bytes = std::fs::read(&path).unwrap_or_default();
         let t = Texture2D::from_file_with_format(&bytes, Some(ImageFormat::Png));
-        t.set_filter(FilterMode::Nearest);
+        t.set_filter(FilterMode::Linear);
         t
     }).collect();
     TEX.with(|t| *t.borrow_mut() = list);
@@ -140,7 +145,7 @@ fn shape(m: Mat4, c: Vec3, s: Vec3, top: f32, col: Color, texture: Option<Textur
 pub fn shadow(pos: Vec3, radius: f32, opacity: f32) {
     for layer in 0..4 {
         let k = 1.0 + layer as f32 * 0.16;
-        let alpha = (opacity * (1.0 - layer as f32 * 0.19)).clamp(0.0, 0.28);
+        let alpha = (opacity * (1.0 - layer as f32 * 0.19)).clamp(0.0, 0.38);
         draw_cube(pos + vec3(0.0, 0.025 + layer as f32 * 0.012, 0.0),
             vec3(radius * k, 0.08, radius * k), None, Color::new(0.008, 0.012, 0.02, alpha));
     }
@@ -151,7 +156,8 @@ pub fn cuboid(m: Mat4, c: Vec3, s: Vec3, col: Color) {
 
 /// Blocco di mappa con texture ripetuta.
 pub fn block(a: Vec3, b: Vec3, col: Color, texture: usize) {
-    shape(Mat4::IDENTITY, (a + b) * 0.5, b - a, 1.0, col, tex(texture), 128.0);
+    // Piastrelle più ampie: riduce drasticamente i poligoni generati per pavimenti e pareti enormi.
+    shape(Mat4::IDENTITY, (a + b) * 0.5, b - a, 1.0, col, tex(texture), 512.0);
 }
 
 pub fn frame(origin: Vec3, yaw: f32, pitch: f32) -> Mat4 {
@@ -169,67 +175,290 @@ fn gun(m: Mat4, w: usize, flash: f32) {
         return;
     }
     let t = get_time() as f32;
-    let b = |x: f32, y: f32, z: f32, sx: f32, sy: f32, sz: f32, c: Color| cuboid(m, vec3(x, y, z), vec3(sx, sy, sz), c);
-    if w == 0 {
-        b(0.0, 0.0, 2.0, 1.2, 1.2, 15.0, BROWN);
-        b(0.0, 0.0, -4.0, 1.6, 1.6, 3.0, DARK);
-        b(0.0, 1.0, 9.0, 1.4, 8.0, 2.0, STEEL);
-        b(0.0, 5.5, 9.0, 0.8, 2.0, 1.0, CHROME);
-        return;
-    }
-    let glow = [WHITE, ORANGE, RED, YELLOW, GOLD, LIME, ORANGE, SKYBLUE, VIOLET][w];
-    b(0.0, 0.0, 0.0, 3.2, 3.5, 9.0, DARK);
-    b(0.0, 0.0, -6.0, 2.4, 3.0, 3.5, STEEL); // calcio
-    b(0.0, -3.0, -2.0, 1.8, 4.0, 2.2, BROWN);
-    b(0.0, 2.1, 0.0, 1.0, 0.8, 6.0, glow);
-    b(0.0, 2.9, -2.5, 0.6, 1.0, 0.8, CHROME); // mirino
-    for x in [-1.75, 1.75] {
-        b(x, 0.0, 0.0, 0.4, 1.4, 6.0, CHROME);
-    }
-    let barrels = |n: usize, r: f32, spin: f32| {
-        for k in 0..n {
-            let a = spin + k as f32 * std::f32::consts::TAU / n as f32;
-            b(a.cos() * r, a.sin() * r, 9.0, 0.8, 0.8, 11.0, STEEL);
-        }
-        b(0.0, 0.0, 13.0, r * 2.6, r * 2.6, 1.0, DARK);
+    let kick = flash.max(0.0);
+    let b = |x: f32, y: f32, z: f32, sx: f32, sy: f32, sz: f32, c: Color| {
+        cuboid(m, vec3(x, y, z), vec3(sx, sy, sz), c)
     };
-    let spin = if flash > -0.2 { t * 25.0 } else { 0.0 };
+    let bolt = |x: f32, y: f32, z: f32, c: Color| {
+        draw_sphere(m.transform_point3(vec3(x, y, z)), 0.48, None, c)
+    };
+    let barrel = |x: f32, y: f32, z: f32, width: f32, length: f32, c: Color| {
+        b(x, y, z + length * 0.5, width, width, length, c);
+        b(x, y, z + length - 0.7, width * 1.22, width * 1.22, 1.4, DARK);
+        b(x, y, z + length + 0.15, width * 0.72, width * 0.72, 0.5, BLACK);
+    };
+    let grip = |x: f32, y: f32, z: f32| {
+        b(x, y, z, 2.8, 5.8, 3.2, DARK);
+        b(x, y - 0.4, z + 0.15, 2.9, 1.0, 3.3, STEEL);
+        for k in 0..4 {
+            b(x, y - 2.0 + k as f32 * 1.15, z + 1.72, 2.0, 0.28, 0.18, CHROME);
+        }
+    };
+    let rail = |x: f32, y: f32, z: f32, length: f32| {
+        b(x, y, z, 0.9, 0.65, length, CHROME);
+        for k in 0..(length as i32 / 2).max(1) {
+            b(x, y + 0.45, z - length * 0.5 + k as f32 * 2.0, 1.0, 0.25, 0.65, DARK);
+        }
+    };
+
     match w {
+        // PICCOZZA: attrezzo da demolizione, manico lungo e testa appuntita.
+        0 => {
+            b(0.0, -0.5, 0.0, 1.7, 1.8, 17.0, BROWN);
+            for z in [-5.0, 0.0, 5.0] {
+                b(0.0, -0.5, z, 2.2, 2.0, 0.75, DARK);
+            }
+            b(0.0, 0.4, 8.0, 10.0, 3.0, 2.8, STEEL);
+            b(-5.3, 0.4, 8.0, 2.2, 4.0, 2.8, CHROME);
+            b(5.3, 0.4, 8.0, 2.2, 4.0, 2.8, CHROME);
+            b(-8.1, 0.4, 8.0, 4.0, 1.4, 1.4, STEEL);
+            b(8.1, 0.4, 8.0, 4.0, 1.4, 1.4, STEEL);
+            b(0.0, 2.0, 8.0, 1.4, 1.3, 3.0, GOLD);
+            // Impugnatura fasciata, rivetti della testa e filo di taglio.
+            for z in [-6.0, -3.0, 0.0, 3.0, 6.0] { b(0.0, -0.5, z, 2.35, 0.28, 0.55, BROWN); }
+            for x in [-4.5, 4.5] { bolt(x, 0.45, 8.0, CHROME); }
+            b(0.0, 2.15, 9.65, 0.35, 0.25, 1.0, WHITE);
+            return;
+        }
+        // SCHIOPPO: fucile a pompa classico con calcio, astina mobile e mirino.
         1 => {
-            b(0.0, 0.5, 9.0, 1.6, 1.6, 11.0, STEEL);
-            b(0.0, -1.0, 7.0 - flash.max(0.0) * 40.0, 2.4, 1.6, 5.0, BROWN); // pompa
+            b(0.0, 0.0, -5.0, 3.4, 3.8, 7.0, BROWN);
+            b(0.0, 0.2, 0.0, 3.8, 3.6, 8.0, DARK);
+            b(0.0, 0.9, 3.0, 2.0, 2.0, 5.0, STEEL);
+            barrel(0.0, 0.7, 4.0, 2.0, 10.0, STEEL);
+            b(0.0, -2.0, 4.5 - kick * 8.0, 3.4, 2.2, 5.0, BROWN);
+            b(0.0, -2.0, 7.2 - kick * 8.0, 3.8, 0.7, 0.8, CHROME);
+            b(0.0, 2.0, 9.0, 1.0, 1.1, 1.0, CHROME);
+            b(0.0, 1.4, -0.8, 1.0, 0.8, 2.4, DARK);
+            grip(0.0, -4.0, -1.0);
+            rail(0.0, 2.3, 1.0, 5.0);
+            bolt(-1.9, 0.0, -2.0, CHROME);
+            // Piastra del castello, finestrella d'espulsione e fascetta sul serbatoio.
+            b(2.05, 0.25, -1.0, 0.22, 1.7, 3.0, CHROME);
+            b(2.18, 0.35, -1.0, 0.12, 0.85, 1.7, BLACK);
+            for z in [-2.0, 1.0, 4.0, 7.0] { b(0.0, -3.15, z, 3.55, 0.22, 0.35, DARK); }
+            for x in [-1.6, 1.6] { bolt(x, 1.0, -3.0, CHROME); }
+            return;
         }
-        2 => for x in [-1.1, 1.1] {
-            b(x, 0.5, 8.5, 1.9, 1.9, 10.0, STEEL);
-            b(x, 0.5, 13.6, 1.2, 1.2, 0.4, BLACK);
-        },
-        3 => barrels(3, 1.2, spin),
-        4 => barrels(6, 1.9, spin),
+        // DOPPIA CANNA: due canne parallele, bindella e legno laterale.
+        2 => {
+            b(0.0, -0.2, -5.0, 5.0, 4.0, 7.0, BROWN);
+            b(0.0, 0.1, -0.2, 5.0, 3.6, 8.0, DARK);
+            for x in [-1.25, 1.25] {
+                barrel(x, 0.65, 3.0, 1.65, 11.0, STEEL);
+                b(x, 1.65, 8.0, 0.55, 0.45, 7.0, CHROME);
+                b(x, 0.65, 14.0, 2.0, 1.0, 0.8, BLACK);
+            }
+            b(0.0, 1.7, 8.0, 0.55, 0.55, 8.0, CHROME);
+            b(0.0, -2.1, 3.0, 3.4, 2.0, 5.0, BROWN);
+            grip(0.0, -4.0, -1.0);
+            b(-2.8, 0.0, -1.5, 0.8, 2.0, 4.0, GOLD);
+            b(2.8, 0.0, -1.5, 0.8, 2.0, 4.0, GOLD);
+            // Cerniera, bindella superiore e perni separati delle due canne.
+            for x in [-1.25, 1.25] { bolt(x, 2.0, -2.0, CHROME); b(x, 1.95, 4.0, 0.35, 0.3, 8.0, DARK); }
+            b(0.0, 2.15, 6.0, 0.7, 0.25, 9.0, CHROME);
+            b(0.0, -0.1, -5.0, 5.2, 0.35, 4.5, DARK);
+            return;
+        }
+        // SPARACHIODI: utensile pneumatico con caricatore verticale di chiodi.
+        3 => {
+            b(0.0, 0.0, -1.0, 5.0, 5.0, 8.0, DARK);
+            b(0.0, 1.0, 2.0, 3.2, 3.0, 6.0, STEEL);
+            barrel(0.0, 0.2, 4.0, 1.25, 7.0, CHROME);
+            b(0.0, -4.0, 0.0, 2.5, 7.0, 2.0, DARK);
+            b(0.0, -7.5, 0.0, 3.6, 1.0, 5.0, STEEL);
+            for k in 0..5 {
+                b(0.0, -4.0 - k as f32 * 0.95, 1.35, 2.1, 0.38, 0.35, GOLD);
+            }
+            b(0.0, 2.9, -1.0, 2.0, 1.0, 3.0, ORANGE);
+            b(-2.7, 0.0, -2.0, 0.8, 2.0, 5.0, CHROME);
+            b(2.7, 0.0, -2.0, 0.8, 2.0, 5.0, CHROME);
+            grip(0.0, -4.0, -4.0);
+            bolt(-2.6, 1.4, -2.0, GOLD);
+            bolt(2.6, 1.4, -2.0, GOLD);
+            // Corpo pneumatico, griglia di raffreddamento e indicatore pressione.
+            for side in [-1.0f32, 1.0] { for k in 0..4 { b(side * 2.75, -0.4 + k as f32 * 0.9, 0.0, 0.28, 0.35, 2.8, CHROME); } }
+            b(0.0, 3.0, 1.4, 1.3, 0.45, 1.0, BLACK);
+            b(0.0, 3.28, 1.4, 0.65, 0.12, 0.45, LIME);
+            for z in [-2.5, 2.5] { bolt(0.0, 2.1, z, CHROME); }
+            return;
+        }
+        // PERFORATORE: trapano industriale pesante con punta elicoidale e motore.
+        4 => {
+            b(0.0, 0.0, -3.0, 6.5, 6.0, 10.0, DARK);
+            b(0.0, 0.2, 1.5, 5.0, 5.0, 5.0, STEEL);
+            b(0.0, 0.2, 4.5, 3.6, 3.6, 4.0, CHROME);
+            for x in [-2.7, 2.7] {
+                b(x, 0.0, -3.0, 1.4, 5.0, 7.0, MAROON);
+                b(x, 0.0, -3.0, 1.8, 1.0, 8.0, DARK);
+            }
+            barrel(0.0, 0.2, 5.0, 1.7, 7.0, STEEL);
+            b(0.0, 0.2, 13.0, 1.1, 1.1, 4.0, CHROME);
+            b(0.0, 0.2, 16.0, 0.55, 0.55, 3.0, GOLD);
+            b(0.0, -4.0, -3.0, 3.0, 3.0, 4.0, DARK);
+            b(0.0, 3.7, -4.0, 3.0, 1.0, 3.0, ORANGE);
+            rail(0.0, 3.2, -1.0, 6.0);
+            // Feritoie del motore, ghiera del mandrino e impugnatura antiscivolo.
+            for side in [-1.0f32, 1.0] { for k in 0..4 { b(side * 3.28, 0.0, -5.0 + k as f32 * 1.35, 0.22, 2.0, 0.7, CHROME); } }
+            for z in [5.0, 6.0, 7.0] { b(0.0, 0.2, z, 2.2, 2.2, 0.22, DARK); }
+            b(0.0, 0.2, 16.0, 1.0, 1.0, 0.6, GOLD);
+            b(0.0, -5.6, -3.0, 3.1, 0.35, 3.5, MAROON);
+            return;
+        }
+        // LANCIAGRANATE: tamburo rotante, camera di lancio e impugnatura robusta.
         5 => {
-            b(0.0, -0.3, 6.0, 5.0, 5.0, 5.0, DARKGREEN);
-            b(0.0, 0.3, 11.0, 3.4, 3.4, 6.0, STEEL);
-            b(0.0, 0.3, 14.3, 4.0, 4.0, 1.0, LIME);
+            b(0.0, 0.0, -5.0, 5.5, 5.0, 8.0, DARKGREEN);
+            b(0.0, 0.0, 0.0, 6.0, 6.0, 7.0, STEEL);
+            draw_sphere(m.transform_point3(vec3(0.0, 0.0, 1.5)), 4.1, None, DARK);
+            for k in 0..6 {
+                let a = k as f32 * std::f32::consts::TAU / 6.0;
+                let x = a.cos() * 2.7;
+                let y = a.sin() * 2.7;
+                draw_sphere(m.transform_point3(vec3(x, y, 1.5)), 0.95, None, GOLD);
+            }
+            barrel(0.0, 0.0, 2.5, 3.1, 9.0, STEEL);
+            b(0.0, 2.4, 5.0, 4.8, 1.0, 7.0, DARK);
+            b(0.0, -4.0, -3.0, 3.2, 4.5, 4.0, BROWN);
+            grip(0.0, -5.0, -5.0);
+            b(-3.2, 0.0, -4.0, 0.9, 2.0, 6.0, CHROME);
+            b(3.2, 0.0, -4.0, 0.9, 2.0, 6.0, CHROME);
+            b(0.0, 3.8, -3.0, 1.5, 1.0, 3.0, LIME);
+            // Tamburo con pannelli di accesso, perni e numerazione delle camere.
+            for side in [-1.0f32, 1.0] { for k in 0..3 { b(side * 3.15, -1.0 + k as f32 * 1.0, 1.5, 0.35, 0.45, 0.5, CHROME); } }
+            b(0.0, 3.2, -4.5, 3.8, 0.35, 1.2, DARKGREEN);
+            bolt(-2.8, 2.0, -4.0, GOLD); bolt(2.8, 2.0, -4.0, GOLD);
+            return;
         }
+        // LANCIARAZZI: tubo di lancio, testata, alette posteriori e mirino.
         6 => {
-            b(0.0, 0.3, 8.0, 4.0, 4.0, 11.0, STEEL);
-            for z in [5.0, 9.0] {
-                b(0.0, 0.3, z, 4.5, 4.5, 1.0, MAROON);
+            b(0.0, 0.0, -5.0, 5.8, 5.8, 8.0, DARK);
+            b(0.0, 0.0, 0.0, 5.0, 5.0, 13.0, STEEL);
+            b(0.0, 0.0, 7.0, 5.5, 5.5, 1.4, DARK);
+            b(0.0, 0.0, 8.0, 3.2, 3.2, 1.0, ORANGE);
+            b(0.0, 0.0, 9.0, 1.7, 1.7, 7.0, DARK);
+            for side in [-1.0f32, 1.0] {
+                b(side * 3.1, 0.0, -4.0, 1.2, 4.0, 5.0, MAROON);
+                b(side * 3.6, 0.0, -5.0, 2.4, 0.7, 3.0, CHROME);
             }
-            b(0.0, 0.3, 14.0, 5.2, 5.2, 1.5, DARK);
-            b(0.0, 0.3, 14.9, 2.5, 2.5, 0.4, ORANGE);
+            b(0.0, 3.0, -2.0, 1.4, 1.0, 8.0, CHROME);
+            b(0.0, 3.8, 1.0, 2.8, 1.0, 2.0, ORANGE);
+            b(0.0, -3.0, -2.0, 3.0, 3.0, 5.0, DARK);
+            grip(0.0, -5.0, -5.0);
+            b(-3.1, 1.0, -1.0, 1.0, 1.0, 7.0, GOLD);
+            b(3.1, 1.0, -1.0, 1.0, 1.0, 7.0, GOLD);
+            // Fasce strutturali del tubo, marcature e supporti posteriori.
+            for z in [-5.0, -1.0, 3.0, 7.0] { b(0.0, 0.0, z, 5.35, 5.35, 0.42, DARK); }
+            b(0.0, 3.2, 2.0, 2.0, 0.25, 3.0, ORANGE);
+            for side in [-1.0f32, 1.0] { bolt(side * 2.4, 2.2, -4.0, CHROME); }
+            return;
         }
+        // FOLGORATORE: condensatore centrale e due elettrodi con archi elettrici.
+        7 => {
+            b(0.0, 0.0, -4.0, 6.0, 5.5, 9.0, DARK);
+            b(0.0, 0.0, 0.0, 4.5, 4.5, 8.0, STEEL);
+            b(0.0, 0.0, 2.0, 2.7, 2.7, 5.0, SKYBLUE);
+            for x in [-3.5, 3.5] {
+                b(x, 0.5, 7.0, 1.5, 2.0, 11.0, CHROME);
+                b(x, 0.5, 12.0, 2.0, 2.0, 1.0, GOLD);
+                b(x, 0.5, 1.0, 2.0, 5.0, 3.0, DARK);
+                for k in 0..3 {
+                    b(x, 0.5, -3.0 + k as f32 * 3.0, 2.4, 0.55, 0.7, ORANGE);
+                }
+            }
+            for k in 0..5 {
+                let pulse = 0.9 + (t * 13.0 + k as f32 * 1.25).sin().abs() * 0.65;
+                b(0.0, 0.0, 4.0 + k as f32 * 1.8, pulse, pulse, 0.75, SKYBLUE);
+            }
+            b(0.0, -4.0, -3.0, 3.0, 3.0, 4.0, DARK);
+            grip(0.0, -5.0, -5.0);
+            // Isolatori ceramici, bobine e indicatori di carica.
+            for side in [-1.0f32, 1.0] { for k in 0..4 { b(side * 3.5, 0.5, 5.0 + k as f32 * 2.0, 1.8, 2.4, 0.55, if k % 2 == 0 { SKYBLUE } else { CHROME }); } }
+            b(0.0, 3.0, -2.0, 2.0, 0.35, 3.5, BLACK);
+            b(0.0, 3.25, -2.0, 1.1, 0.12, 2.0, LIME);
+            if kick > 0.0 {
+                for side in [-1.0f32, 1.0] {
+                    b(side * 3.5, 0.5, 14.0, 1.2, 1.2, 2.0, WHITE);
+                    b(side * 2.0, 0.5, 14.5, 1.0, 1.0, 2.0, SKYBLUE);
+                }
+            }
+            return;
+        }
+        // FUCILE DI PRECISIONE: calcio, otturatore, canna lunga e ottica telescopica.
+        9 => {
+            b(0.0, -0.2, -7.0, 4.8, 4.0, 8.0, BROWN);
+            b(0.0, 0.0, -1.0, 4.2, 4.2, 8.0, DARK);
+            b(0.0, 0.0, 3.5, 3.2, 3.0, 7.0, STEEL);
+            barrel(0.0, 0.4, 5.0, 1.35, 18.0, CHROME);
+            b(0.0, 2.0, -0.2, 1.1, 1.1, 9.0, BLACK);
+            b(0.0, 3.2, 1.5, 2.0, 1.0, 5.0, DARK);
+            b(0.0, 4.3, 1.5, 1.4, 1.4, 4.0, CHROME);
+            b(0.0, 4.3, 1.5, 0.8, 0.8, 3.0, BLACK);
+            b(0.0, 4.3, 1.5, 0.3, 0.3, 2.0, SKYBLUE);
+            b(0.0, -3.4, -2.0, 3.0, 4.5, 4.0, BROWN);
+            b(0.0, -1.7, 5.5, 3.2, 1.2, 3.0, DARK);
+            b(0.0, 1.7, -4.5, 2.2, 0.8, 3.0, CHROME);
+            for z in [-6.0, -3.0, 0.0, 3.0, 6.0, 9.0, 12.0, 15.0] { b(0.0, 0.0, z, 2.0, 0.22, 0.32, DARK); }
+            bolt(-2.2, 0.5, -2.0, CHROME); bolt(2.2, 0.5, -2.0, CHROME);
+            return;
+        }
+        // SMG: arma compatta con caricatore curvo, canna corta e paramano.
+        10 => {
+            b(0.0, 0.0, -3.0, 4.0, 4.0, 8.0, DARK);
+            b(0.0, 0.0, 1.0, 3.2, 3.0, 5.0, STEEL);
+            barrel(0.0, 0.2, 3.0, 1.1, 8.0, CHROME);
+            b(0.0, -3.5, -1.0, 2.4, 5.5, 2.2, DARK);
+            b(0.0, 2.5, -2.0, 1.0, 0.8, 5.0, CHROME);
+            b(0.0, -1.5, 4.0, 3.2, 1.8, 4.0, MAROON);
+            grip(0.0, -4.0, -2.0);
+            for z in [-4.0, -1.0, 2.0, 5.0] { b(0.0, -1.5, z, 3.5, 0.25, 0.35, CHROME); }
+            bolt(-2.0, 1.0, -2.0, GOLD); bolt(2.0, 1.0, -2.0, GOLD);
+            return;
+        }
+        // FUCILE D'ASSALTO: canna media, caricatore, calcio telescopico e slitta.
+        11 => {
+            b(0.0, 0.0, -6.0, 4.0, 4.2, 8.0, DARK);
+            b(0.0, 0.2, -0.5, 4.2, 4.0, 8.0, STEEL);
+            barrel(0.0, 0.5, 3.0, 1.25, 13.0, CHROME);
+            b(0.0, -3.0, 0.0, 2.8, 5.5, 3.0, DARK);
+            b(0.0, -1.8, 4.0, 3.6, 2.4, 5.0, MAROON);
+            b(0.0, 2.5, -1.0, 1.0, 0.7, 11.0, CHROME);
+            b(0.0, 3.0, 5.0, 2.0, 1.0, 2.0, BLACK);
+            grip(0.0, -4.0, -3.0);
+            for z in [-5.0, -2.0, 1.0, 4.0, 7.0, 10.0] { b(0.0, 2.8, z, 1.4, 0.2, 0.35, GOLD); }
+            bolt(-2.2, 0.4, -2.0, CHROME); bolt(2.2, 0.4, -2.0, CHROME);
+            return;
+        }
+        // RAY-GUN: pistola aliena compatta, camera energetica e ugello luminoso.
         _ => {
-            for x in [-1.8, 1.8] {
-                b(x, 0.0, 9.0, 0.7, 2.5, 11.0, STEEL);
+            b(0.0, 0.0, -3.5, 6.5, 5.0, 9.0, DARK);
+            b(0.0, 0.5, 0.0, 5.0, 4.0, 8.0, STEEL);
+            b(0.0, 1.0, 3.0, 4.0, 3.0, 6.0, VIOLET);
+            b(0.0, 1.0, 6.5, 3.0, 3.0, 3.0, CHROME);
+            b(0.0, 1.0, 8.5, 2.1, 2.1, 2.0, VIOLET);
+            draw_sphere(m.transform_point3(vec3(0.0, 1.0, 2.5)), 2.0, None, SKYBLUE);
+            b(0.0, 2.8, -1.0, 3.0, 1.0, 6.0, CHROME);
+            b(0.0, 3.5, 1.0, 2.0, 0.7, 3.0, GOLD);
+            b(0.0, -3.5, -3.0, 3.2, 4.0, 4.0, DARK);
+            for side in [-1.0f32, 1.0] {
+                b(side * 3.0, 0.0, -2.0, 1.0, 3.0, 6.0, VIOLET);
+                b(side * 3.4, 0.5, 4.0, 0.8, 1.0, 4.0, SKYBLUE);
             }
+            grip(0.0, -5.0, -5.0);
+            // Radiatore laterale, viti del telaio e display di stato.
+            for side in [-1.0f32, 1.0] { for k in 0..4 { b(side * 3.55, 0.0, -2.5 + k as f32 * 1.6, 0.3, 2.0, 0.8, CHROME); } }
+            for x in [-2.3, 2.3] { bolt(x, 2.0, -3.0, CHROME); }
+            b(0.0, 3.7, -3.0, 1.8, 0.22, 2.0, LIME);
             for k in 0..4 {
-                let pulse = 1.2 + (t * 12.0 + k as f32 * 1.6).sin() * 0.5;
-                b(0.0, 0.0, 5.0 + k as f32 * 2.6, pulse, pulse, 1.2, SKYBLUE);
+                let pulse = 0.8 + (t * 7.0 + k as f32 * 1.5).sin().abs() * 0.5;
+                b(0.0, 0.0, -1.5 + k as f32 * 2.2, pulse, pulse, 0.6, VIOLET);
             }
+            if kick > 0.0 {
+                b(0.0, 1.0, 10.5, 3.8, 3.8, 1.0, WHITE);
+            }
+            return;
         }
     }
 }
-
 /// Arma in prima persona: `walk`/`amp` dondolio, `raise` 0..1 dopo il cambio.
 pub fn viewmodel(eye: Vec3, yaw: f32, pitch: f32, w: usize, flash: f32, walk: f32, amp: f32, raise: f32) {
     let t = get_time() as f32;
@@ -281,10 +510,15 @@ pub fn animate(a: &mut Actor, p: Vec3, dt: f32) {
     a.seen = p;
 }
 
-/// Otto: Assaltatore, Colosso, Esploratore, Droide, Papero, Ninja, Cavaliere, Astronauta.
+/// Beta realistica: operatore tattico coerente, con varianti cromatiche sobrie.
 pub fn soldier(pos: Vec3, a: &Actor) {
-    let v = a.id as usize % 8;
-    let col = [BLUE, RED, GREEN, PURPLE, YELLOW, PINK, ORANGE][a.id as usize % 7];
+    // Due archetipi tattici distinti: assaltatore e ricognitore.
+    // La geometria resta animata dal sistema attuale mentre prepariamo il rig glTF.
+    let v = (a.id as usize) % 2;
+    let col = [
+        Color::new(0.24, 0.31, 0.25, 1.0), // ranger green
+        Color::new(0.43, 0.37, 0.27, 1.0), // coyote / tan
+    ][v];
     let t = get_time() as f32 + a.id as f32;
     let wide = [1.0, 1.3, 0.82, 0.95, 1.05, 0.8, 1.15, 1.1][v];
     let tall = [1.0, 1.06, 0.96, 1.02, 0.9, 0.97, 1.05, 1.0][v];
@@ -304,7 +538,7 @@ pub fn soldier(pos: Vec3, a: &Actor) {
     let part = |m: Mat4, c: [f32; 3], s: [f32; 3], top: f32, color: Color| shape(m, c.into(), s.into(), top, color, None, 0.0);
     let tint = Color::new(col.r + (1.0 - col.r) * a.hurt, col.g + (1.0 - col.g) * a.hurt, col.b + (1.0 - col.b) * a.hurt, 1.0);
     let armor = |m: Mat4, c: [f32; 3], s: [f32; 3], top: f32| shape(m, c.into(), s.into(), top, tint, tex(4 + v % 5), 0.0);
-    let skin = if v == 3 { CHROME } else if v == 4 { GOLD } else { DARK };
+    let skin = Color::new(0.105, 0.115, 0.105, 1.0); // tessuto / guanti opachi
     // gambe: anca e ginocchio ruotano, raccolte in salto
     for side in [-1.0f32, 1.0] {
         let phase = a.walk + if side > 0.0 { 0.0 } else { std::f32::consts::PI };
@@ -324,16 +558,22 @@ pub fn soldier(pos: Vec3, a: &Actor) {
     part(body, [0.0, 2.0, 0.0], [13.0 * wide, 5.0, 9.0], 1.0, STEEL);
     part(body, [0.0, 2.0, 5.0], [4.0, 3.0, 1.0], 1.0, GOLD);
     armor(body, [0.0, 12.0, 0.0], [15.0 * wide, 16.0, 11.0], 1.3);
-    // Piastre sovrapposte, bordi metallici e segnaletica luminosa per una silhouette più leggibile.
-    part(body, [0.0, 19.0, 0.0], [10.0 * wide, 2.0, 8.0], 1.0, CHROME);
-    part(body, [0.0, 8.0, 6.2], [8.0 * wide, 2.0, 1.0], 1.0, DARK);
-    part(body, [0.0, 13.0, 6.4], [2.0, 6.0, 1.2], 1.0, if v % 2 == 0 { GOLD } else { SKYBLUE });
+    // Plate carrier, fascia MOLLE e tasche modulari, senza inserti luminosi.
+    part(body, [0.0, 19.0, 0.0], [10.0 * wide, 2.0, 8.0], 1.0, DARK);
+    part(body, [0.0, 8.0, 6.2], [8.0 * wide, 2.0, 1.0], 1.0, skin);
+    part(body, [0.0, 13.0, 6.4], [2.0, 6.0, 1.2], 1.0, DARK);
     for side in [-1.0f32, 1.0] {
-        part(body, [side * 9.0 * wide, 20.0, 0.0], [5.0, 4.0, 10.0], 0.8, CHROME);
-        part(body, [side * 10.0 * wide, 12.0, 5.8], [2.0, 3.0, 1.0], 1.0, if v % 2 == 0 { ORANGE } else { LIME });
+        part(body, [side * 9.0 * wide, 20.0, 0.0], [5.0, 4.0, 10.0], 0.8, tint);
+        part(body, [side * 4.8, 10.0, 7.0], [4.0, 5.5, 2.2], 0.82, skin);
+        part(body, [side * 4.8, 13.0, 8.15], [3.6, 0.7, 0.35], 1.0, DARK);
+        part(body, [side * 10.0 * wide, 12.0, 5.8], [2.0, 3.0, 1.0], 1.0, skin);
     }
-    part(body, [0.0, 14.0, 7.0], [3.0, 3.0, 1.0], 1.0, SKYBLUE);
-    part(body, [0.0, 13.0, -8.5], [11.0 * wide, 13.0, 6.0], 0.8, DARK);
+    part(body, [0.0, 14.0, 7.0], [3.0, 3.0, 1.0], 1.0, DARK);
+    part(body, [0.0, 13.0, -8.5], [11.0 * wide, 13.0, 6.0], 0.8, skin);
+    part(body, [0.0, 3.0, 0.0], [13.0 * wide, 3.0, 9.0], 1.0, DARK);
+    for side in [-1.0f32, 1.0] {
+        part(body, [side * 9.0, 3.5, 2.5], [4.0, 5.0, 4.0], 0.9, tint);
+    }
     let kick = a.flash.max(0.0) * 25.0;
     // braccia e arma seguono la mira
     let aim = body * Mat4::from_translation(vec3(0.0, 15.0, 0.0)) * Mat4::from_rotation_x(-a.pitch * 0.8 - a.air * 0.15) * Mat4::from_translation(vec3(0.0, -15.0, 0.0));
@@ -343,8 +583,42 @@ pub fn soldier(pos: Vec3, a: &Actor) {
         part(aim, [side * 9.0 * wide, 8.0, 8.0 - kick], [5.0, 5.0, 11.0], 0.9, STEEL);
     }
     gun(aim * Mat4::from_translation(vec3(5.0, 8.0, 14.0 - kick)), a.weapon, a.flash);
+
+    // Volumi anatomici arrotondati sotto le piastre: spalle, bicipiti,
+    // avambracci e cosce non devono più sembrare una pila di scatole.
+    let orb = |m: Mat4, p: Vec3, r: f32, c: Color| {
+        draw_sphere(m.transform_point3(p), r, None, c);
+    };
+    for side in [-1.0f32, 1.0] {
+        orb(body, vec3(side * 10.5 * wide, 18.0, 0.0), 5.2, STEEL);
+        orb(aim, vec3(side * 11.5 * wide, 10.0, 1.0), 4.0, skin);
+        orb(aim, vec3(side * 9.0 * wide, 5.0, 10.0 - kick), 3.5, DARK);
+        orb(root, vec3(side * 5.5 * wide, 10.0, 0.0), 4.0, STEEL);
+        orb(root, vec3(side * 5.5 * wide, 18.0, 0.0), 4.5, DARK);
+        part(body, [side * 12.0 * wide, 17.0, 4.2], [2.2, 5.5, 1.1], 0.9, skin);
+        part(aim, [side * 10.0 * wide, 7.0, 5.8 - kick], [5.8, 1.2, 1.0], 1.0, skin);
+    }
+    // Collo, gola protetta e volume del casco con visiera stratificata.
+    orb(body, vec3(0.0, 22.0, 0.0), 5.0, DARK);
+    part(body, [0.0, 22.0, 4.1], [8.0, 3.0, 2.0], 0.9, skin);
+    // Piastre toraciche, fibbia e minuteria leggibile anche a distanza media.
+    part(body, [0.0, 14.0, 7.65], [5.0, 8.0, 1.0], 0.85, tint);
+    part(body, [0.0, 9.0, 7.55], [6.0, 1.5, 1.0], 1.0, skin);
+    for side in [-1.0f32, 1.0] {
+        part(body, [side * 5.4, 15.0, 7.25], [2.0, 5.0, 0.8], 1.0, skin);
+    }
     // testa
     let head = body * Mat4::from_translation(vec3(0.0, 22.0, 0.0)) * Mat4::from_rotation_y((t * 0.8).sin() * 0.25 * (1.0 - a.amp));
+    orb(head, vec3(0.0, 4.0, 0.0), 6.0, DARK);
+    if v != 3 && v != 4 && v != 5 {
+        part(head, [0.0, 4.0, 5.9], [9.5, 3.8, 1.2], 0.9, BLACK);
+        part(head, [0.0, 4.4, 6.65], [7.2, 1.4, 0.45], 1.0, if v == 2 { LIME } else { SKYBLUE });
+        part(head, [0.0, 2.2, 6.15], [6.8, 0.8, 0.5], 1.0, CHROME);
+        for side in [-1.0f32, 1.0] {
+            orb(head, vec3(side * 5.8, 3.8, 0.0), 2.0, STEEL);
+            part(head, [side * 5.7, 4.0, 0.0], [1.3, 3.5, 3.5], 0.8, DARK);
+        }
+    }
     match v {
         5 => {
             armor(head, [0.0, 4.0, 0.0], [11.0, 11.0, 11.0], 0.8);
@@ -393,60 +667,113 @@ pub fn soldier(pos: Vec3, a: &Actor) {
         _ => {
             armor(head, [0.0, 3.0, 0.0], [12.0 * wide, 7.0, 12.0], 1.0);
             armor(head, [0.0, 8.5, 0.0], [12.0 * wide, 4.0, 12.0], if v == 2 { 0.2 } else { 0.55 });
-            part(head, [0.0, 3.5, 6.2], [10.0, if v == 2 { 2.0 } else { 3.5 }, 1.0], 1.0, if v == 2 { LIME } else { SKYBLUE });
-            part(head, [0.0, 0.0, 5.5], [7.0, 3.0, 3.0], 1.0, STEEL);
-            if v == 1 {
-                for x in [-8.0, 8.0] {
-                    part(head, [x, 9.0, 0.0], [3.0, 8.0, 3.0], 0.15, WHITE); // corna
+            part(head, [0.0, 3.5, 6.2], [10.0, 2.8, 1.0], 1.0, skin);
+            part(head, [0.0, 0.0, 5.5], [7.0, 3.0, 3.0], 1.0, DARK);
+            if v == 0 {
+                for side in [-1.0f32, 1.0] {
+                    orb(head, vec3(side * 6.2, 4.0, 0.0), 2.8, DARK);
+                    part(head, [side * 7.0, 2.0, 3.0], [1.0, 1.0, 4.0], 1.0, skin);
                 }
-            } else if v == 0 {
-                part(head, [6.5, 11.0, -2.0], [0.8, 8.0, 0.8], 1.0, CHROME);
             } else {
-                armor(body, [0.0, 10.0 + (t * 6.0).sin() * a.amp, -12.0 - a.amp * 3.0], [12.0, 20.0, 1.0], 0.7); // mantello
+                part(body, [0.0, 13.0, -12.5], [8.0, 15.0, 5.0], 0.9, DARK);
+                part(body, [4.0, 20.0, -15.2], [1.0, 10.0, 1.0], 1.0, skin);
+                part(body, [-4.0, 10.0, -15.2], [5.0, 7.0, 2.0], 0.9, tint);
             }
         }
     }
 }
 
 /// Disegna il menu; ritorna la voce cliccata.
-pub fn menu(ip: &str, error: &str, player_name: &str) -> Option<usize> {
+pub fn menu(ip: &str, error: &str, player_name: &str, page: &mut usize) -> Option<usize> {
     crate::ui::backdrop();
     let t = get_time() as f32;
-    set_camera(&Camera3D { position: vec3(0.0, 70.0, 230.0), target: vec3(-55.0, 30.0, 0.0), up: Vec3::Y, fovy: 45f32.to_radians(), z_near: 4.0, z_far: 2000.0, ..Default::default() });
-    for (i, (x, z, w)) in [(-47.0, 25.0, 7), (-13.0, -15.0, 2), (13.0, 35.0, 6), (41.0, -10.0, 4), (60.0, 40.0, 5)].into_iter().enumerate() {
+    let sw = screen_width();
+    let sh = screen_height();
+
+    // Vetrina 3D: i personaggi sono il fulcro visivo, senza coprire i comandi.
+    set_camera(&Camera3D {
+        position: vec3(0.0, 78.0, 250.0),
+        target: vec3(8.0, 34.0, 0.0),
+        up: Vec3::Y,
+        fovy: 43f32.to_radians(),
+        z_near: 4.0,
+        z_far: 2200.0,
+        ..Default::default()
+    });
+    for (i, (x, z, w)) in [(-55.0, 24.0, 7), (-20.0, -18.0, 2), (20.0, 32.0, 6), (54.0, -12.0, 4), (82.0, 42.0, 5)].into_iter().enumerate() {
         let base = Mat4::from_translation(vec3(x, -5.0, z));
-        shape(base, Vec3::ZERO, vec3(30.0, 8.0, 30.0), 0.85, DARK, None, 0.0);
-        cuboid(base, vec3(0.0, 4.5, 0.0), vec3(24.0, 1.0, 24.0), ORANGE);
-        let yaw = std::f32::consts::FRAC_PI_2 + (t * 0.7 + i as f32 * 2.0).sin() * 0.6;
-        soldier(vec3(x, 0.0, z), &Actor { id: (i + (t / 6.0) as usize) as u32, yaw, weapon: w, hp: 100, ..Default::default() });
+        shape(base, Vec3::ZERO, vec3(32.0, 8.0, 32.0), 0.85, DARK, None, 0.0);
+        cuboid(base, vec3(0.0, 4.5, 0.0), vec3(25.0, 1.0, 25.0), Color::new(0.9, 0.34, 0.08, 1.0));
+        let yaw = std::f32::consts::FRAC_PI_2 + (t * 0.55 + i as f32 * 1.7).sin() * 0.32;
+        soldier(vec3(x, 0.0, z), &Actor { id: (i + (t / 8.0) as usize) as u32, yaw, weapon: w, hp: 100, ..Default::default() });
     }
     set_default_camera();
-    draw_text("QUACHER", 64.0, 104.0, 96.0, BLACK);
-    draw_text("QUACHER", 60.0, 100.0, 96.0, GOLD);
-    draw_rectangle(60.0, 112.0, 320.0, 4.0, ORANGE);
-    draw_text(&format!("OPERATORE  {player_name}"), screen_width() - 330.0, 58.0, 22.0, GOLD);
+
+    // Pannello principale coerente con le altre schermate e adattato alla finestra.
+    let panel_w = (sw * 0.36).clamp(360.0, 470.0).min(sw - 40.0);
+    let panel_x = 38.0;
+    let panel_y = 132.0;
+    let panel_h = (sh - panel_y - 34.0).max(500.0).min(sh - 150.0);
+    crate::ui::panel(panel_x, panel_y, panel_w, panel_h);
+    draw_text("QUACHER", panel_x + 22.0, 91.0, 66.0, Color::new(0.0, 0.0, 0.0, 0.55));
+    draw_text("QUACHER", panel_x + 18.0, 87.0, 66.0, GOLD);
+    draw_rectangle(panel_x + 20.0, 99.0, 210.0, 3.0, ORANGE);
+    draw_text("ARENA COMBAT  /  ONLINE & OFFLINE", panel_x + 22.0, 122.0, 14.0, LIGHTGRAY);
+
+    let name = if player_name.trim().is_empty() { "OPERATORE" } else { player_name };
+    let tag_w = measure_text(name, None, 20, 1.0).width + 54.0;
+    let tag_x = (sw - tag_w - 28.0).max(panel_x + panel_w + 16.0);
+    draw_rectangle(tag_x, 28.0, tag_w, 38.0, Color::new(0.025, 0.04, 0.075, 0.88));
+    draw_rectangle(tag_x, 28.0, 3.0, 38.0, ORANGE);
+    draw_circle(tag_x + 19.0, 47.0, 5.0, LIME);
+    draw_text(name, tag_x + 32.0, 54.0, 20.0, WHITE);
+
     let mut chosen = None;
-    for (i, label) in ["Pratica", "Deathmatch FFA", "Ospita partita", "Entra con codice", "Impostazioni", "Esci"].iter().enumerate() {
-        if crate::ui::button(label, 60.0, 132.0 + i as f32 * 58.0, 320.0) {
-            chosen = Some([0, 1, 2, 3, 5, 6][i]);
+    let button_w = panel_w - 42.0;
+    let start_y = panel_y + 26.0;
+    let gap = if sh < 650.0 { 42.0 } else { 58.0 };
+    let labels: &[&str] = match *page {
+        1 => &["Deathmatch FFA", "Handicap Roulette", "Corsa alle armi", "Siege CQB", "Indietro"],
+        2 => &["Ospita partita", "Entra con codice", "Indietro"],
+        _ => &["Pratica", "Singleplayer", "Multiplayer"],
+    };
+    for (i, label) in labels.iter().enumerate() {
+        if crate::ui::button(label, panel_x + 21.0, start_y + i as f32 * gap, button_w) {
+            chosen = Some(match *page {
+                1 => [10, 11, 12, 13, 99][i],
+                2 => [20, 21, 99][i],
+                _ => [0, 1, 2][i],
+            });
         }
     }
-    if crate::ui::button("Editor mappe", screen_width() - 260.0, screen_height() - 70.0, 230.0) {
-        chosen = Some(4);
+    if *page == 2 {
+        let input_y = (panel_y + panel_h - 58.0).max(start_y + 2.0 * gap + 5.0);
+        draw_text("CODICE STANZA", panel_x + 22.0, input_y, 14.0, GOLD);
+        draw_text(&format!("{ip}_"), panel_x + 22.0, input_y + 28.0, 20.0, LIGHTGRAY);
+        if !error.is_empty() {
+            draw_text(error, panel_x + 22.0, (input_y + 52.0).min(sh - 8.0), 16.0, RED);
+        }
     }
-    draw_text(&format!("Codice stanza (scrivi o Ctrl+V): {ip}_"), 60.0, 565.0, 26.0, LIGHTGRAY);
-    draw_text(error, 60.0, 600.0, 24.0, RED);
+    if crate::ui::button("IMPOSTAZIONI", sw - 224.0, sh - 66.0, 190.0) { chosen = Some(3); }
+    if crate::ui::button("CREATORE MAPPE", sw - 424.0, sh - 66.0, 180.0) { chosen = Some(4); }
+    if *page != 0 && crate::ui::button("MENU PRINCIPALE", panel_x + 21.0, panel_y + panel_h - 54.0, button_w) {
+        chosen = Some(99);
+    }
+    draw_text("BUILD 0.2  •  COMBAT SYSTEM", sw - 330.0, sh - 22.0, 14.0, Color::new(0.72, 0.76, 0.84, 0.72));
     chosen
 }
-
 pub fn sky() {
     let drift = get_time() as f32 * 12.0;
+    // Nuvole stratificate e morbide: più volumi sovrapposti, meno cubi piatti.
     for i in 0..14 {
         let x = ((i as f32 * 977.0 + drift) % 7000.0) - 3500.0;
         let z = ((i * 613) % 6000) as f32 - 3000.0;
-        for (dx, dz, w) in [(0.0, 0.0, 420.0), (170.0, 60.0, 260.0), (-150.0, -50.0, 220.0)] {
-            draw_cube(vec3(x + dx, 1500.0 + (i % 3) as f32 * 90.0, z + dz), vec3(w, 36.0, w * 0.5), None, Color::new(1.0, 1.0, 1.0, 0.55));
+        let y = 1500.0 + (i % 3) as f32 * 90.0;
+        for (dx, dz, r) in [(0.0, 0.0, 180.0), (170.0, 60.0, 125.0), (-150.0, -50.0, 105.0), (35.0, 75.0, 135.0)] {
+            draw_sphere(vec3(x + dx, y, z + dz), r, None, Color::new(0.82, 0.87, 0.94, 0.22));
         }
     }
-    draw_sphere(vec3(2600.0, 2200.0, 3400.0), 220.0, None, Color::new(1.0, 0.9, 0.55, 1.0));
+    // Disco solare e alone atmosferico tenue.
+    draw_sphere(vec3(2600.0, 2200.0, 3400.0), 310.0, None, Color::new(1.0, 0.78, 0.48, 0.10));
+    draw_sphere(vec3(2600.0, 2200.0, 3400.0), 220.0, None, Color::new(1.0, 0.9, 0.68, 1.0));
 }

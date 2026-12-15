@@ -44,29 +44,40 @@ pub fn backdrop() {
 
 /// Pannello scuro con bordo accentato.
 pub fn panel(x: f32, y: f32, w: f32, h: f32) {
-    draw_rectangle(x + 4.0, y + 5.0, w, h, Color::new(0.0, 0.0, 0.0, 0.32));
-    draw_rectangle(x, y, w, h, Color::new(0.025, 0.035, 0.065, 0.94));
-    draw_rectangle(x, y, w, 2.0, ORANGE);
-    draw_rectangle_lines(x, y, w, h, 1.0, Color::new(0.9, 0.55, 0.22, 0.28));
+    draw_rectangle(x + 7.0, y + 9.0, w, h, Color::new(0.0, 0.0, 0.0, 0.42));
+    draw_rectangle(x, y, w, h, Color::new(0.018, 0.027, 0.05, 0.96));
+    draw_rectangle(x + 1.0, y + 1.0, w - 2.0, 38.0, Color::new(0.08, 0.10, 0.15, 0.55));
+    draw_rectangle(x, y, w, 3.0, ORANGE);
+    draw_rectangle(x, y + 3.0, 3.0, h - 6.0, Color::new(0.95, 0.38, 0.10, 0.65));
+    draw_rectangle_lines(x, y, w, h, 1.0, Color::new(0.95, 0.55, 0.22, 0.34));
+    draw_line(x + 18.0, y + 44.0, x + w - 18.0, y + 44.0, 1.0, Color::new(0.75, 0.82, 0.95, 0.12));
 }
 
 pub fn button(label: &str, x: f32, y: f32, w: f32) -> bool {
-    let r = Rect::new(x, y, w, 48.0);
+    let h = 48.0;
+    let r = Rect::new(x, y, w, h);
     let index = NAV_INDEX.with(|v| { let n = v.get(); v.set(n + 1); n });
     NAV_COUNT.with(|v| v.set(v.get().max(index + 1)));
     let focused = PAD_NAV.with(Cell::get) && NAV_SELECTED.with(|v| v.get() == index);
-    let over = r.contains(mouse_position().into()) || focused;
-    let dx = if over { 3.0 } else { 0.0 };
-    let fill = if over { Color::new(0.82, 0.36, 0.08, 0.98) } else { Color::new(0.075, 0.095, 0.145, 0.96) };
-    draw_rectangle(x + 3.0, y + 4.0, w, 48.0, Color::new(0.0, 0.0, 0.0, 0.42));
-    draw_rectangle(x + dx, y, w, 48.0, fill);
-    draw_rectangle(x + dx, y, 4.0, 48.0, ORANGE);
-    draw_rectangle(x + dx, y, w, 1.0, Color::new(1.0, 1.0, 1.0, 0.16));
-    let font_size = if w < 115.0 { 22 } else { 25 };
+    let mouse_over = r.contains(mouse_position().into());
+    let over = mouse_over || focused;
+    let press = mouse_over && is_mouse_button_pressed(MouseButton::Left)
+        || focused && NAV_CONFIRM.with(|v| { let yes = v.get(); v.set(false); yes });
+    let accent = if over { Color::new(1.0, 0.56, 0.20, 1.0) } else { ORANGE };
+    let fill = if over { Color::new(0.17, 0.105, 0.075, 0.99) } else { Color::new(0.045, 0.062, 0.095, 0.98) };
+    draw_rectangle(x + 3.0, y + 5.0, w, h, Color::new(0.0, 0.0, 0.0, 0.40));
+    draw_rectangle(x, y, w, h, fill);
+    draw_rectangle(x, y, 3.0, h, accent);
+    draw_rectangle(x + 3.0, y, w - 3.0, 1.0, Color::new(1.0, 1.0, 1.0, if over { 0.22 } else { 0.08 }));
+    if over {
+        draw_rectangle(x + 3.0, y + h - 2.0, w - 3.0, 2.0, Color::new(1.0, 0.48, 0.14, 0.7));
+        draw_circle(x + 17.0, y + h * 0.5, 3.0, accent);
+    }
+    let font_size = if w < 115.0 { 21 } else { 23 };
     let size = measure_text(label, None, font_size, 1.0);
-    let tx = x + dx + ((w - size.width) / 2.0).max(8.0);
-    draw_text(label, tx, y + 31.0, font_size as f32, WHITE);
-    (r.contains(mouse_position().into()) && is_mouse_button_pressed(MouseButton::Left)) || (focused && NAV_CONFIRM.with(|v| { let yes = v.get(); v.set(false); yes }))
+    let tx = x + (w - size.width) * 0.5;
+    draw_text(label, tx, y + 30.0, font_size as f32, if over { WHITE } else { Color::new(0.88, 0.91, 0.97, 1.0) });
+    press
 }
 
 pub const ACTIONS: [&str; 6] = ["Avanti", "Indietro", "Sinistra", "Destra", "Salto", "Ultima arma"];
@@ -89,6 +100,7 @@ pub struct Settings {
     pub aim_mouse: bool,
     pub aim_pad: bool,
     pub aim_strength: f32,
+    pub sniper_toggle_aim: bool,
     pub keys: [KeyCode; 6],
     cross: [usize; 4], // stile, dimensione, spazio, colore
     waiting: Option<usize>,
@@ -107,7 +119,7 @@ impl Settings {
             }
         }
         let cross = [g(12, 0.0) as usize % 4, (g(13, 6.0) as usize).clamp(1, 20), (g(14, 4.0) as usize).min(15), g(15, 0.0) as usize % 5];
-        Settings { sens: g(0, 3.0), auto_hop: g(1, 1.0) > 0.0, speed: g(2, 1.0) > 0.0, fov: g(3, 90.0), fullscreen: g(4, 0.0) > 0.0, volume: g(5, 0.3), pad_sens: g(16, 1.0).clamp(0.3, 3.0), pad_invert: g(17, 0.0) > 0.0, aim_mouse: g(18, 0.0) > 0.0, aim_pad: g(19, 1.0) > 0.0, aim_strength: g(20, 0.45).clamp(0.1, 1.0), fps: g(21, 144.0) as u32, keys, cross, waiting: None, tab: 0 }
+        Settings { sens: g(0, 3.0), auto_hop: g(1, 1.0) > 0.0, speed: g(2, 1.0) > 0.0, fov: g(3, 90.0), fullscreen: g(4, 0.0) > 0.0, volume: g(5, 0.3), pad_sens: g(16, 1.0).clamp(0.3, 3.0), pad_invert: g(17, 0.0) > 0.0, aim_mouse: g(18, 0.0) > 0.0, aim_pad: g(19, 1.0) > 0.0, aim_strength: g(20, 0.45).clamp(0.1, 1.0), fps: g(21, 144.0) as u32, sniper_toggle_aim: g(22, 0.0) > 0.0, keys, cross, waiting: None, tab: 0 }
     }
 
     pub fn crosshair(&self, x: f32, y: f32) {
@@ -135,7 +147,7 @@ impl Settings {
             s += &format!(" {c}");
         }
         s += &format!(" {} {} {} {} {}", self.pad_sens, self.pad_invert as u8, self.aim_mouse as u8, self.aim_pad as u8, self.aim_strength);
-        s += &format!(" {}", self.fps);
+        s += &format!(" {} {}", self.fps, self.sniper_toggle_aim as u8);
         let _ = std::fs::write("quacher.cfg", s);
     }
 
@@ -167,6 +179,7 @@ impl Settings {
                 self.auto_hop ^= row(1, format!("Autohop: {}", on(self.auto_hop))) != 0;
                 self.speed ^= row(2, format!("Mostra velocità: {}", on(self.speed))) != 0;
                 self.aim_mouse ^= row(3, format!("Mira assistita mouse: {}", on(self.aim_mouse))) != 0;
+                self.sniper_toggle_aim ^= row(4, format!("Mira cecchino: {}", if self.sniper_toggle_aim { "toggle" } else { "tieni premuto" })) != 0;
                 if button(&format!("Nome giocatore: {}", profile.name), 540.0, 450.0, 250.0) {
                     profile.begin_edit();
                 }
@@ -176,12 +189,15 @@ impl Settings {
                 if row(1, format!("Schermo intero: {}", on(self.fullscreen))) != 0 {
                     self.toggle_fullscreen();
                 }
-                const CAPS: [u32; 7] = [60, 75, 120, 144, 165, 240, 0];
-                let name = if self.fps == 0 { "illimitati".into() } else { self.fps.to_string() };
+                // Preset comuni, dai portatili ai monitor ad alto refresh.
+                // 0 disattiva il limite; il valore resta salvato in quacher.cfg.
+                const CAPS: [u32; 13] = [30, 45, 60, 75, 90, 120, 144, 165, 180, 240, 300, 360, 0];
+                let name = if self.fps == 0 { "illimitati".into() } else { format!("{} FPS", self.fps) };
                 let step = row(2, format!("Limite FPS: {name}"));
                 if step != 0 {
-                    let i = CAPS.iter().position(|&c| c == self.fps).unwrap_or(3) as i32;
-                    self.fps = CAPS[(i + step).rem_euclid(7) as usize];
+                    let i = CAPS.iter().position(|&c| c == self.fps).unwrap_or(6) as i32;
+                    self.fps = CAPS[(i + step).rem_euclid(CAPS.len() as i32) as usize];
+                    self.save();
                 }
             }
             2 => self.volume = (self.volume + row(0, format!("Volume: {:.0}%", self.volume * 100.0)) as f32 * 0.1).clamp(0.0, 1.0),

@@ -3,7 +3,16 @@ use macroquad::math::{vec3, Vec3};
 use macroquad::rand::gen_range;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Mode { Practice, Deathmatch, Host }
+pub enum Mode { Practice, Deathmatch, HandicapRoulette, Siege, GunGame, Host }
+
+pub const GUN_GAME_WEAPONS: [usize; 5] = [1, 2, 9, 10, 11];
+
+pub const HANDICAP_NAMES: [&str; 10] = [
+    "Nessuno", "Senza salto", "Movimento lento", "Strafe invertito",
+    "Comandi invertiti", "Scatto", "Salto lunare", "Gravità pesante",
+    "Gravità leggera", "Fuoco rallentato",
+];
+pub const HANDICAP_DURATION: f32 = 30.0;
 
 #[derive(Default)]
 pub struct Actor {
@@ -27,6 +36,7 @@ pub struct Actor {
     pub last_hit_timer: f32,
     pub fire: bool,
     pub bot: bool,
+    pub handicap: usize,
     pub timer: f32,
     pub goal: Vec3,
     pub weapon: usize,
@@ -42,7 +52,7 @@ pub struct Actor {
     pub last_hp: i32,
     pub jumping: bool,
     pub armor: i32,
-    pub ammo: [i32; 9],
+    pub ammo: [i32; 12],
     pub alt: bool,
     pub shield: bool, // invincibile finché non si muove o spara
     pub home: Vec3,
@@ -90,7 +100,7 @@ pub fn look(yaw: f32, pitch: f32) -> Vec3 {
 }
 
 /// (nome, ricarica, danno, proiettili, dispersione, velocità; 0 = istantaneo)
-pub const WEAPONS: [(&str, f32, i32, u32, f32, f32); 9] = [
+pub const WEAPONS: [(&str, f32, i32, u32, f32, f32); 12] = [
     ("Piccozza", 0.5, 30, 1, 0.0, 0.0),
     ("Schioppo", 0.5, 4, 6, 0.04, 0.0),
     ("Doppia canna", 0.7, 4, 14, 0.09, 0.0),
@@ -100,8 +110,11 @@ pub const WEAPONS: [(&str, f32, i32, u32, f32, f32); 9] = [
     ("Lanciarazzi", 0.8, 110, 1, 0.0, 1000.0),
     ("Folgoratore", 0.1, 30, 1, 0.0, 0.0),
     ("Ray-Gun", 0.0, 2, 1, 0.0, 0.0),
+    ("Fucile di precisione", 1.15, 50, 1, 0.0, 0.0),
+    ("SMG", 0.075, 10, 1, 0.045, 0.0),
+    ("Fucile d'assalto", 0.11, 18, 1, 0.018, 0.0),
 ];
-pub const BOOST: usize = 9;
+pub const BOOST: usize = 12;
 /// (nome, rotazione, probabilità di sparo, errore di mira, danno)
 pub const LEVELS: [(&str, f32, f32, f32, f32); 5] = [("Semplice", 1.5, 0.02, 0.12, 0.2), ("Facile", 2.5, 0.04, 0.07, 0.3),
     ("Normale", 4.0, 0.1, 0.04, 0.45), ("Difficile", 8.0, 0.25, 0.015, 0.7), ("Impossibile", 60.0, 1.0, 0.0, 1.0)];
@@ -109,6 +122,7 @@ pub const LEVELS: [(&str, f32, f32, f32, f32); 5] = [("Semplice", 1.5, 0.02, 0.1
 pub struct Item {
     pub pos: Vec3,
     pub shield: bool,
+    pub ammo: bool,
     pub wait: f32, // 0 = disponibile
 }
 
@@ -143,6 +157,7 @@ pub struct World {
     pub events: Vec<Event>,
     seq: u32,
     over: f32,
+    roulette_timer: f32,
     pub text: String,
     spawns: Vec<Vec3>,
     pub shots: Vec<Shot>,
@@ -154,15 +169,20 @@ pub struct World {
 
 impl World {
     pub fn new(mode: Mode) -> Self {
-        let mut w = World { lobby: false, items: vec![], pads: vec![], limit: 20, time_left: -1.0, minutes: 0.0, level: 2, mode, map: map(), start: if mode == Mode::Practice { 0.0 } else { 3.0 }, events: vec![], seq: 0, over: 0.0, actors: vec![], next_id: 0, shots: vec![], text: String::new(), spawns: vec![] };
+        let mut w = World { lobby: false, items: vec![], pads: vec![], limit: if mode == Mode::GunGame { GUN_GAME_WEAPONS.len() as i32 } else { 20 }, time_left: -1.0, minutes: 0.0, level: 2, mode, map: map(), start: if mode == Mode::Practice { 0.0 } else { 3.0 }, events: vec![], seq: 0, over: 0.0, roulette_timer: 0.0, actors: vec![], next_id: 0, shots: vec![], text: String::new(), spawns: vec![] };
         w.add(false);
-        let bots = match mode { Mode::Practice => 4, Mode::Deathmatch => 5, Mode::Host => 0 };
+        let bots = match mode { Mode::Practice => 4, Mode::Deathmatch | Mode::HandicapRoulette | Mode::Siege | Mode::GunGame => 5, Mode::Host => 0 };
         for _ in 0..bots {
             w.add(true);
         }
         w.place_items();
+        if mode == Mode::HandicapRoulette {
+            for actor in &mut w.actors { actor.handicap = gen_range(0, HANDICAP_NAMES.len() as i32) as usize; }
+        }
         w
     }
+
+    pub fn handicap_seconds_left(&self) -> f32 { (HANDICAP_DURATION - self.roulette_timer).clamp(0.0, HANDICAP_DURATION) }
 
     pub fn over(&self) -> bool {
         self.mode != Mode::Practice && (self.actors.iter().any(|a| a.frags >= self.limit) || self.time_left == 0.0)
@@ -178,9 +198,75 @@ impl World {
             let found = spots.iter().filter_map(|&(x, z)| {
                 let top = vec3(x * 32.0, 600.0, z * 32.0);
                 let (f, _) = trace(top, top - vec3(0.0, 700.0, 0.0), vec3(16.0, 0.0, 16.0), &self.map);
-                (f < 1.0).then(|| Item { pos: top - vec3(0.0, 700.0 * f, 0.0), shield, wait: 0.0 })
+                (f < 1.0).then(|| Item { pos: top - vec3(0.0, 700.0 * f, 0.0), shield, ammo: false, wait: 0.0 })
             });
             self.items.extend(found.take(2));
+        }
+        // Distribuisce munizioni sulle superfici realmente presenti nella mappa,
+        // non su coordinate assolute che funzionano solo con alcune arene.
+        let mut ammo_spots = Vec::new();
+        if let (Some(first), Some(_)) = (self.map.first(), self.map.last()) {
+            let mut min_x = f32::INFINITY;
+            let mut max_x = f32::NEG_INFINITY;
+            let mut min_z = f32::INFINITY;
+            let mut max_z = f32::NEG_INFINITY;
+            let mut min_y = f32::INFINITY;
+            let mut max_y = f32::NEG_INFINITY;
+            for brush in &self.map {
+                min_x = min_x.min(brush.min.x);
+                max_x = max_x.max(brush.max.x);
+                min_z = min_z.min(brush.min.z);
+                max_z = max_z.max(brush.max.z);
+                min_y = min_y.min(brush.min.y);
+                max_y = max_y.max(brush.max.y);
+            }
+            // Griglia sfalsata: distribuisce i pickup su tutta l'estensione
+            // dell'arena e il raycast li appoggia al pavimento o alle piattaforme.
+            let fractions: [f32; 5] = [0.12, 0.31, 0.50, 0.69, 0.88];
+            for (row, &fz) in fractions.iter().enumerate() {
+                for (col, &fx) in fractions.iter().enumerate() {
+                    if ammo_spots.len() >= 12 { break; }
+                    let offset = if row % 2 == 0 { 0.0 } else { 0.045 };
+                    let x = min_x + (max_x - min_x) * (fx + offset).min(0.94);
+                    let z = min_z + (max_z - min_z) * fz;
+                    let top = vec3(x, max_y + 500.0, z);
+                    let bottom = vec3(x, min_y - 500.0, z);
+                    let (f, _) = trace(top, bottom, vec3(16.0, 0.0, 16.0), &self.map);
+                    if f < 1.0 {
+                        let pos = top.lerp(bottom, f);
+                        let clear = !self.items.iter().any(|item| item.pos.distance(pos) < 150.0)
+                            && !ammo_spots.iter().any(|other: &Vec3| other.distance(pos) < 190.0);
+                        if clear { ammo_spots.push(pos); }
+                    }
+                }
+            }
+            // Fallback per mappe strette o con isole separate: campiona il top
+            // delle piattaforme orizzontali finché non raggiungiamo una dotazione utile.
+            if ammo_spots.len() < 8 {
+                for brush in &self.map {
+                    if ammo_spots.len() >= 10 { break; }
+                    let size = brush.max - brush.min;
+                    if brush.ramp || size.x < 120.0 || size.z < 120.0 { continue; }
+                    for (fx, fz) in [(0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75)] {
+                        if ammo_spots.len() >= 10 { break; }
+                        let x = brush.min.x + size.x * fx;
+                        let z = brush.min.z + size.z * fz;
+                        let top = vec3(x, max_y + 500.0, z);
+                        let bottom = vec3(x, min_y - 500.0, z);
+                        let (f, _) = trace(top, bottom, vec3(16.0, 0.0, 16.0), &self.map);
+                        if f < 1.0 {
+                            let pos = top.lerp(bottom, f);
+                            if !self.items.iter().any(|item| item.pos.distance(pos) < 150.0)
+                                && !ammo_spots.iter().any(|other| other.distance(pos) < 190.0) {
+                                ammo_spots.push(pos);
+                            }
+                        }
+                    }
+                }
+            }
+            for pos in ammo_spots {
+                self.items.push(Item { pos, shield: false, ammo: true, wait: 0.0 });
+            }
         }
     }
 
@@ -190,9 +276,19 @@ impl World {
             if item.wait > 0.0 {
                 continue;
             }
-            let near = |a: &&mut Actor| a.hp > 0 && a.body.pos.distance(item.pos) < 40.0 && if item.shield { a.armor < 100 } else { a.hp < 100 };
+            let near = |a: &&mut Actor| {
+                if a.hp <= 0 || a.body.pos.distance(item.pos) >= 40.0 { return false; }
+                if item.ammo {
+                    [64, 56, 240, 200, 24, 24, 200, 200, 40, 240, 180].iter().enumerate().any(|(i, max)| a.ammo[i + 1] < *max)
+                } else if item.shield { a.armor < 100 } else { a.hp < 100 }
+            };
             if let Some(a) = self.actors.iter_mut().find(near) {
-                if item.shield {
+                if item.ammo {
+                    for (i, (ammo, amount)) in a.ammo[1..].iter_mut().zip([16, 14, 60, 50, 6, 6, 50, 50, 10, 90, 70]).enumerate() {
+                        *ammo = (*ammo + amount).min([64, 56, 240, 200, 24, 24, 200, 200, 40, 240, 180][i]);
+                    }
+                    item.wait = 30.0;
+                } else if item.shield {
                     a.armor = (a.armor + 50).min(100);
                     item.wait = 25.0;
                 } else {
@@ -228,6 +324,8 @@ impl World {
     }
 
     fn respawn(&self, a: &mut Actor) {
+        let previous_weapon = a.weapon;
+        let first_spawn = a.spawn == 0;
         let target = a.bot && self.mode == Mode::Practice;
         let candidates: Vec<Vec3> = if !self.spawns.is_empty() {
             self.spawns.clone()
@@ -261,8 +359,13 @@ impl World {
         a.body = Player { pos: chosen, auto_hop: a.body.auto_hop, ..Default::default() };
         a.hp = 100;
         a.armor = 0;
-        a.weapon = if a.bot { [1, 2, 3, 6][gen_range(0, 4)] } else { 6 };
-        a.ammo = [999, 32, 28, 120, 100, 12, 12, 100, 100];
+        a.weapon = if self.mode == Mode::GunGame {
+            if first_spawn { GUN_GAME_WEAPONS[0] } else { previous_weapon }
+        } else if a.bot {
+            if self.mode == Mode::Siege { [1, 2, 10, 11][gen_range(0, 4)] }
+            else { [1, 2, 3, 6, 9][gen_range(0, 5)] }
+        } else if self.mode == Mode::Siege { 11 } else { 6 };
+        a.ammo = [999, 32, 28, 120, 100, 12, 12, 100, 100, 20, 180, 120];
         a.spawn += 1;
         a.shield = !target;
         a.home = a.body.pos;
@@ -359,8 +462,28 @@ impl World {
     }
 
     /// `at`: punto d'impatto (None per le esplosioni).
+    fn award_kill(&mut self, owner: u32, head: bool) {
+        if let Some(k) = self.actors.iter_mut().find(|a| a.id == owner) {
+            if self.mode == Mode::GunGame {
+                let stage = GUN_GAME_WEAPONS.iter().position(|&weapon| weapon == k.weapon).unwrap_or(0);
+                let next = stage + 1;
+                k.kills = k.kills.saturating_add(1);
+                if next >= GUN_GAME_WEAPONS.len() {
+                    k.frags = self.limit;
+                } else {
+                    k.frags = next as i32;
+                    k.weapon = GUN_GAME_WEAPONS[next];
+                }
+            } else {
+                k.frags = (k.frags + 1).min(self.limit);
+                k.kills = (k.kills + 1).min(self.limit as u32);
+            }
+            if head { k.headshots = k.headshots.saturating_add(1); }
+        }
+    }
+
     fn hurt(&mut self, j: usize, owner: u32, mut damage: f32, dir: Vec3, at: Option<Vec3>) {
-        if self.actors[j].shield {
+        if self.actors[j].shield || self.actors.iter().any(|a| a.frags >= self.limit) {
             return;
         }
         let head = at.is_some_and(|p| p.y - self.actors[j].body.pos.y >= 44.0);
@@ -402,8 +525,12 @@ impl World {
         if dead {
             a.timer = 1.5;
             a.deaths += 1;
-            if let Some(k) = self.actors.iter_mut().find(|a| a.id == owner) {
-                if me { k.frags = (k.frags - 1).max(0); } else { k.frags += 1; k.kills += 1; if head { k.headshots += 1; } }
+            if me {
+                if let Some(k) = self.actors.iter_mut().find(|a| a.id == owner) {
+                    k.frags = (k.frags - 1).max(0);
+                }
+            } else {
+                self.award_kill(owner, head);
             }
         }
     }
@@ -432,8 +559,9 @@ impl World {
         a.ray_track += TICK;
         a.ray_pulse += TICK;
         a.flash = 0.08;
-        if a.ray_pulse >= 0.2 && a.ammo[8] > 0 {
-            a.ray_pulse -= 0.2;
+        let pulse_interval = if self.mode == Mode::HandicapRoulette && a.handicap == 9 { 0.36 } else { 0.2 };
+        if a.ray_pulse >= pulse_interval && a.ammo[8] > 0 {
+            a.ray_pulse -= pulse_interval;
             a.ammo[8] -= 1;
             a.shots_fired += 1;
             let damage = (2.0 + ((a.ray_track - 0.2).max(0.0) / 0.2).floor() * 2.0).min(100.0);
@@ -448,7 +576,7 @@ impl World {
         let (_, cooldown, damage, count, spread, speed) = WEAPONS[w];
         if w == 8 || s.ammo[w] <= 0 { return; }
         let from = s.body.pos + vec3(0.0, 46.0, 0.0);
-        self.actors[i].cooldown = cooldown;
+        self.actors[i].cooldown = cooldown * if self.mode == Mode::HandicapRoulette && self.actors[i].handicap == 9 { 1.8 } else { 1.0 };
         self.actors[i].ammo[w] -= 1;
         self.actors[i].shots_fired += count;
         self.actors[i].flash = 0.08;
@@ -465,7 +593,17 @@ impl World {
             let dir = look(yaw + gen_range(-spread, spread), pitch + gen_range(-spread, spread) * 0.6);
             if let (f, Some(j), _) = self.ray(from, from + dir * range, owner) {
                 if self.actors[j].hp > 0 {
-                    self.hurt(j, owner, damage as f32, Vec3::ZERO, Some(from + dir * range * f));
+                    let impact = from + dir * range * f;
+                    if w == 9 {
+                        // 50 HP fissi al corpo, ignorando l'armatura; headshot letale.
+                        let armor = self.actors[j].armor;
+                        self.actors[j].armor = 0;
+                        let headshot = impact.y - self.actors[j].body.pos.y >= 44.0;
+                        self.hurt(j, owner, if headshot { 1000.0 } else { 50.0 }, Vec3::ZERO, Some(impact));
+                        self.actors[j].armor = armor;
+                    } else {
+                        self.hurt(j, owner, damage as f32, Vec3::ZERO, Some(impact));
+                    }
                 }
             }
         }
@@ -539,7 +677,7 @@ impl World {
 
     /// `local` è l'input dell'actor 0; gli altri umani arrivano dalla rete.
     pub fn tick(&mut self, local: &Input) {
-        // Fine partita: 5 secondi di pausa, poi si ricomincia.
+        // Fine partita: finestra di 30 secondi per la votazione, poi si ricomincia.
         if self.lobby {
             return;
         }
@@ -547,7 +685,7 @@ impl World {
             self.over += TICK;
             self.shots.clear();
             self.actors.iter_mut().for_each(|a| (a.flash, a.fire, a.alt) = (0.0, false, false));
-            if self.over > 5.0 {
+            if self.over > 30.0 {
                 self.over = 0.0;
                 self.actors.iter_mut().for_each(|a| a.frags = 0);
                 let text = self.text.clone();
@@ -565,12 +703,13 @@ impl World {
             .map(|(i, a)| (i, a.id, a.last_hit_by.filter(|_| a.last_hit_timer > 0.0 && a.last_hit_by != Some(a.id)), a.body.pos))
             .collect();
         for (i, victim, killer, pos) in fallen {
+            if self.actors.iter().any(|a| a.frags >= self.limit) { break; }
             self.actors[i].hp = 0;
             self.actors[i].timer = 1.5;
             self.actors[i].deaths += 1;
             self.actors[i].frags = (self.actors[i].frags - 1).max(0);
             if let Some(owner) = killer {
-                if let Some(k) = self.actors.iter_mut().find(|a| a.id == owner) { k.frags += 1; k.kills += 1; }
+                self.award_kill(owner, false);
                 self.emit(3, owner, victim, pos);
             }
         }
@@ -583,6 +722,20 @@ impl World {
             e.life > 0.0
         });
         self.fly();
+        if self.mode == Mode::HandicapRoulette {
+            self.roulette_timer += TICK;
+            if self.roulette_timer >= HANDICAP_DURATION {
+                self.roulette_timer = 0.0;
+                for actor in &mut self.actors {
+                    let previous = actor.handicap;
+                    let mut next = gen_range(0, HANDICAP_NAMES.len() as i32) as usize;
+                    if HANDICAP_NAMES.len() > 1 {
+                        while next == previous { next = gen_range(0, HANDICAP_NAMES.len() as i32) as usize; }
+                    }
+                    actor.handicap = next;
+                }
+            }
+        }
         for i in 0..self.actors.len() {
             self.actors[i].cooldown -= TICK;
             self.actors[i].alt_cooldown = (self.actors[i].alt_cooldown - TICK).max(0.0);
@@ -598,8 +751,31 @@ impl World {
                 continue;
             }
             if self.actors[i].bot {
-                let input = self.think(i);
+                let mut input = self.think(i);
+                let handicap = self.actors[i].handicap;
+                match handicap {
+                    1 => { input.jump_held = false; input.wheel_jump = false; }
+                    3 => { input.side *= -1.0; }
+                    4 => { input.forward *= -1.0; input.side *= -1.0; }
+                    _ => {}
+                }
+                let grounded_before = self.actors[i].body.on_ground;
                 self.actors[i].body.tick(&input, &self.map);
+                match handicap {
+                    2 => {
+                        let v = vec3(self.actors[i].body.vel.x, 0.0, self.actors[i].body.vel.z);
+                        if v.length() > 150.0 { let v = v.normalize() * 150.0; self.actors[i].body.vel.x = v.x; self.actors[i].body.vel.z = v.z; }
+                    }
+                    5 => {
+                        let v = vec3(self.actors[i].body.vel.x, 0.0, self.actors[i].body.vel.z) * 1.28;
+                        let v = if v.length() > 420.0 { v.normalize() * 420.0 } else { v };
+                        self.actors[i].body.vel.x = v.x; self.actors[i].body.vel.z = v.z;
+                    }
+                    6 if grounded_before && (input.jump_held || input.wheel_jump) => self.actors[i].body.vel.y *= 1.45,
+                    7 if !self.actors[i].body.on_ground => self.actors[i].body.vel.y -= 520.0 * TICK,
+                    8 if !self.actors[i].body.on_ground => self.actors[i].body.vel.y += 300.0 * TICK,
+                    _ => {}
+                }
                 apply_pads(&self.pads, &mut self.actors[i].body);
                 if self.mode == Mode::Practice && self.actors[i].timer <= 0.0 {
                     let mut a = std::mem::take(&mut self.actors[i]);
@@ -607,7 +783,31 @@ impl World {
                     self.actors[i] = a;
                 }
             } else if i == 0 {
-                self.actors[0].body.tick(local, &self.map);
+                let mut input = Input { forward: local.forward, side: local.side, jump_held: local.jump_held, wheel_jump: local.wheel_jump, yaw: local.yaw };
+                let handicap = if self.mode == Mode::HandicapRoulette { self.actors[0].handicap } else { 0 };
+                match handicap {
+                    1 => { input.jump_held = false; input.wheel_jump = false; }
+                    3 => { input.side *= -1.0; }
+                    4 => { input.forward *= -1.0; input.side *= -1.0; }
+                    _ => {}
+                }
+                let grounded_before = self.actors[0].body.on_ground;
+                self.actors[0].body.tick(&input, &self.map);
+                match handicap {
+                    2 => {
+                        let v = vec3(self.actors[0].body.vel.x, 0.0, self.actors[0].body.vel.z);
+                        if v.length() > 150.0 { let v = v.normalize() * 150.0; self.actors[0].body.vel.x = v.x; self.actors[0].body.vel.z = v.z; }
+                    }
+                    5 => {
+                        let v = vec3(self.actors[0].body.vel.x, 0.0, self.actors[0].body.vel.z) * 1.28;
+                        let v = if v.length() > 420.0 { v.normalize() * 420.0 } else { v };
+                        self.actors[0].body.vel.x = v.x; self.actors[0].body.vel.z = v.z;
+                    }
+                    6 if grounded_before && (input.jump_held || input.wheel_jump) => self.actors[0].body.vel.y *= 1.45,
+                    7 if !self.actors[0].body.on_ground => self.actors[0].body.vel.y -= 520.0 * TICK,
+                    8 if !self.actors[0].body.on_ground => self.actors[0].body.vel.y += 300.0 * TICK,
+                    _ => {}
+                }
                 apply_pads(&self.pads, &mut self.actors[0].body);
             }
             let a = &mut self.actors[i];
@@ -831,17 +1031,167 @@ mod map_tests {
     use super::*;
 
     #[test]
+    fn pickup_munizioni_rifornisce_le_riserve() {
+        let mut w = World::new(Mode::Host);
+        assert!(w.items.iter().filter(|item| item.ammo).count() >= 6, "servono almeno sei pickup munizioni");
+        assert_eq!(HANDICAP_NAMES.len(), 10, "roulette: tre handicap esistenti più sei nuovi e nessuno");
+        let item = w.items.iter().position(|item| item.ammo).expect("pickup munizioni");
+        let pos = w.items[item].pos;
+        w.actors[0].body.pos = pos;
+        w.actors[0].ammo = [999, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        w.start = 0.0;
+        w.tick(&Input::default());
+        assert!(w.actors[0].ammo[1..].iter().any(|&ammo| ammo > 0));
+        assert!(w.items[item].wait > 0.0);
+    }
+
+    #[test]
+    fn tutte_le_mappe_builtin_hanno_pickup_munizioni() {
+        for (name, text) in crate::maps::BUILTIN {
+            let mut w = World::new(Mode::Host);
+            w.load(text);
+            let count = w.items.iter().filter(|item| item.ammo).count();
+            assert!(count >= 4, "mappa {name}: solo {count} pickup munizioni");
+            assert!(w.items.iter().filter(|item| item.ammo).all(|item| item.wait == 0.0),
+                "mappa {name}: i pickup munizioni devono partire disponibili");
+        }
+    }
+
+    #[test]
     fn booster_porta_a_destinazione() {
         let mut w = World::new(Mode::Host);
         let text = crate::maps::BUILTIN.iter().find(|m| m.0.starts_with("Isole")).unwrap().1;
         w.load(text);
         w.start = 0.0;
-        assert_eq!(w.items.len(), 4);
+        assert_eq!(w.items.iter().filter(|item| !item.ammo).count(), 4);
         w.actors[0].body.pos = vec3(768.0, 1.0, 768.0); // sul booster di un'isola
         for _ in 0..200 {
             w.tick(&Input::default());
         }
         let p = w.actors[0].body.pos;
         assert!(p.x.abs() < 256.0 && p.z.abs() < 256.0 && p.y > -1.0, "arrivo {p}");
+    }
+}
+
+
+#[cfg(test)]
+mod exact_kill_target_tests {
+    use super::*;
+
+    #[test]
+    fn il_target_di_kill_non_puo_essere_superato_da_kill_simultanee() {
+        let mut w = World::new(Mode::Host);
+        w.start = 0.0;
+        w.actors[0].frags = w.limit - 1;
+        w.actors[0].kills = (w.limit - 1) as u32;
+
+        let victim = w.add(false);
+        let i = w.actors.iter().position(|a| a.id == victim).unwrap();
+        w.actors[i].shield = false;
+        w.actors[i].hp = 50;
+        let impact = w.actors[i].body.pos + vec3(0.0, 30.0, 0.0);
+        w.hurt(i, 0, 1000.0, Vec3::ZERO, Some(impact));
+
+        let killer = w.actors.iter().find(|a| a.id == 0).unwrap();
+        assert_eq!(killer.frags, w.limit);
+        assert_eq!(killer.kills, w.limit as u32);
+        assert!(w.over());
+
+        let second = w.add(false);
+        let j = w.actors.iter().position(|a| a.id == second).unwrap();
+        w.actors[j].shield = false;
+        w.actors[j].hp = 50;
+        let impact = w.actors[j].body.pos + vec3(0.0, 30.0, 0.0);
+        w.hurt(j, 0, 1000.0, Vec3::ZERO, Some(impact));
+        let killer = w.actors.iter().find(|a| a.id == 0).unwrap();
+        assert_eq!(killer.frags, w.limit, "il punteggio non deve salire oltre il target");
+        assert_eq!(killer.kills, w.limit as u32, "la scoreboard non deve mostrare una kill extra");
+    }
+}
+
+
+#[cfg(test)]
+mod sniper_tests {
+    use super::*;
+
+    #[test]
+    fn cecchino_uccide_con_headshot_e_con_due_colpi_al_corpo() {
+        let mut w = World::new(Mode::Host);
+        w.map.clear();
+        w.start = 0.0;
+        w.actors[0].body.pos = vec3(0.0, 0.0, 0.0);
+        w.actors[0].yaw = 0.0;
+        w.actors[0].weapon = 9;
+        w.actors[0].ammo[9] = 5;
+        w.actors[0].shield = false;
+
+        let body_target = w.add(false);
+        let body_i = w.actors.iter().position(|a| a.id == body_target).unwrap();
+        w.actors[body_i].body.pos = vec3(220.0, 0.0, 0.0);
+        w.actors[body_i].shield = false;
+        w.actors[body_i].armor = 100;
+        w.actors[0].pitch = -0.073;
+        w.shoot(0);
+        assert_eq!(w.actors[body_i].hp, 50, "il primo colpo al corpo deve togliere 50 HP");
+        assert_eq!(w.actors[body_i].armor, 100, "il colpo al corpo non deve consumare armatura");
+        w.shoot(0);
+        assert!(w.actors[body_i].hp <= 0, "il secondo colpo al corpo deve essere letale");
+
+        let head_target = w.add(false);
+        let head_i = w.actors.iter().position(|a| a.id == head_target).unwrap();
+        w.actors[head_i].body.pos = vec3(220.0, 0.0, 0.0);
+        w.actors[head_i].shield = false;
+        w.actors[head_i].armor = 100;
+        w.actors[0].pitch = 0.0;
+        w.shoot(0);
+        assert!(w.actors[head_i].hp <= 0, "il colpo alla testa deve uccidere immediatamente");
+    }
+}
+
+
+
+#[cfg(test)]
+mod gun_game_tests {
+    use super::*;
+
+    #[test]
+    fn corsa_alle_armi_avanza_a_ogni_kill_e_vince_all_ultima_arma() {
+        let mut world = World::new(Mode::GunGame);
+        let player = world.actors[0].id;
+        assert_eq!(world.actors[0].weapon, GUN_GAME_WEAPONS[0]);
+        for (stage, expected_weapon) in GUN_GAME_WEAPONS.iter().enumerate().skip(1) {
+            world.award_kill(player, false);
+            assert_eq!(world.actors[0].weapon, *expected_weapon);
+            assert_eq!(world.actors[0].frags, stage as i32);
+        }
+        world.award_kill(player, false);
+        assert_eq!(world.actors[0].frags, world.limit);
+        assert!(world.over());
+    }
+
+    #[test]
+    fn corsa_alle_armi_conserva_l_arma_dopo_il_respawn() {
+        let mut world = World::new(Mode::GunGame);
+        let mut player = std::mem::take(&mut world.actors[0]);
+        player.weapon = GUN_GAME_WEAPONS[3];
+        player.spawn = 1;
+        world.respawn(&mut player);
+        assert_eq!(player.weapon, GUN_GAME_WEAPONS[3]);
+    }
+}
+
+#[cfg(test)]
+mod siege_mode_tests {
+    use super::*;
+
+    #[test]
+    fn modalita_siege_usa_solo_armi_cqb_per_giocatori_e_bot() {
+        let w = World::new(Mode::Siege);
+        assert_eq!(w.actors[0].weapon, 11);
+        assert_eq!(WEAPONS[10].0, "SMG");
+        assert_eq!(WEAPONS[11].0, "Fucile d'assalto");
+        for bot in w.actors.iter().filter(|a| a.bot) {
+            assert!([1, 2, 10, 11].contains(&bot.weapon), "arma non CQB assegnata al bot: {}", bot.weapon);
+        }
     }
 }
