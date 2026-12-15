@@ -250,7 +250,7 @@ async fn main() {
                     let w = (screen_width() - 120.0) / columns;
                     let col = |i: usize| 24.0 + i as f32 * (w + 18.0);
                     ui::panel(18.0, y - 22.0, screen_width() - 36.0, 84.0);
-                    if (mode == Mode::Deathmatch || mode == Mode::HandicapRoulette) && ui::button(&format!("Bot: {}", LEVELS[level].0), col(0), y, w) { level = (level + 1) % 5; }
+                    if (mode == Mode::Deathmatch || mode == Mode::HandicapRoulette || mode == Mode::Siege) && ui::button(&format!("Bot: {}", LEVELS[level].0), col(0), y, w) { level = (level + 1) % 5; }
                     if mode == Mode::Host && ui::button(&format!("Bot: {bot_count}"), col(0), y, w) { bot_count = (bot_count + 1) % 7; }
                     if mode == Mode::Host && ui::button(&format!("Difficoltà: {}", LEVELS[level].0), col(1), y, w) { level = (level + 1) % LEVELS.len(); }
                     if mode == Mode::Host && ui::button(if draft_mode { "Map Draft" } else { "Tutti contro tutti" }, col(2), y, w) { draft_mode = !draft_mode; }
@@ -265,7 +265,7 @@ async fn main() {
                     if ui::button(&format!("Tempo: {t}"), col(offset + 1), y, w) { minutes = (minutes + 5) % 25; }
                 }
                 let list = maps::all();
-                let categories = ["Arena", "Competitiva", "Surf", "Sandbox", "Personalizzate"];
+                let categories = ["Arena", "Competitiva", "Surf", "Sandbox", "CQB", "Personalizzate"];
                 if let Some(category) = map_category.as_deref() {
                     draw_text(category, 30.0, 105.0, 30.0, GOLD);
                     let filtered: Vec<_> = list.iter().filter(|m| maps::category(&m.0) == category).collect();
@@ -332,10 +332,11 @@ async fn main() {
                 ip.pop();
             }
             match choice {
-                Some(0) => picking = Some(Mode::Practice),
-                Some(1) => picking = Some(Mode::Deathmatch),
-                Some(7) => picking = Some(Mode::HandicapRoulette),
-                Some(2) => picking = Some(Mode::Host),
+                Some(0) => { weapon_loadout = vec![6, 3, 8]; weapon_slot = 0; weapon = 6; picking = Some(Mode::Practice); },
+                Some(1) => { weapon_loadout = vec![6, 3, 8]; weapon_slot = 0; weapon = 6; picking = Some(Mode::Deathmatch); },
+                Some(7) => { weapon_loadout = vec![6, 3, 8]; weapon_slot = 0; weapon = 6; picking = Some(Mode::HandicapRoulette); },
+                Some(8) => { weapon_loadout = vec![1, 10, 11]; weapon_slot = 0; weapon = 1; picking = Some(Mode::Siege); },
+                Some(2) => { weapon_loadout = vec![6, 3, 8]; weapon_slot = 0; weapon = 6; picking = Some(Mode::Host); },
                 Some(3) => match {
                     // sei caratteri senza punti = codice stanza
                     let code = ip.trim().to_string();
@@ -608,9 +609,9 @@ async fn main() {
             if a.hp <= 0 {
                 continue;
             }
-            if a.flash > 0.0 && (a.weapon == 1 || a.weapon == 2 || a.weapon == 7 || a.weapon == 8 || a.weapon == 9) {
+            if a.flash > 0.0 && (a.weapon == 1 || a.weapon == 2 || a.weapon == 7 || a.weapon == 8 || a.weapon == 9 || a.weapon == 10 || a.weapon == 11) {
                 let from = p + vec3(0.0, 46.0, 0.0);
-                let (len, col) = if a.weapon == 8 { (5000.0, PURPLE) } else if a.weapon == 7 { (600.0, SKYBLUE) } else if a.weapon == 9 { (4000.0, WHITE) } else { (900.0, YELLOW) };
+                let (len, col) = if a.weapon == 8 { (5000.0, PURPLE) } else if a.weapon == 7 { (600.0, SKYBLUE) } else if a.weapon == 9 { (4000.0, WHITE) } else if a.weapon == 10 { (700.0, ORANGE) } else if a.weapon == 11 { (1200.0, YELLOW) } else { (900.0, YELLOW) };
                 let dir = look(a.yaw, a.pitch);
                 let end = from + dir * len * physics::trace(from, from + dir * len, Vec3::ZERO, &s.world.map).0;
                 draw_line_3d(from + dir * 24.0, end, col);
@@ -646,7 +647,7 @@ async fn main() {
             fx::projectile(&mut parts, shot.kind, shot.pos, shot.vel);
         }
         // Eventi: esplosioni, colpi a segno, uccisioni
-        let mut heard = [false; 16];
+        let mut heard = [false; 18];
         for e in s.world.events.iter().filter(|e| e.seq > last_seq) {
             if e.kind == 0 {
                 parts.explosion(e.pos);
@@ -988,9 +989,11 @@ async fn main() {
                     let rect = Rect::new(x, y, card_w, card_h);
                     weapon_rects.push(rect);
                     let equipped = weapon_loadout.contains(&id);
+                    let allowed = s.world.mode != Mode::Siege || [1, 2, 9, 10, 11].contains(&id);
                     let active = equipped && weapon_loadout.get(weapon_slot) == Some(&id);
                     let hovered = rect.contains(vec2(mx, my));
-                    let fill = if active { Color::new(0.32, 0.20, 0.045, 0.98) }
+                    let fill = if !allowed { Color::new(0.025, 0.035, 0.05, 0.98) }
+                        else if active { Color::new(0.32, 0.20, 0.045, 0.98) }
                         else if equipped { Color::new(0.12, 0.22, 0.19, 0.98) }
                         else if hovered { Color::new(0.16, 0.19, 0.27, 0.98) }
                         else { Color::new(0.055, 0.075, 0.12, 0.98) };
@@ -1007,10 +1010,10 @@ async fn main() {
                     draw_text(info.0, x + 62.0, y + 27.0, 19.0, WHITE);
                     draw_text(&format!("DANNO {}  ·  {:.1}s", info.2, info.1), x + 62.0, y + 43.0, 13.0, LIGHTGRAY);
                     if card_h >= 60.0 {
-                        draw_text(if equipped { "EQUIPAGGIATA" } else { "TRASCINA IN UNO SLOT" },
-                            x + 62.0, y + card_h - 7.0, 11.0, if equipped { GREEN } else { DARKGRAY });
+                        draw_text(if !allowed { "NON DISPONIBILE IN CQB" } else if equipped { "EQUIPAGGIATA" } else { "TRASCINA IN UNO SLOT" },
+                            x + 62.0, y + card_h - 7.0, 11.0, if !allowed { GRAY } else if equipped { GREEN } else { DARKGRAY });
                     }
-                    if is_mouse_button_pressed(MouseButton::Left) && hovered {
+                    if is_mouse_button_pressed(MouseButton::Left) && hovered && allowed {
                         dragging_weapon = Some(id);
                     }
                 }

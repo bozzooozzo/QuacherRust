@@ -57,9 +57,9 @@ pub fn projectile(parts: &mut Particles, kind: usize, pos: Vec3, vel: Vec3) {
             b([0.0, 5.5, 6.0], [2.0, 2.0, 2.0], if (t * 10.0).sin() > 0.0 { RED } else { MAROON });
             parts.burst(pos, 1, 8.0, 0.35, 3.0, Color::new(0.6, 0.6, 0.6, 0.5), -20.0);
         }
-        6 | 10 => {
+        6 | 12 => {
             b([0.0, 0.0, 0.0], [5.0, 5.0, 18.0], LIGHTGRAY);
-            b([0.0, 0.0, 11.0], [3.5, 3.5, 4.0], if kind == 10 { SKYBLUE } else { RED });
+            b([0.0, 0.0, 11.0], [3.5, 3.5, 4.0], if kind == 12 { SKYBLUE } else { RED });
             b([0.0, 0.0, 14.0], [1.8, 1.8, 3.0], RED);
             b([0.0, 0.0, -7.0], [12.0, 1.0, 5.0], MAROON);
             b([0.0, 0.0, -7.0], [1.0, 12.0, 5.0], MAROON);
@@ -107,17 +107,17 @@ fn synth(secs: f32, f0: f32, f1: f32, noise: f32, cut: f32, notes: &[f32]) -> Ve
 }
 
 // indici dei suoni (0..9 = armi)
-pub const BOOM_S: usize = 10;
-pub const JUMP: usize = 11;
-pub const HIT: usize = 12;
-pub const HEAD: usize = 13;
-pub const KILL: usize = 14;
-pub const HURT: usize = 15;
+pub const BOOM_S: usize = 12;
+pub const JUMP: usize = 13;
+pub const HIT: usize = 14;
+pub const HEAD: usize = 15;
+pub const KILL: usize = 16;
+pub const HURT: usize = 17;
 
 /// File in assets/sounds: creati se mancano, sostituibili.
 pub async fn sounds() -> Vec<Sound> {
     let _ = std::fs::create_dir_all("assets/sounds");
-    let list: [(&str, f32, f32, f32, f32, f32, &[f32]); 16] = [
+    let list: [(&str, f32, f32, f32, f32, f32, &[f32]); 18] = [
         ("arma1", 0.16, 500.0, 120.0, 0.7, 0.25, &[]),
         ("arma2", 0.35, 160.0, 50.0, 0.75, 0.35, &[]),
         ("arma3", 0.55, 120.0, 35.0, 0.75, 0.25, &[]),
@@ -128,6 +128,8 @@ pub async fn sounds() -> Vec<Sound> {
         ("arma8", 0.11, 1400.0, 900.0, 0.35, 0.8, &[]),
         ("arma9", 0.24, 620.0, 1600.0, 0.2, 0.9, &[]),
         ("arma10", 0.85, 100.0, 35.0, 0.6, 0.08, &[]),
+        ("arma11", 0.10, 800.0, 260.0, 0.45, 0.3, &[]),
+        ("arma12", 0.14, 320.0, 110.0, 0.4, 0.28, &[]),
         ("esplosione", 1.1, 90.0, 25.0, 0.8, 0.07, &[]),
         ("salto", 0.13, 180.0, 320.0, 0.15, 0.1, &[]),
         ("hit", 0.06, 1800.0, 1700.0, 0.1, 0.9, &[]),

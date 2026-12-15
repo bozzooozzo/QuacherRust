@@ -3,7 +3,7 @@ use macroquad::math::{vec3, Vec3};
 use macroquad::rand::gen_range;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Mode { Practice, Deathmatch, HandicapRoulette, Host }
+pub enum Mode { Practice, Deathmatch, HandicapRoulette, Siege, Host }
 
 pub const HANDICAP_NAMES: [&str; 10] = [
     "Nessuno", "Senza salto", "Movimento lento", "Strafe invertito",
@@ -50,7 +50,7 @@ pub struct Actor {
     pub last_hp: i32,
     pub jumping: bool,
     pub armor: i32,
-    pub ammo: [i32; 10],
+    pub ammo: [i32; 12],
     pub alt: bool,
     pub shield: bool, // invincibile finché non si muove o spara
     pub home: Vec3,
@@ -98,7 +98,7 @@ pub fn look(yaw: f32, pitch: f32) -> Vec3 {
 }
 
 /// (nome, ricarica, danno, proiettili, dispersione, velocità; 0 = istantaneo)
-pub const WEAPONS: [(&str, f32, i32, u32, f32, f32); 10] = [
+pub const WEAPONS: [(&str, f32, i32, u32, f32, f32); 12] = [
     ("Piccozza", 0.5, 30, 1, 0.0, 0.0),
     ("Schioppo", 0.5, 4, 6, 0.04, 0.0),
     ("Doppia canna", 0.7, 4, 14, 0.09, 0.0),
@@ -109,8 +109,10 @@ pub const WEAPONS: [(&str, f32, i32, u32, f32, f32); 10] = [
     ("Folgoratore", 0.1, 30, 1, 0.0, 0.0),
     ("Ray-Gun", 0.0, 2, 1, 0.0, 0.0),
     ("Fucile di precisione", 1.15, 50, 1, 0.0, 0.0),
+    ("SMG", 0.075, 10, 1, 0.045, 0.0),
+    ("Fucile d'assalto", 0.11, 18, 1, 0.018, 0.0),
 ];
-pub const BOOST: usize = 10;
+pub const BOOST: usize = 12;
 /// (nome, rotazione, probabilità di sparo, errore di mira, danno)
 pub const LEVELS: [(&str, f32, f32, f32, f32); 5] = [("Semplice", 1.5, 0.02, 0.12, 0.2), ("Facile", 2.5, 0.04, 0.07, 0.3),
     ("Normale", 4.0, 0.1, 0.04, 0.45), ("Difficile", 8.0, 0.25, 0.015, 0.7), ("Impossibile", 60.0, 1.0, 0.0, 1.0)];
@@ -167,7 +169,7 @@ impl World {
     pub fn new(mode: Mode) -> Self {
         let mut w = World { lobby: false, items: vec![], pads: vec![], limit: 20, time_left: -1.0, minutes: 0.0, level: 2, mode, map: map(), start: if mode == Mode::Practice { 0.0 } else { 3.0 }, events: vec![], seq: 0, over: 0.0, roulette_timer: 0.0, actors: vec![], next_id: 0, shots: vec![], text: String::new(), spawns: vec![] };
         w.add(false);
-        let bots = match mode { Mode::Practice => 4, Mode::Deathmatch | Mode::HandicapRoulette => 5, Mode::Host => 0 };
+        let bots = match mode { Mode::Practice => 4, Mode::Deathmatch | Mode::HandicapRoulette | Mode::Siege => 5, Mode::Host => 0 };
         for _ in 0..bots {
             w.add(true);
         }
@@ -275,13 +277,13 @@ impl World {
             let near = |a: &&mut Actor| {
                 if a.hp <= 0 || a.body.pos.distance(item.pos) >= 40.0 { return false; }
                 if item.ammo {
-                    [64, 56, 240, 200, 24, 24, 200, 200, 40].iter().enumerate().any(|(i, max)| a.ammo[i + 1] < *max)
+                    [64, 56, 240, 200, 24, 24, 200, 200, 40, 240, 180].iter().enumerate().any(|(i, max)| a.ammo[i + 1] < *max)
                 } else if item.shield { a.armor < 100 } else { a.hp < 100 }
             };
             if let Some(a) = self.actors.iter_mut().find(near) {
                 if item.ammo {
-                    for (i, (ammo, amount)) in a.ammo[1..].iter_mut().zip([16, 14, 60, 50, 6, 6, 50, 50, 10]).enumerate() {
-                        *ammo = (*ammo + amount).min([64, 56, 240, 200, 24, 24, 200, 200, 40][i]);
+                    for (i, (ammo, amount)) in a.ammo[1..].iter_mut().zip([16, 14, 60, 50, 6, 6, 50, 50, 10, 90, 70]).enumerate() {
+                        *ammo = (*ammo + amount).min([64, 56, 240, 200, 24, 24, 200, 200, 40, 240, 180][i]);
                     }
                     item.wait = 30.0;
                 } else if item.shield {
@@ -353,8 +355,11 @@ impl World {
         a.body = Player { pos: chosen, auto_hop: a.body.auto_hop, ..Default::default() };
         a.hp = 100;
         a.armor = 0;
-        a.weapon = if a.bot { [1, 2, 3, 6, 9][gen_range(0, 5)] } else { 6 };
-        a.ammo = [999, 32, 28, 120, 100, 12, 12, 100, 100, 20];
+        a.weapon = if a.bot {
+            if self.mode == Mode::Siege { [1, 2, 10, 11][gen_range(0, 4)] }
+            else { [1, 2, 3, 6, 9][gen_range(0, 5)] }
+        } else if self.mode == Mode::Siege { 11 } else { 6 };
+        a.ammo = [999, 32, 28, 120, 100, 12, 12, 100, 100, 20, 180, 120];
         a.spawn += 1;
         a.shield = !target;
         a.home = a.body.pos;
@@ -1010,7 +1015,7 @@ mod map_tests {
         let item = w.items.iter().position(|item| item.ammo).expect("pickup munizioni");
         let pos = w.items[item].pos;
         w.actors[0].body.pos = pos;
-        w.actors[0].ammo = [999, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        w.actors[0].ammo = [999, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
         w.start = 0.0;
         w.tick(&Input::default());
         assert!(w.actors[0].ammo[1..].iter().any(|&ammo| ammo > 0));

@@ -3,7 +3,7 @@ use crate::game::{look, Actor};
 use macroquad::prelude::*;
 
 static MODELS: std::sync::OnceLock<Vec<Vec<[Vec3; 3]>>> = std::sync::OnceLock::new();
-const NAMES: [&str; 11] = ["soldato", "arma1", "arma2", "arma3", "arma4", "arma5", "arma6", "arma7", "arma8", "arma9", "arma10"];
+const NAMES: [&str; 13] = ["soldato", "arma1", "arma2", "arma3", "arma4", "arma5", "arma6", "arma7", "arma8", "arma9", "arma10", "arma11", "arma12"];
 
 /// Legge solo vertici e facce di un file OBJ.
 fn parse_obj(text: &str) -> Vec<[Vec3; 3]> {
@@ -398,6 +398,33 @@ fn gun(m: Mat4, w: usize, flash: f32) {
             b(0.0, 1.7, -4.5, 2.2, 0.8, 3.0, CHROME);
             for z in [-6.0, -3.0, 0.0, 3.0, 6.0, 9.0, 12.0, 15.0] { b(0.0, 0.0, z, 2.0, 0.22, 0.32, DARK); }
             bolt(-2.2, 0.5, -2.0, CHROME); bolt(2.2, 0.5, -2.0, CHROME);
+            return;
+        }
+        // SMG: arma compatta con caricatore curvo, canna corta e paramano.
+        10 => {
+            b(0.0, 0.0, -3.0, 4.0, 4.0, 8.0, DARK);
+            b(0.0, 0.0, 1.0, 3.2, 3.0, 5.0, STEEL);
+            barrel(0.0, 0.2, 3.0, 1.1, 8.0, CHROME);
+            b(0.0, -3.5, -1.0, 2.4, 5.5, 2.2, DARK);
+            b(0.0, 2.5, -2.0, 1.0, 0.8, 5.0, CHROME);
+            b(0.0, -1.5, 4.0, 3.2, 1.8, 4.0, MAROON);
+            grip(0.0, -4.0, -2.0);
+            for z in [-4.0, -1.0, 2.0, 5.0] { b(0.0, -1.5, z, 3.5, 0.25, 0.35, CHROME); }
+            bolt(-2.0, 1.0, -2.0, GOLD); bolt(2.0, 1.0, -2.0, GOLD);
+            return;
+        }
+        // FUCILE D'ASSALTO: canna media, caricatore, calcio telescopico e slitta.
+        11 => {
+            b(0.0, 0.0, -6.0, 4.0, 4.2, 8.0, DARK);
+            b(0.0, 0.2, -0.5, 4.2, 4.0, 8.0, STEEL);
+            barrel(0.0, 0.5, 3.0, 1.25, 13.0, CHROME);
+            b(0.0, -3.0, 0.0, 2.8, 5.5, 3.0, DARK);
+            b(0.0, -1.8, 4.0, 3.6, 2.4, 5.0, MAROON);
+            b(0.0, 2.5, -1.0, 1.0, 0.7, 11.0, CHROME);
+            b(0.0, 3.0, 5.0, 2.0, 1.0, 2.0, BLACK);
+            grip(0.0, -4.0, -3.0);
+            for z in [-5.0, -2.0, 1.0, 4.0, 7.0, 10.0] { b(0.0, 2.8, z, 1.4, 0.2, 0.35, GOLD); }
+            bolt(-2.2, 0.4, -2.0, CHROME); bolt(2.2, 0.4, -2.0, CHROME);
             return;
         }
         // RAY-GUN: pistola aliena compatta, camera energetica e ugello luminoso.
