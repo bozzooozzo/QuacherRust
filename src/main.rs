@@ -764,6 +764,12 @@ async fn main() {
         if s.world.actors.iter().any(|a| a.id == my_id && a.shield && a.hp > 0) && s.world.mode != Mode::Practice {
             text("PROTETTO (finché non ti muovi)", screen_width() / 2.0 - 190.0, screen_height() - 120.0);
         }
+        if s.world.mode == Mode::HandicapRoulette {
+            if let Some(actor) = s.world.actors.iter().find(|a| a.id == my_id) {
+                let label = ["Nessuno", "Senza salto", "Movimento lento", "Strafe invertito"][actor.handicap.min(3)];
+                text(&format!("HANDICAP: {label}"), 24.0, 150.0);
+            }
+        }
         if s.server.as_ref().is_some_and(|_| !grabbed || s.world.actors.len() < 2) {
             ui::panel(16.0, 145.0, 410.0, 46.0);
             draw_text(&format!("CODICE STANZA: {room_code}"), 28.0, 176.0, 32.0, GOLD);
