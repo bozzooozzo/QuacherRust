@@ -999,6 +999,18 @@ mod map_tests {
     }
 
     #[test]
+    fn tutte_le_mappe_builtin_hanno_pickup_munizioni() {
+        for (name, text) in crate::maps::BUILTIN {
+            let mut w = World::new(Mode::Host);
+            w.load(text);
+            let count = w.items.iter().filter(|item| item.ammo).count();
+            assert!(count >= 4, "mappa {name}: solo {count} pickup munizioni");
+            assert!(w.items.iter().filter(|item| item.ammo).all(|item| item.wait == 0.0),
+                "mappa {name}: i pickup munizioni devono partire disponibili");
+        }
+    }
+
+    #[test]
     fn booster_porta_a_destinazione() {
         let mut w = World::new(Mode::Host);
         let text = crate::maps::BUILTIN.iter().find(|m| m.0.starts_with("Isole")).unwrap().1;

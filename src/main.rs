@@ -603,6 +603,15 @@ async fn main() {
             if item.shield {
                 draw::cuboid(m, Vec3::ZERO, vec3(18.0, 22.0, 6.0), BLUE);
                 draw::cuboid(m, Vec3::ZERO, vec3(8.0, 10.0, 9.0), GOLD);
+            } else if item.ammo {
+                // Munizioni: cassa dorata con due cartucce ben distinguibili
+                // dalla croce rossa della salute, anche a distanza.
+                draw::cuboid(m, Vec3::ZERO, vec3(24.0, 16.0, 18.0), GOLD);
+                draw::cuboid(m, vec3(0.0, 0.0, 9.5), vec3(26.0, 4.0, 2.0), DARKGRAY);
+                draw::cuboid(m, vec3(-6.0, 13.0, 0.0), vec3(5.0, 14.0, 5.0), ORANGE);
+                draw::cuboid(m, vec3(6.0, 13.0, 0.0), vec3(5.0, 14.0, 5.0), ORANGE);
+                draw::cuboid(m, vec3(-6.0, 20.0, 0.0), vec3(5.0, 3.0, 5.0), YELLOW);
+                draw::cuboid(m, vec3(6.0, 20.0, 0.0), vec3(5.0, 3.0, 5.0), YELLOW);
             } else {
                 draw::cuboid(m, Vec3::ZERO, vec3(22.0, 8.0, 8.0), RED);
                 draw::cuboid(m, Vec3::ZERO, vec3(8.0, 22.0, 8.0), RED);
