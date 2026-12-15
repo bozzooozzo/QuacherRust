@@ -24,8 +24,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Test
         run: cargo test --all-targets
-      - name: Build developer map editor
-        run: cargo build --release --bin quacher-dev
+      - name: Build game and developer map editor
+        run: cargo build --release --bin quacher --bin quacher-dev
   windows:
     name: Windows desktop
     runs-on: windows-latest

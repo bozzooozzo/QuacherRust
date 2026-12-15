@@ -5,20 +5,24 @@ Standalone desktop-only editor for creating, editing, exporting and testing Quac
 ## Build and launch
 
 \`\`\`sh
-cargo run --release --bin quacher-dev -- --new "NomeMappa"
+cargo build --release --bin quacher --bin quacher-dev
+# Linux/macOS:
+./target/release/quacher-dev --new "NomeMappa"
+# Windows:
+target\release\quacher-dev.exe --new "NomeMappa"
 \`\`\`
 
 Open an existing map file:
 
 \`\`\`sh
-cargo run --release --bin quacher-dev -- maps/custom1.map
+./target/release/quacher-dev maps/custom1.map
 \`\`\`
 
 Open a built-in map by its exact displayed name:
 
 \`\`\`sh
-cargo run --release --bin quacher-dev -- --builtin Bastione
-cargo run --release --bin quacher-dev -- --builtin "Casa (CQB)"
+./target/release/quacher-dev --builtin Bastione
+./target/release/quacher-dev --builtin "Casa (CQB)"
 \`\`\`
 
 The packaged desktop build contains both \`quacher\` and \`quacher-dev\`.
