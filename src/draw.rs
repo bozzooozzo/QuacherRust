@@ -58,7 +58,7 @@ fn custom(i: usize, m: Mat4, col: Color) -> bool {
 
 thread_local!(static TEX: std::cell::RefCell<Vec<Texture2D>> = Default::default());
 // 0 pavimento, 1 muro, 2 cassa, 3 pietra, 4..8 corazze
-const TEXTURES: [&str; 9] = ["pavimento", "muro", "cassa", "pietra", "armatura1", "armatura2", "armatura3", "armatura4", "armatura5"];
+const TEXTURES: [&str; 9] = ["pavimento_hd", "muro_hd", "cassa_hd", "pietra_hd", "armatura1_hd", "armatura2_hd", "armatura3_hd", "armatura4_hd", "armatura5_hd"];
 
 fn pattern(kind: usize, x: u32, y: u32) -> f32 {
     let noise = ((x * 37 + y * 91 + x * y * 7) % 17) as f32 / 170.0;
@@ -83,10 +83,15 @@ pub fn load_textures() {
     let list = TEXTURES.iter().enumerate().map(|(k, name)| {
         let path = format!("assets/textures/{name}.png");
         if !std::path::Path::new(&path).exists() {
-            let mut img = Image::gen_image_color(32, 32, WHITE);
-            for y in 0..32 {
-                for x in 0..32 {
-                    let v = pattern(k, x, y);
+            // Texture tile 256x256: quattro volte la risoluzione precedente,
+            // con micro-variazioni per evitare superfici piatte e ripetizioni evidenti.
+            let mut img = Image::gen_image_color(256, 256, WHITE);
+            for y in 0..256 {
+                for x in 0..256 {
+                    let base = pattern(k, x / 8, y / 8);
+                    let grain = (((x * 73 + y * 151 + x * y * 19) % 29) as f32 / 290.0) - 0.05;
+                    let fleck = if (x * 13 + y * 7) % 113 < 3 { 0.09 } else { 0.0 };
+                    let v = (base + grain + fleck).clamp(0.0, 1.0);
                     img.set_pixel(x, y, Color::new(v, v, v, 1.0));
                 }
             }
@@ -94,7 +99,7 @@ pub fn load_textures() {
         }
         let bytes = std::fs::read(&path).unwrap_or_default();
         let t = Texture2D::from_file_with_format(&bytes, Some(ImageFormat::Png));
-        t.set_filter(FilterMode::Nearest);
+        t.set_filter(FilterMode::Linear);
         t
     }).collect();
     TEX.with(|t| *t.borrow_mut() = list);
@@ -344,16 +349,33 @@ pub fn soldier(pos: Vec3, a: &Actor) {
     }
     gun(aim * Mat4::from_translation(vec3(5.0, 8.0, 14.0 - kick)), a.weapon, a.flash);
 
-    // Giunti anatomici arrotondati: interrompono la silhouette "a blocchi"
-    // e rendono più credibili spalle, gomiti, ginocchia e guanti.
+    // Volumi anatomici arrotondati sotto le piastre: spalle, bicipiti,
+    // avambracci e cosce non devono più sembrare una pila di scatole.
     let orb = |m: Mat4, p: Vec3, r: f32, c: Color| {
         draw_sphere(m.transform_point3(p), r, None, c);
     };
     for side in [-1.0f32, 1.0] {
-        orb(body, vec3(side * 10.5 * wide, 18.0, 0.0), 4.4, CHROME);
-        orb(aim, vec3(side * 11.5 * wide, 10.0, 1.0), 3.1, skin);
-        orb(aim, vec3(side * 9.0 * wide, 5.0, 10.0 - kick), 3.0, DARK);
-        orb(root, vec3(side * 5.5 * wide, 10.0, 0.0), 3.0, STEEL);
+        orb(body, vec3(side * 10.5 * wide, 18.0, 0.0), 5.2, STEEL);
+        orb(aim, vec3(side * 11.5 * wide, 10.0, 1.0), 4.0, skin);
+        orb(aim, vec3(side * 9.0 * wide, 5.0, 10.0 - kick), 3.5, DARK);
+        orb(root, vec3(side * 5.5 * wide, 10.0, 0.0), 4.0, STEEL);
+        orb(root, vec3(side * 5.5 * wide, 18.0, 0.0), 4.5, DARK);
+        // Finiture da equipaggiamento reale: giunti, fascette e placche laterali.
+        part(body, [side * 12.0 * wide, 17.0, 4.2], [2.2, 5.5, 1.1], 0.9, DARK);
+        part(aim, [side * 10.0 * wide, 7.0, 5.8 - kick], [5.8, 1.2, 1.0], 1.0, CHROME);
+    }
+    // Collo, gola protetta e volume del casco con visiera stratificata.
+    orb(body, vec3(0.0, 22.0, 0.0), 5.0, DARK);
+    part(body, [0.0, 22.0, 4.1], [8.0, 3.0, 2.0], 0.9, STEEL);
+    orb(head, vec3(0.0, 4.0, 0.0), 6.0, DARK);
+    if v != 3 && v != 4 && v != 5 {
+        part(head, [0.0, 4.0, 5.9], [9.5, 3.8, 1.2], 0.9, BLACK);
+        part(head, [0.0, 4.4, 6.65], [7.2, 1.4, 0.45], 1.0, if v == 2 { LIME } else { SKYBLUE });
+        part(head, [0.0, 2.2, 6.15], [6.8, 0.8, 0.5], 1.0, CHROME);
+        for side in [-1.0f32, 1.0] {
+            orb(head, vec3(side * 5.8, 3.8, 0.0), 2.0, STEEL);
+            part(head, [side * 5.7, 4.0, 0.0], [1.3, 3.5, 3.5], 0.8, DARK);
+        }
     }
     // Piastre toraciche, fibbia e minuteria leggibile anche a distanza media.
     part(body, [0.0, 14.0, 7.65], [5.0, 8.0, 1.0], 0.85, STEEL);
@@ -500,12 +522,16 @@ pub fn menu(ip: &str, error: &str, player_name: &str) -> Option<usize> {
 
 pub fn sky() {
     let drift = get_time() as f32 * 12.0;
+    // Nuvole stratificate e morbide: più volumi sovrapposti, meno cubi piatti.
     for i in 0..14 {
         let x = ((i as f32 * 977.0 + drift) % 7000.0) - 3500.0;
         let z = ((i * 613) % 6000) as f32 - 3000.0;
-        for (dx, dz, w) in [(0.0, 0.0, 420.0), (170.0, 60.0, 260.0), (-150.0, -50.0, 220.0)] {
-            draw_cube(vec3(x + dx, 1500.0 + (i % 3) as f32 * 90.0, z + dz), vec3(w, 36.0, w * 0.5), None, Color::new(1.0, 1.0, 1.0, 0.55));
+        let y = 1500.0 + (i % 3) as f32 * 90.0;
+        for (dx, dz, r) in [(0.0, 0.0, 180.0), (170.0, 60.0, 125.0), (-150.0, -50.0, 105.0), (35.0, 75.0, 135.0)] {
+            draw_sphere(vec3(x + dx, y, z + dz), r, None, Color::new(0.82, 0.87, 0.94, 0.22));
         }
     }
-    draw_sphere(vec3(2600.0, 2200.0, 3400.0), 220.0, None, Color::new(1.0, 0.9, 0.55, 1.0));
+    // Disco solare e alone atmosferico tenue.
+    draw_sphere(vec3(2600.0, 2200.0, 3400.0), 310.0, None, Color::new(1.0, 0.78, 0.48, 0.10));
+    draw_sphere(vec3(2600.0, 2200.0, 3400.0), 220.0, None, Color::new(1.0, 0.9, 0.68, 1.0));
 }

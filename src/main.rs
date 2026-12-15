@@ -67,7 +67,17 @@ fn draw_brush(b: &Brush, color: Color) {
     if !b.ramp {
         let texture = if b.material > 0 { (b.material - 1).min(8) } else if a.y < 0.0 { 0 } else if c.y - a.y >= 512.0 { 1 } else if c.y <= 96.0 { 2 } else { 3 };
         draw::block(a, c, color, texture);
-        draw_cube_wires((a + c) * 0.5, c - a, Color::new(0.0, 0.0, 0.0, 0.5));
+        // Bordi smussati e profili metallici discreti: danno scala e profondità
+        // a muri, coperture e piattaforme senza alterare collisioni o mappe.
+        let edge = Color::new(0.10, 0.12, 0.15, 0.72);
+        draw_cube_wires((a + c) * 0.5, c - a, edge);
+        let sx = (c.x - a.x).abs();
+        let sz = (c.z - a.z).abs();
+        if sx > 96.0 && sz > 96.0 && c.y - a.y <= 160.0 {
+            let y = c.y + 0.7;
+            draw_line_3d(vec3(a.x + 12.0, y, a.z + 12.0), vec3(c.x - 12.0, y, a.z + 12.0), Color::new(0.85, 0.62, 0.32, 0.28));
+            draw_line_3d(vec3(a.x + 12.0, y, c.z - 12.0), vec3(c.x - 12.0, y, c.z - 12.0), Color::new(0.85, 0.62, 0.32, 0.28));
+        }
         return;
     }
     let ramp_color = [BLUE, BROWN, DARKGREEN, GRAY, PURPLE, GOLD, SKYBLUE, DARKGRAY, ORANGE][b.material.min(8)];
