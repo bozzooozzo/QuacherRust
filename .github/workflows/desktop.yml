@@ -1,6 +1,7 @@
 name: Desktop build and tests
 
 on:
+  workflow_dispatch:
   pull_request:
     branches: [main]
   push:
@@ -9,6 +10,7 @@ on:
       - "Cargo.toml"
       - "Cargo.lock"
       - "src/**"
+      - "assets/**"
       - ".github/workflows/desktop.yml"
 
 jobs:
@@ -30,14 +32,14 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Test
         run: cargo test --all-targets
-      - name: Build Windows test executable
-        run: cargo build --release --bin launcher
+      - name: Build Windows executable
+        run: cargo build --release
       - name: Upload Windows test build
         uses: actions/upload-artifact@v4
         with:
           name: Quacher-Windows-test-build
           path: |
-            target/release/launcher.exe
-            assets/models/LEGGIMI.txt
+            target/release/quacher.exe
+            assets/**
           if-no-files-found: error
           retention-days: 14
