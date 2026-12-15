@@ -69,7 +69,7 @@ fn extract_vpk(path: &Path, out: &Path) -> Result<usize,String> {
                     bytes.extend_from_slice(source.get(start..end).ok_or("Entry VPK fuori dai limiti")?);
                 }
                 let filename=if ext==" " || ext==" " { name.clone() } else { format!("{name}.{ext}") };
-                let relative=if folder==" " || folder==" " || folder=="." { PathBuf::from(filename) } else { PathBuf::from(folder).join(filename) };
+                let relative=if folder==" " || folder==" " || folder=="." { PathBuf::from(filename) } else { PathBuf::from(&folder).join(filename) };
                 if relative.is_absolute() || relative.components().any(|c| matches!(c, std::path::Component::ParentDir | std::path::Component::RootDir | std::path::Component::Prefix(_))) { return Err("Percorso file non sicuro nell'indice VPK".into()); }
                 let target=out.join(relative);
                 if let Some(parent)=target.parent(){fs::create_dir_all(parent).map_err(|e|e.to_string())?;}
