@@ -54,7 +54,8 @@ fn map_text(items: &[String]) -> String {
 
 fn ray_to_plane(camera_pos: Vec3, target: Vec3, mouse: Vec2, plane_y: f32) -> Option<Vec3> {
     let forward = (target - camera_pos).normalize_or_zero();
-    let right = forward.cross(Vec3::Y).normalize_or_zero();
+    let world_up = if forward.dot(Vec3::Y).abs() > 0.98 { Vec3::Z } else { Vec3::Y };
+    let right = forward.cross(world_up).normalize_or_zero();
     let up = right.cross(forward).normalize_or_zero();
     let nx = mouse.x / screen_width() * 2.0 - 1.0;
     let ny = 1.0 - mouse.y / screen_height() * 2.0;
@@ -134,10 +135,14 @@ fn save_file(path: &Path, items: &[String]) -> Result<(), String> {
 async fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let source_path = args.iter().find(|a| !a.starts_with("--")).map(PathBuf::from);
+    let builtin_name = args.windows(2).find(|a| a[0] == "--builtin").map(|a| a[1].clone());
     let mut map_name = args.windows(2).find(|a| a[0] == "--new").map(|a| a[1].clone())
+        .or_else(|| builtin_name.clone())
         .or_else(|| source_path.as_ref().and_then(|p| p.file_stem().map(|s| s.to_string_lossy().to_string())))
         .unwrap_or_else(|| "MiaMappa".into());
-    let initial = source_path.as_ref().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_else(|| "v;".into());
+    let builtin_text = builtin_name.as_ref().and_then(|name| maps::all().into_iter().find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, text)| text));
+    let initial = source_path.as_ref().and_then(|p| std::fs::read_to_string(p).ok())
+        .or(builtin_text).unwrap_or_else(|| "v;".into());
     let mut items: Vec<String> = initial.split(';').filter(|s| !s.trim().is_empty() && s.trim() != "v")
         .map(|s| s.trim().to_string()).collect();
     if !maps::validate(&map_text(&items)) { items.clear(); }
@@ -158,7 +163,8 @@ async fn main() {
         let map_string = map_text(&items);
         let (brushes, spawns, pads) = maps::parse(&map_string);
         let mouse = mouse_position();
-        if is_mouse_button_down(MouseButton::Right) {
+        let delete_click = is_mouse_button_pressed(MouseButton::Right) && is_key_down(KeyCode::LeftShift);
+        if is_mouse_button_down(MouseButton::Right) && !is_key_down(KeyCode::LeftShift) {
             let delta = vec2(mouse.0 - last_mouse.0, mouse.1 - last_mouse.1);
             yaw -= delta.x * 0.006;
             pitch = (pitch + delta.y * 0.006).clamp(0.12, 1.48);
@@ -187,14 +193,14 @@ async fn main() {
         if is_key_pressed(KeyCode::N) { map_name = format!("{}-edit", map_name); }
 
         let camera_pos = if top_view {
-            target + vec3(0.0, distance, 0.01)
+            target + vec3(0.01, distance, 0.01)
         } else {
             target + vec3(yaw.cos() * pitch.cos(), pitch.sin(), yaw.sin() * pitch.cos()) * distance
         };
         let camera = Camera3D {
             position: camera_pos,
             target,
-            up: Vec3::Y,
+            up: if top_view { Vec3::Z } else { Vec3::Y },
             fovy: 60.0,
             projection: Projection::Perspective,
             ..Default::default()
@@ -229,7 +235,7 @@ async fn main() {
             }
         }
 
-        if inside && is_mouse_button_pressed(MouseButton::Right) && !is_mouse_button_down(MouseButton::Right) {
+        if inside && delete_click {
             // Gestione click destro singolo: rimuove il solido sotto il puntatore.
             let (x, z) = grid_at.unwrap();
             let hit = items.iter().rposition(|item| {
@@ -283,7 +289,7 @@ async fn main() {
         }
         if let Some((x, z)) = start {
             if let Some((ex, ez)) = grid_at {
-                let center = vec3((x + ex) as f32 * 16.0, base as f32 * 16.0 + height as f32 * 16.0, (z + ez) as f32 * 16.0);
+                let center = vec3((x + ex) as f32 * 16.0, base as f32 * 32.0 + height as f32 * 16.0, (z + ez) as f32 * 16.0);
                 let size = vec3(((x - ex).abs() + 1) as f32 * 32.0, height as f32 * 32.0, ((z - ez).abs() + 1) as f32 * 32.0);
                 draw_cube_wires(center, size, ORANGE);
             }
@@ -311,12 +317,12 @@ async fn main() {
         }
         draw_text(&format!("Base: {base}   Altezza: {height}"), 26.0, 474.0, 17.0, WHITE);
         draw_text("Su/Giu: altezza · PagSu/Giu: base", 26.0, 500.0, 14.0, LIGHTGRAY);
-        draw_text("Mouse destro: ruota camera", 26.0, 532.0, 14.0, LIGHTGRAY);
+        draw_text("Mouse destro: ruota · Shift+destro: elimina", 26.0, 532.0, 14.0, LIGHTGRAY);
         draw_text("WASD: sposta · Q/E: quota", 26.0, 554.0, 14.0, LIGHTGRAY);
         draw_text("Rotella: zoom · V: vista dall'alto", 26.0, 576.0, 14.0, LIGHTGRAY);
         draw_text("Ctrl+Z: annulla · Ctrl+S: salva", 26.0, 608.0, 14.0, LIGHTGRAY);
         draw_text("F5: esporta override · F6: testa", 26.0, 630.0, 14.0, LIGHTGRAY);
-        draw_text("N: cambia suffisso nome", 26.0, 652.0, 14.0, LIGHTGRAY);
+        draw_text("N: cambia suffisso · --builtin Nome", 26.0, 652.0, 14.0, LIGHTGRAY);
         draw_text("Coordinate .map: 1 cella = 32u", 26.0, 684.0, 14.0, LIGHTGRAY);
         if get_time() < status_until || status_until == 0.0 {
             draw_text(&status, 330.0, screen_height() - 22.0, 17.0, GREEN);
