@@ -123,6 +123,7 @@ async fn main() {
     let mut weapon = 6usize;
     let mut loadout_open = false;
     let mut dragging_slot: Option<usize> = None;
+    let mut dragging_weapon: Option<usize> = None;
 
     let mut set = ui::Settings::load();
     #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
@@ -838,9 +839,30 @@ async fn main() {
                     let x = 100.0 + (i % 3) as f32 * 330.0;
                     let y = 215.0 + (i / 3) as f32 * 78.0;
                     let selected = weapon_loadout.contains(&i);
+                    if is_mouse_button_pressed(MouseButton::Left) && mx >= x && mx <= x + 300.0 && my >= y && my <= y + 54.0 {
+                        dragging_weapon = Some(i);
+                    }
                     if ui::button(&format!("{}{}", if selected { "✓  " } else { "＋  " }, info.0), x, y, 300.0) {
                         if let Some(slot) = weapon_loadout.iter().position(|&v| v == i) { weapon_slot = slot; weapon = i; }
                         else if weapon_loadout.len() < 3 { weapon_loadout.push(i); weapon_slot = weapon_loadout.len() - 1; weapon = i; }
+                    }
+                }
+                if is_mouse_button_released(MouseButton::Left) {
+                    if let Some(id) = dragging_weapon.take() {
+                        if let Some(to) = (0..3).find(|slot| {
+                            let x = 100.0 + *slot as f32 * 250.0;
+                            mx >= x && mx <= x + 220.0 && my >= 125.0 && my <= 189.0
+                        }) {
+                            if let Some(from) = weapon_loadout.iter().position(|&v| v == id) {
+                                if from < weapon_loadout.len() && to < weapon_loadout.len() { weapon_loadout.swap(from, to); }
+                            } else if weapon_loadout.len() < 3 {
+                                weapon_loadout.insert(to.min(weapon_loadout.len()), id);
+                            }
+                            if !weapon_loadout.is_empty() {
+                                weapon_slot = to.min(weapon_loadout.len() - 1);
+                                weapon = weapon_loadout[weapon_slot];
+                            }
+                        }
                     }
                 }
                 if ui::button("Rimuovi arma attiva", 100.0, screen_height() - 105.0, 250.0) && weapon_loadout.len() > 1 {
@@ -849,7 +871,7 @@ async fn main() {
                     weapon = weapon_loadout[weapon_slot];
                 }
                 if ui::button("Conferma e torna al gioco", screen_width() - 410.0, screen_height() - 105.0, 300.0) {
-                    loadout_open = false; dragging_slot = None; grabbed = true; grab(true);
+                    loadout_open = false; dragging_slot = None; dragging_weapon = None; grabbed = true; grab(true);
                 }
                 draw_text(&format!("Selezionate: {} / 3 · Tasti 1, 2, 3 per cambiare", weapon_loadout.len()), 100.0, screen_height() - 35.0, 20.0, LIGHTGRAY);
             } else if pause_settings && profile.open {
