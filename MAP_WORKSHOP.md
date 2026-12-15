@@ -46,20 +46,20 @@ The packaged desktop build contains both \`quacher\` and \`quacher-dev\`.
 
 ## Source VPK/BSP compatibility
 
-The standalone `vpk2quacher` utility has two stages. First extract a Source VPK archive:
+The standalone `vpk2quacher` utility accepts a Source VPK archive directly. It extracts the archive and automatically converts every supported `.bsp` it finds:
 
 ```sh
 ./target/release/vpk2quacher pak01_dir.vpk extracted_assets
 ```
 
-Then convert a BSP found in the extracted tree into a Quacher `.map` blockout:
+The generated `.map` files are placed in `extracted_assets/quacher_maps/`. You can also convert a single BSP manually:
 
 ```sh
 ./target/release/vpk2quacher extracted_assets/maps/de_dust2.bsp maps/dev/de_dust2.map
 ./target/release/quacher-dev maps/dev/de_dust2.map
 ```
 
-On Windows use `target\\release\\vpk2quacher.exe` and Windows paths. The importer validates VPK v1/v2 archives, extracts their entries (including numbered companion archives), and reads Source BSP headers, vertex bounds and common player-start entities. BSP conversion is intentionally conservative: it creates a playable perimeter/floor blockout and preserves recognized spawn locations. It does **not** reconstruct original brush CSG, detailed face geometry, displacement surfaces, lighting, models, materials or game-specific entities. Those require a richer BSP-to-brush reconstruction and asset/material pipeline; extracted assets remain available for future mapping. `.vpk` itself is an archive, not a map format; `.bsp` is the compiled map inside it.
+On Windows use `target\\release\\vpk2quacher.exe` and Windows paths. The importer validates VPK v1/v2 archives, extracts their entries (including numbered companion archives), searches the extracted tree for BSP maps, and reads Source BSP headers, vertex bounds and common player-start entities. BSP conversion is intentionally conservative: it creates a playable perimeter/floor blockout and preserves recognized spawn locations. It does **not** reconstruct original brush CSG, detailed face geometry, displacement surfaces, lighting, models, materials or game-specific entities. Those require a richer BSP-to-brush reconstruction and asset/material pipeline; extracted assets remain available for future mapping. `.vpk` itself is an archive, not a map format; `.bsp` is the compiled map inside it.
 
 ## Export and replacement
 
