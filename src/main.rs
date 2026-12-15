@@ -157,6 +157,7 @@ async fn main() {
     let (mut last_seq, mut marker, mut notice, mut voting) = (0u32, (0.0f64, false), (0.0f64, String::new()), false);
     let mut end_vote_opened = false;
     let mut damage_flash = 0.0f32;
+    let mut render_debug = false;
     let mut last_handicap_seen: Option<usize> = None;
     let mut handicap_banner_until = 0.0f64;
 
@@ -199,6 +200,7 @@ async fn main() {
         let (pad_start_edge, pad_up_edge, pad_down_edge, pad_confirm_edge, pad_weapon_edge, pad_loadout_edge) = (false, false, false, false, false, false);
         ui::begin_ui_frame(pad_up_edge, pad_down_edge, pad_confirm_edge);
         let alt_enter = (is_key_down(KeyCode::LeftAlt) || is_key_down(KeyCode::RightAlt)) && is_key_pressed(KeyCode::Enter);
+        if is_key_pressed(KeyCode::F10) { render_debug = !render_debug; }
         if is_key_pressed(KeyCode::F11) || alt_enter {
             set.toggle_fullscreen();
         }
@@ -624,6 +626,15 @@ async fn main() {
             draw::viewmodel(eye, yaw, pitch, weapon, a.flash, a.walk, a.amp * (1.0 - a.air), raise);
         }
         set_default_camera();
+        if render_debug {
+            let player_present = s.world.actors.iter().any(|a| a.id == my_id);
+            draw_rectangle(12.0, 12.0, 430.0, 112.0, Color::new(0.0, 0.0, 0.0, 0.82));
+            draw_rectangle_lines(12.0, 12.0, 430.0, 112.0, 2.0, GOLD);
+            draw_text("RENDER DEBUG (F10 per chiudere)", 24.0, 36.0, 18.0, GOLD);
+            draw_text(&format!("MAPPA: {} brush   ATTORI: {}", s.world.map.len(), s.world.actors.len()), 24.0, 60.0, 17.0, WHITE);
+            draw_text(&format!("GIOCATORE: {}   ID: {}   LOBBY: {}", if player_present { "OK" } else { "ASSENTE" }, my_id, s.world.lobby), 24.0, 83.0, 17.0, WHITE);
+            draw_text(&format!("CAMERA: {:.0}, {:.0}, {:.0}   FPS: {}", eye.x, eye.y, eye.z, get_fps()), 24.0, 106.0, 16.0, LIGHTGRAY);
+        }
         let matrix = world_camera.matrix();
         for a in s.world.actors.iter().filter(|a| a.id != my_id && a.hp > 0) {
             let head = a.seen + vec3(0.0, 72.0, 0.0);
