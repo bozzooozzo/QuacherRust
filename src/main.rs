@@ -144,7 +144,7 @@ async fn main() {
     let mut editor: Option<ui::Editor> = None;
     let (mut settings_open, mut picking) = (false, None::<Mode>);
     let (mut level, mut limit, mut minutes) = (2usize, 20i32, 10i32);
-    let mut fill_bots = true;
+    let mut bot_count = 3usize;
     let mut draft_mode = false;
     let mut draft_sent = false;
     let mut upnp = None;
@@ -227,7 +227,7 @@ async fn main() {
                     let col = |i: usize| 30.0 + i as f32 * (w + 13.0);
                     ui::panel(18.0, y - 22.0, screen_width() - 36.0, 84.0);
                     if mode == Mode::Deathmatch && ui::button(&format!("Bot: {}", LEVELS[level].0), col(0), y, w) { level = (level + 1) % 5; }
-                    if mode == Mode::Host && ui::button(&format!("Bot extra: {}", if fill_bots { "sì" } else { "no" }), col(0), y, w) { fill_bots = !fill_bots; }
+                    if mode == Mode::Host && ui::button(&format!("Bot: {bot_count}"), col(0), y, w) { bot_count = (bot_count + 1) % 7; }
                     if mode == Mode::Host && ui::button(if draft_mode { "Map Draft" } else { "Tutti contro tutti" }, col(1), y, w) { draft_mode = !draft_mode; }
                     if mode == Mode::Host && draft_mode { draw_text("Map Draft: ognuno invia la propria mappa Custom 1.", 30.0, y - 34.0, 20.0, GOLD); }
                     if ui::button(&format!("Kill: {limit}"), col(2), y, w) {
@@ -243,7 +243,7 @@ async fn main() {
                     let filtered: Vec<_> = list.iter().filter(|m| maps::category(&m.0) == category).collect();
                     let names: Vec<String> = filtered.iter().map(|m| m.0.clone()).collect();
                     if let Some((_, text)) = ui::grid(&names, 145.0).and_then(|i| filtered.get(i)) {
-                        let server = if mode == Mode::Host { net::Server::new().map(|mut server| { server.set_host_name(&profile.name); server.fill_bots = fill_bots; server.draft_mode = draft_mode; if draft_mode { let own = std::fs::read_to_string("maps/custom1.map").unwrap_or_default(); server.set_host_draft(if own.trim().is_empty() { text } else { &own }); } Some(server) }) } else { Ok(None) };
+                        let server = if mode == Mode::Host { net::Server::new().map(|mut server| { server.set_host_name(&profile.name); server.bot_count = bot_count; server.draft_mode = draft_mode; if draft_mode { let own = std::fs::read_to_string("maps/custom1.map").unwrap_or_default(); server.set_host_draft(if own.trim().is_empty() { text } else { &own }); } Some(server) }) } else { Ok(None) };
                         match server {
                             Ok(server) => {
                                 if server.is_some() {
