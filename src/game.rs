@@ -566,7 +566,7 @@ impl World {
             self.over += TICK;
             self.shots.clear();
             self.actors.iter_mut().for_each(|a| (a.flash, a.fire, a.alt) = (0.0, false, false));
-            if self.over > 5.0 {
+            if self.over > 30.0 {
                 self.over = 0.0;
                 self.actors.iter_mut().for_each(|a| a.frags = 0);
                 let text = self.text.clone();
