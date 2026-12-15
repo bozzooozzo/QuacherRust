@@ -1,0 +1,241 @@
+# Quacher Graphics Pipeline — Technical Design
+
+Status: design baseline, not yet implemented.
+Target branch: `feature/pc-multiplayer-gameplay`
+Primary platform: Windows desktop. Linux secondary; macOS later. Android gameplay/source is out of scope for this graphics-tooling track.
+
+## 1. Visual direction
+
+- Visual target: realistic.
+- Gameplay camera: first person.
+- First production priority: characters, especially the first-person arms/hands, weapon presentation, and readable remote-player silhouettes.
+- Quality target: a coherent, polished indie FPS, not a AAA renderer. Stable frame pacing and readable combat take priority over expensive effects.
+
+## 2. Current renderer audit
+
+The current game is a Rust + Macroquad 0.4.16 application. Rendering is primarily immediate-mode calls in `src/main.rs` and `src/draw.rs`.
+
+### Character and weapon rendering
+- Remote players and menu characters are drawn by `draw::soldier`.
+- The current soldier is assembled procedurally from cuboids, spheres and repeated armor pieces. Eight visual variants are selected from actor IDs.
+- The first-person weapon is drawn by `draw::viewmodel`; the weapon and gloves are currently mostly cuboids.
+- `draw::animate` derives a small set of procedural values from position deltas: walk phase, movement amplitude, lean, airborne, landing, hurt and death.
+- There is no skeletal rig, skinning, animation clip system, animation blending, or animated first-person arm rig yet.
+
+### Existing model and texture pipeline
+- `assets/models/*.obj` are loaded by a small custom OBJ parser.
+- The parser currently reads positions and polygon faces only, triangulates faces, flips X, and caps geometry at 20,000 triangles.
+- It discards UVs, normals, material assignments, object hierarchy, skeletons and animation data.
+- The current custom mesh path applies a simple directional brightness term and a flat tint.
+- The current texture loader manages nine named texture slots. If a corresponding `*_hd.png` is missing it generates a 256x256 procedural grayscale tile; it then loads that single texture. This is not a PBR material system.
+- Existing OBJ templates in `assets/models/templates/` are blockout starting points, not final character assets.
+
+### Main technical constraints
+- The current Macroquad `Vertex`/ `Mesh` path does not expose joint-index and joint-weight vertex attributes for a conventional GPU skeletal skinning pipeline.
+- The current game camera and render loop are intertwined with gameplay and UI. New rendering should be introduced behind a narrow renderer API rather than rewriting the game loop.
+- The current actor animation values are useful gameplay signals, but they are not a substitute for animation clips and a character animation state machine.
+
+## 3. Proposed runtime asset standard
+
+Use **glTF 2.0** as the canonical interchange/runtime asset format for new character and weapon assets.
+
+Why:
+- Blender can author and export glTF 2.0.
+- It carries mesh primitives, hierarchy, transforms, UVs, normals, tangents, PBR material parameters, textures, skins, joints, inverse bind matrices and animation clips.
+- It is an open, well-supported format and avoids inventing a proprietary model container too early.
+
+Suggested project layout:
+
+```text
+assets/
+  characters/
+    operator_a/
+      character.gltf
+      character.bin
+      textures/
+      quacher.asset.json
+  viewmodels/
+    arms/
+      arms.gltf
+    weapons/
+      weapon_<id>.gltf
+  animations/
+    operator_a/
+      locomotion.gltf
+      combat.gltf
+  materials/
+    material_library/
+  thumbnails/
+```
+
+The `.gltf` may alternatively be a self-contained `.glb`; the asset manifest must record the chosen file and dependencies. Keep source files and runtime-ready assets distinct where practical.
+
+### Material target
+Implement glTF metallic-roughness PBR first:
+- base color factor/texture;
+- metallic and roughness factors/texture;
+- normal map;
+- occlusion;
+- emissive factor/texture;
+- alpha mode/cutoff where needed.
+
+Do not promise full HDR, global illumination, subsurface scattering or cinematic post-processing in the first renderer pass. Start with a dependable directional/key light, ambient fill, tone mapping/gamma correctness, normal mapping and a small number of controlled lights.
+
+## 4. Rendering architecture
+
+Keep Macroquad as the window/input/audio/game framework for this phase. Do not migrate the entire game engine.
+
+Introduce a renderer boundary in stages:
+- `render::assets`: asset manifest, glTF loading, validation and resource cache.
+- `render::material`: material definitions and GPU texture/shader resources.
+- `render::mesh`: static mesh upload and draw submission.
+- `render::skinning`: skeleton pose evaluation and skinning.
+- `render::animation`: clip sampling, looping, transitions and layered masks.
+- `render::character`: character instance, pose, material overrides and LOD selection.
+- `render::viewmodel`: first-person arms and weapon presentation, isolated from world characters.
+
+Macroquad custom materials/shaders can be used for the initial PBR material path. For skeletal rendering, run a small technical spike before committing to the final implementation:
+1. Confirm the exact Macroquad/miniquad custom-pipeline hooks available in the pinned dependency.
+2. Prototype one skinned mesh with a two-bone animation.
+3. Prefer GPU skinning using a custom vertex layout/pipeline if feasible.
+4. If Macroquad's standard mesh path blocks the required vertex attributes, use a narrowly scoped miniquad pipeline for skinned meshes only. Do not fork or replace the entire engine.
+5. CPU skinning may be used as a correctness prototype, not assumed to be the final path for multiple animated players.
+
+The renderer must support static meshes even if a model has no skeleton, and must fail gracefully to a placeholder if an asset is missing or invalid.
+
+## 5. Animation model
+
+Use glTF clips as the source of authored skeletal motion. The game owns a semantic state machine that chooses and blends clips.
+
+Initial character states:
+- idle;
+- walk/run (with speed-based blend);
+- jump start, airborne, land;
+- aim/weapon-ready;
+- fire/recoil;
+- reload;
+- weapon switch;
+- hit reaction;
+- death.
+
+Separate animation layers where useful:
+- locomotion base layer;
+- upper-body aim/fire/reload layer;
+- additive recoil/hit layer;
+- optional facial/secondary motion later.
+
+Remote players must be animated from replicated movement/state without requiring a full animation stream every frame. Networked gameplay state remains authoritative; animation is presentation-only and interpolates smoothly between snapshots. Do not add large per-frame skeletal pose payloads to P2P networking.
+
+First-person presentation is its own rig:
+- arms/hands and weapon share a stable camera-relative coordinate space;
+- aim offsets and recoil are layered over locomotion sway;
+- reload and weapon-switch clips are authored and previewed independently;
+- first-person meshes use a dedicated FOV/depth treatment so they do not clip into world geometry.
+
+## 6. Developer tools
+
+Both tools are desktop-only developer applications in the same Quacher repository and branch. They are not included in public game release packages. Map Workshop remains part of the same developer toolchain.
+
+### Quacher Asset Studio
+Purpose: inspect, validate, organize and preview assets using the same runtime importer/material code as the game.
+
+First useful version:
+- asset browser with folders, search and thumbnails;
+- drag/drop or file-picker import for GLB/GLTF and textures;
+- 3D preview viewport with orbit/pan/zoom and reference lighting;
+- material inspector for base color, metallic, roughness, normal, occlusion and emissive;
+- mesh/skeleton/clip inventory;
+- validation panel for missing textures, invalid scales, missing normals/UVs and triangle counts;
+- preview presets: neutral studio, outdoor daylight and indoor combat lighting;
+- save a small `quacher.asset.json` manifest without rewriting the source model.
+
+It is an asset review/configuration tool, not a replacement for Blender's mesh modelling, sculpting or UV authoring.
+
+### Quacher Animation Studio
+Purpose: preview and tune the animation data that Quacher actually plays.
+
+First useful version:
+- load a character GLB/GLTF and show its skeleton;
+- timeline with clip selection, play/pause, scrub and playback speed;
+- show clip duration, sample rate, loop setting and root-motion metadata;
+- preview locomotion, aim, reload, fire, hit and death clips;
+- blend two clips and inspect transitions;
+- edit Quacher-side state-machine settings (blend duration, speed thresholds, layer masks, additive recoil amount);
+- save settings to a versioned animation/controller manifest, without destructively rewriting the source glTF.
+
+Blender remains the authoring tool for rigging and detailed keyframe animation. The Quacher editor is the game-specific preview and tuning environment. This gives us a practical editor without attempting to recreate Blender.
+
+### Shared preview/runtime rule
+Both tools must load assets through the same importer, material definitions and skeleton/animation code used by the game. A model that looks correct only in the editor but fails in the game is not accepted.
+
+## 7. Character-first production plan
+
+### Phase A — Renderer feasibility spike
+- Add a minimal glTF loader experiment on the development branch.
+- Load one test mesh with UVs, normals and one PBR material.
+- Display it in a standalone preview window.
+- Verify shader/material support on Windows and Linux.
+- Prototype a two-bone skinned character and one looping animation.
+- Measure frame time and memory before expanding scope.
+
+Exit criteria: one textured static glTF asset and one skinned animated glTF asset render correctly in the game-compatible renderer path.
+
+### Phase B — First character
+- Create one high-quality operator character in Blender.
+- Establish scale, origin, forward axis, skeleton naming and export settings.
+- Build a neutral body/gear material set and team-color customization through material parameters, not vertex tint alone.
+- Add a first-person arms/hand model that matches the character's gear.
+- Keep a simple fallback model until the new asset passes validation.
+
+Exit criteria: remote character is recognizable and animated; first-person arms and hands render without clipping; missing assets do not crash the game.
+
+### Phase C — Animation system
+- Implement clip sampling and skeleton pose evaluation.
+- Add idle and locomotion blend first.
+- Add jump/land, aim and fire/recoil.
+- Add reload and weapon-switch clips.
+- Add hit/death reactions.
+- Drive remote character animation from interpolated movement and replicated action events.
+
+Exit criteria: transitions are smooth, deterministic enough for multiplayer presentation, and do not change gameplay physics or hitboxes.
+
+### Phase D — Both developer editors
+- Build Asset Studio on the shared renderer/importer.
+- Build Animation Studio on the same skeleton/clip runtime.
+- Add round-trip validation and sample projects.
+- Keep editor binaries out of public release packaging.
+
+### Phase E — Expand content and quality
+- Replace the remaining character variants using a shared rig and modular gear.
+- Upgrade weapon viewmodels and world weapon models.
+- Add environment materials and props after the character pipeline is stable.
+- Add LODs, frustum culling, texture compression and quality presets based on profiling.
+
+## 8. Performance and quality safeguards
+
+- Target a stable 60 FPS baseline on ordinary Windows gaming hardware; offer scalable quality settings rather than forcing expensive effects.
+- Use texture atlases/material batching only where they simplify draw submission and do not damage material quality.
+- Add frustum culling and distance-based LOD before filling maps with high-poly props.
+- Avoid allocating mesh buffers and texture resources every frame.
+- Keep first-person arms, world characters and environment on separately configurable quality paths.
+- Add a render-debug overlay for draw calls, visible meshes, triangle counts, texture memory, animation count and frame time.
+- Compare Windows and Linux results; do not make Android part of this desktop graphics rollout.
+
+## 9. Explicit non-goals for the first iteration
+
+- Replacing Macroquad with Unreal, Unity, Bevy or another full engine.
+- Building a Blender-scale modelling/sculpting application.
+- Full real-time global illumination, ray tracing or photorealistic cinematic effects.
+- Changing gameplay collision geometry, hitboxes, weapon balance or P2P protocol as part of the first graphics spike.
+- Shipping developer editors in the public Quacher installer/release.
+
+## 10. Immediate next engineering task
+
+Before implementing either editor, create the renderer feasibility spike:
+1. inspect pinned Macroquad/miniquad shader and buffer APIs;
+2. add a minimal glTF import test asset and loader;
+3. render a textured static mesh in a standalone developer preview;
+4. render a two-bone skinned test character with one animation;
+5. record Windows build/runtime results and Linux compatibility.
+
+This avoids building two editor interfaces on top of a renderer that cannot yet display the assets they are meant to manage.
