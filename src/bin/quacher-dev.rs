@@ -402,26 +402,26 @@ async fn main() {
             draw_text(label, 34.0, y, 17.0, if active { GOLD } else { WHITE });
         }
         draw_text("7: oggetto · P: cambia prefab", 26.0, 306.0, 14.0, GOLD);
-        draw_text(&format!("Prefab: {}", PREFABS[prefab_kind]), 26.0, 326.0, 16.0, WHITE);
-        draw_text("MATERIALI · M per scorrere", 26.0, 350.0, 17.0, SKYBLUE);
+        draw_text(&format!("Prefab: {}", PREFABS[prefab_kind]), 26.0, 365.0, 16.0, WHITE);
+        draw_text("MATERIALI · M per scorrere", 26.0, 390.0, 17.0, SKYBLUE);
         for i in 0..MATERIALS.len() {
             let x = 26.0 + (i % 3) as f32 * 88.0;
-            let y = 366.0 + (i / 3) as f32 * 36.0;
+            let y = 406.0 + (i / 3) as f32 * 36.0;
             draw_rectangle(x, y, 22.0, 22.0, COLORS[i]);
             draw_rectangle_lines(x, y, 22.0, 22.0, 1.0, WHITE);
             draw_text(&format!("{}{}", i + 1, if i == material { ">" } else { "" }), x + 28.0, y + 17.0, 15.0, WHITE);
         }
-        draw_text(&format!("Base: {base}   Altezza: {height}"), 26.0, 490.0, 17.0, WHITE);
-        draw_text("Su/Giu: altezza · PagSu/Giu: base", 26.0, 500.0, 14.0, LIGHTGRAY);
-        draw_text("Seleziona: 6 · IJKL: sposta · Backspace: elimina", 26.0, 520.0, 13.0, LIGHTGRAY);
-        draw_text("M: materiale · altezza/base su oggetto selezionato", 26.0, 542.0, 12.0, LIGHTGRAY);
-        draw_text("Mouse destro: ruota · Shift+destro: elimina", 26.0, 580.0, 14.0, LIGHTGRAY);
-        draw_text("WASD: sposta · Q/E: quota", 26.0, 602.0, 14.0, LIGHTGRAY);
-        draw_text("Rotella: zoom · V: vista dall'alto", 26.0, 624.0, 14.0, LIGHTGRAY);
-        draw_text("Ctrl+Z: annulla · Ctrl+S: salva", 26.0, 646.0, 14.0, LIGHTGRAY);
-        draw_text("F5: esporta override · F6: testa", 26.0, 668.0, 14.0, LIGHTGRAY);
-        draw_text("N: cambia suffisso · --builtin Nome", 26.0, 690.0, 14.0, LIGHTGRAY);
-        draw_text("Coordinate .map: 1 cella = 32u", 26.0, 712.0, 14.0, LIGHTGRAY);
+        draw_text(&format!("Base: {base}   Altezza: {height}"), 26.0, 520.0, 17.0, WHITE);
+        draw_text("Su/Giu: altezza · PagSu/Giu: base", 26.0, 546.0, 14.0, LIGHTGRAY);
+        draw_text("Seleziona: 6 · IJKL: sposta · Backspace: elimina", 26.0, 566.0, 13.0, LIGHTGRAY);
+        draw_text("M: materiale · altezza/base su oggetto selezionato", 26.0, 588.0, 12.0, LIGHTGRAY);
+        draw_text("Mouse destro: ruota · Shift+destro: elimina", 26.0, 626.0, 14.0, LIGHTGRAY);
+        draw_text("WASD: sposta · Q/E: quota", 26.0, 648.0, 14.0, LIGHTGRAY);
+        draw_text("Rotella: zoom · V: vista dall'alto", 26.0, 670.0, 14.0, LIGHTGRAY);
+        draw_text("Ctrl+Z: annulla · Ctrl+S: salva", 26.0, 692.0, 14.0, LIGHTGRAY);
+        draw_text("F5: esporta override · F6: testa", 26.0, 714.0, 14.0, LIGHTGRAY);
+        draw_text("N: cambia suffisso · --builtin Nome", 26.0, 736.0, 14.0, LIGHTGRAY);
+        draw_text("Coordinate .map: 1 cella = 32u", 26.0, 758.0, 14.0, LIGHTGRAY);
         if get_time() < status_until || status_until == 0.0 {
             draw_text(&status, 330.0, screen_height() - 22.0, 17.0, GREEN);
         }
