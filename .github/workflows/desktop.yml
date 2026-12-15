@@ -34,12 +34,16 @@ jobs:
         run: cargo test --all-targets
       - name: Build Windows executable
         run: cargo build --release
+      - name: Package Windows build
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item target/release/quacher.exe dist/quacher.exe
+          Copy-Item assets dist/assets -Recurse
       - name: Upload Windows test build
         uses: actions/upload-artifact@v4
         with:
           name: Quacher-Windows-test-build
-          path: |
-            target/release/quacher.exe
-            assets/**
+          path: dist/**
           if-no-files-found: error
           retention-days: 14
