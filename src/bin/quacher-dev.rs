@@ -261,7 +261,9 @@ async fn main() {
         };
         let world_at = ray_to_plane(camera_pos, target, vec2(mouse.0, mouse.1), base as f32 * 32.0);
         let grid_at = world_at.map(|p| (grid_coord(p.x), grid_coord(p.z)));
-        let inside = grid_at.map(|(x, z)| x.abs() <= 224 && z.abs() <= 224).unwrap_or(false);
+        // La sidebar è una zona UI: non deve piazzare blocchi quando si cliccano
+        // le etichette dei tool o dei materiali.
+        let inside = mouse.0 > 320.0 && grid_at.map(|(x, z)| x.abs() <= 224 && z.abs() <= 224).unwrap_or(false);
 
         if inside && is_mouse_button_pressed(MouseButton::Left) {
             let at = grid_at.unwrap();
