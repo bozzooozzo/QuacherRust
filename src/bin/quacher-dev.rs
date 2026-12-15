@@ -142,7 +142,9 @@ async fn main() {
         }
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let source_path = args.iter().find(|a| !a.starts_with("--")).map(PathBuf::from);
+    let source_path = args.iter().enumerate().find(|(i, a)| {
+        !a.starts_with("--") && !args.get(i.saturating_sub(1)).is_some_and(|p| p == "--builtin" || p == "--new")
+    }).map(|(_, a)| PathBuf::from(a));
     let builtin_name = args.windows(2).find(|a| a[0] == "--builtin").map(|a| a[1].clone());
     let mut map_name = args.windows(2).find(|a| a[0] == "--new").map(|a| a[1].clone())
         .or_else(|| builtin_name.clone())
