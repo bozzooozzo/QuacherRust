@@ -25,7 +25,7 @@ jobs:
       - name: Test
         run: cargo test --all-targets
       - name: Build game and developer map editor
-        run: cargo build --release --bin quacher --bin quacher-dev
+        run: cargo build --release --bin quacher --bin quacher-dev --bin vpk2quacher
   windows:
     name: Windows desktop
     runs-on: windows-latest
@@ -37,13 +37,14 @@ jobs:
       - name: Build Windows executables
         run: |
           cargo build --release --bin quacher
-          cargo build --release --bin quacher-dev
+          cargo build --release --bin quacher-dev --bin vpk2quacher
       - name: Package Windows build
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           Copy-Item target/release/quacher.exe dist/quacher.exe
           Copy-Item target/release/quacher-dev.exe dist/quacher-dev.exe
+          Copy-Item target/release/vpk2quacher.exe dist/vpk2quacher.exe
           Copy-Item assets dist/assets -Recurse
       - name: Upload Windows test build
         uses: actions/upload-artifact@v4
