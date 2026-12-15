@@ -12,6 +12,8 @@ permissions:
 
 jobs:
   android:
+    # The private developer-workshop branch is desktop-only.
+    if: github.event_name != 'pull_request' || github.head_ref != 'feature/pc-multiplayer-gameplay'
     name: Build Android (ARM64)
     runs-on: ubuntu-latest
     steps:
