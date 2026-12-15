@@ -1,268 +1,383 @@
-# Quacher Graphics Pipeline — Technical Design
+# Quacher Graphics Architecture and Bevy Migration Plan
 
-Status: design baseline, not yet implemented.
+Status: **Bevy selected; architecture and migration plan approved for implementation planning. No engine migration has been performed yet.**
 Target branch: `feature/pc-multiplayer-gameplay`
-Primary platform: Windows desktop. Linux secondary; macOS later. Android gameplay/source is out of scope for this graphics-tooling track.
+Primary platform: Windows desktop. Linux is the secondary validation platform; macOS is a later target. Android gameplay/source is explicitly outside this migration.
+Decision: **Bevy, with performance and stable frame pacing as the top priority.**
 
-## 1. Visual direction
+## 1. Product and rendering goals
 
-- Visual target: realistic.
-- Gameplay camera: first person.
-- First production priority: characters, especially the first-person arms/hands, weapon presentation, and readable remote-player silhouettes.
-- Quality target: a coherent, polished indie FPS, not a AAA renderer. Stable frame pacing and readable combat take priority over expensive effects.
+- Game: realistic first-person shooter.
+- First visual production priority: player characters, first-person arms/hands and weapon presentation.
+- Next priorities: readable and detailed combat spaces, props, weapon world models, lighting and atmosphere.
+- Performance is a feature: prefer predictable frame times, sensible draw submission and scalable settings over costly effects.
+- Baseline target: stable 60 FPS on ordinary gaming PCs, with higher frame-rate options on stronger hardware. Establish actual reference hardware and budgets through profiling rather than promising a universal minimum specification.
+- The target is a polished, coherent indie FPS. Do not pursue expensive AAA effects before the core pipeline is measured and stable.
 
-## 2. Current renderer audit
+## 2. Engine decision
 
-The current game is a Rust + Macroquad 0.4.16 application. Rendering is primarily immediate-mode calls in `src/main.rs` and `src/draw.rs`.
+### Selected engine: Bevy
 
-### Character and weapon rendering
-- Remote players and menu characters are drawn by `draw::soldier`.
-- The current soldier is assembled procedurally from cuboids, spheres and repeated armor pieces. Eight visual variants are selected from actor IDs.
-- The first-person weapon is drawn by `draw::viewmodel`; the weapon and gloves are currently mostly cuboids.
-- `draw::animate` derives a small set of procedural values from position deltas: walk phase, movement amplitude, lean, airborne, landing, hurt and death.
-- There is no skeletal rig, skinning, animation clip system, animation blending, or animated first-person arm rig yet.
+Bevy is the chosen runtime engine because it is Rust-native, ECS-oriented, cross-platform and provides a modern 3D rendering and asset pipeline. It gives Quacher a coherent foundation for glTF assets, skeletal animation, materials, scene management, rendering and editor previews without maintaining a custom renderer on top of Macroquad.
 
-### Existing model and texture pipeline
-- `assets/models/*.obj` are loaded by a small custom OBJ parser.
-- The parser currently reads positions and polygon faces only, triangulates faces, flips X, and caps geometry at 20,000 triangles.
-- It discards UVs, normals, material assignments, object hierarchy, skeletons and animation data.
-- The current custom mesh path applies a simple directional brightness term and a flat tint.
-- The current texture loader manages nine named texture slots. If a corresponding `*_hd.png` is missing it generates a 256x256 procedural grayscale tile; it then loads that single texture. This is not a PBR material system.
-- Existing OBJ templates in `assets/models/templates/` are blockout starting points, not final character assets.
+The engine decision is not a claim that Bevy automatically guarantees better performance. Performance must be measured in Quacher's real scenes on Windows and Linux.
 
-### Main technical constraints
-- Macroquad 0.4.16 exposes a fixed vertex layout (`position`, `texcoord`, `color0`, `normal`); its `normal` field is a `Vec4` and can carry custom shader data, but the stock layout does not provide dedicated joint-index and joint-weight attributes while also preserving vertex normals and color. Packing skin data into the spare channels is a constrained compromise, not a robust full-quality character path. A dedicated miniquad vertex layout/pipeline is the likely production solution; a CPU-skinning prototype can validate animation first.
-- The current game camera and render loop are intertwined with gameplay and UI. New rendering should be introduced behind a narrow renderer API rather than rewriting the game loop.
-- The current actor animation values are useful gameplay signals, but they are not a substitute for animation clips and a character animation state machine.
+### Why not keep Macroquad
 
-## 3. Proposed runtime asset standard
+The current renderer is heavily procedural and immediate-mode. Its custom OBJ parser drops UVs, normals, materials, hierarchy, skeletons and animation data. The fixed standard mesh vertex layout also makes a robust production skinning path awkward. Continuing would mean building and maintaining increasingly large pieces of a renderer and asset pipeline ourselves.
 
-Use **glTF 2.0** as the canonical interchange/runtime asset format for new character and weapon assets.
+### Why not Godot or Unreal
 
-Why:
-- Blender can author and export glTF 2.0.
-- It carries mesh primitives, hierarchy, transforms, UVs, normals, tangents, PBR material parameters, textures, skins, joints, inverse bind matrices and animation clips.
-- It is an open, well-supported format and avoids inventing a proprietary model container too early.
+- Godot would provide a strong editor, but would introduce a different primary engine workflow and a Rust integration boundary.
+- Unreal offers a mature high-end rendering stack, but would require a major language, build and project workflow change.
+- Bevy keeps the project in Rust and gives direct control over performance-sensitive systems.
 
-Suggested project layout:
+### Version policy
+
+Do not blindly select a version from an old tutorial. During the first spike, select the current stable Bevy release that works with the project's pinned Rust toolchain and required desktop targets. Pin the exact Bevy version and commit the lockfile. Avoid floating dependency versions in release builds.
+
+## 3. Current project baseline and migration boundary
+
+The current game is a Rust + Macroquad 0.4.16 application. Rendering and much of the frame loop are in `src/main.rs` and `src/draw.rs`.
+
+Current rendering limitations:
+- Characters and menu soldiers are assembled from procedural cuboids, spheres and repeated armor pieces.
+- First-person weapons and gloves are primarily procedural geometry.
+- `draw::animate` derives a limited set of procedural motion values; there is no skeletal rig, skinning, animation clip system or animation blending.
+- `assets/models/*.obj` are read by a custom parser that keeps positions and faces only.
+- Existing texture slots and generated grayscale tiles are not a PBR material system.
+- Gameplay, camera, UI and rendering are intertwined in the Macroquad loop.
+
+Keep the following existing gameplay modules as domain logic during the early migration wherever practical:
+- `game`: gameplay rules, actors, weapons and match state;
+- `physics`: movement and collision rules;
+- `net` and `room`: existing P2P/session and room logic;
+- `maps`: current map parsing, validation and compatibility;
+- `ui`: settings/profile data and UI logic, to be adapted to the new presentation layer.
+
+Do not rewrite gameplay rules just to fit Bevy. First define clean boundaries and adapters. The existing custom `game::World` is domain state; it must not be confused with Bevy's ECS `World`.
+
+The old Macroquad executable remains the known-good fallback until the Bevy vertical slice builds and passes acceptance checks. Do not delete the old renderer or replace the default executable at the start of the migration.
+
+## 4. Target runtime architecture
+
+Use Bevy as the desktop game runtime and rendering engine. The architecture is split into domain logic, engine integration, presentation and tools.
+
+### Proposed Rust module layout
+
+Names are a target organization, not a requirement to move every file in one commit:
+
+```text
+src/
+  main.rs                    # legacy entry point during transition
+  bin/
+    quacher_bevy.rs          # Bevy runtime entry point during migration
+    quacher_dev.rs           # one private developer application
+  core/
+    game/                    # gameplay rules and domain state
+    physics/                 # movement, collision and queries
+    net/                     # P2P transport/protocol
+    room/                    # room/session lifecycle
+    maps/                    # map schema, parser and validation
+  engine/
+    app.rs                   # Bevy App and plugin composition
+    schedule.rs              # fixed/update/render schedule boundaries
+    input/                   # keyboard, mouse and controller adapters
+    camera/                  # FPS camera and viewmodel camera
+    world/                   # map/prop entity spawning
+    character/               # character entities and presentation
+    weapon/                  # world weapons and viewmodels
+    animation/                # animation state and clip transitions
+    audio/                    # spatial audio adapters
+    network/                  # bridge from core net state to ECS
+    ui/                       # game menus, HUD and in-game overlays
+    diagnostics/              # performance counters and debug overlays
+  render/
+    materials/                # material conventions and quality settings
+    effects/                  # restrained, scalable visual effects
+  devstudio/
+    project/                  # project and asset database
+    map/                      # integrated Map workspace
+    assets/                   # asset browser/import/validation
+    materials/                # material inspector
+    characters/               # character preview/configuration
+    animations/               # clip and state-machine preview
+```
+
+The migration can preserve current source paths until each subsystem is ready. This layout is the intended separation, not a mandate for a large mechanical file move.
+
+### Bevy plugin boundaries
+
+Compose the application from small plugins with explicit responsibilities:
+- `QuacherCorePlugin`: gameplay/domain adapters and shared resources.
+- `QuacherInputPlugin`: keyboard, mouse and controller mapping.
+- `QuacherWorldPlugin`: maps, static geometry, props and spawn points.
+- `QuacherCharacterPlugin`: player entities, appearance and animation state.
+- `QuacherWeaponPlugin`: world weapons, first-person arms and weapon presentation.
+- `QuacherCameraPlugin`: FPS camera, viewmodel camera and camera effects.
+- `QuacherNetworkPlugin`: session lifecycle, snapshot ingestion and interpolation.
+- `QuacherAudioPlugin`: spatial sound and audio events.
+- `QuacherUiPlugin`: menus, HUD, pause, voting and results.
+- `QuacherDiagnosticsPlugin`: frame timing, entity/mesh counts and render diagnostics.
+
+Keep plugins independently testable. Avoid a single giant startup/update system and avoid putting gameplay rules inside render systems.
+
+### Simulation and scheduling
+
+- Keep authoritative gameplay simulation on a fixed timestep.
+- Keep render presentation on Bevy's frame/update schedule and interpolate between simulation states.
+- Network snapshots update domain/network state; presentation systems interpolate visual transforms between snapshots.
+- Do not let animation frame rate alter hit detection, weapon balance, movement or network authority.
+- Preserve the existing P2P protocol initially. Do not send skeletal bone transforms every frame; replicate compact gameplay/action state and derive animation locally.
+- Establish explicit ordering for input collection, simulation, network processing, transform presentation, animation and UI.
+
+## 5. Rendering strategy: performance first
+
+### Rendering baseline
+
+Use Bevy's supported 3D rendering path and standard material pipeline first. Prefer built-in engine features over custom render passes until profiling demonstrates a concrete need.
+
+Initial capabilities:
+- glTF 2.0 / GLB model import;
+- metallic-roughness PBR materials;
+- directional/key lighting and controlled ambient fill;
+- shadow quality tiers;
+- normal, occlusion and emissive maps where useful;
+- skeletal animation and clip blending;
+- frustum culling and distance-based LOD;
+- configurable render resolution and quality settings.
+
+Do not put ray tracing, real-time global illumination, expensive volumetrics, cinematic depth of field or high-cost screen-space effects on the critical path. They are not requirements for the first playable renderer.
+
+### Performance rules
+
+1. **Profile before optimizing.** Record CPU frame time, GPU frame time where available, frame-time percentiles, draw calls, visible entities, triangle counts, texture memory and animation count.
+2. **No per-frame asset creation.** Load/cache meshes, materials, textures and animation data; reuse handles.
+3. **Batch by material and mesh where appropriate.** Avoid premature custom batching if Bevy's render pipeline already handles the workload efficiently.
+4. **Cull early.** Use frustum culling, visibility ranges and LOD for environment props and characters.
+5. **Budget characters explicitly.** Use shared meshes/materials, modular gear, sensible bone counts and animation LOD. Avoid unique material instances for every player.
+6. **Separate first-person rendering.** Viewmodels use a dedicated camera/layer and quality settings; they must not force world geometry to use the viewmodel FOV or clipping behavior.
+7. **Scale quality gracefully.** Low/medium/high presets control shadows, render scale, effects, texture quality and LOD distances.
+8. **Avoid uncontrolled physics/render coupling.** Render interpolation must not modify collision transforms or authoritative simulation.
+9. **Test representative maps.** Empty test scenes are not sufficient; include a combat scene with cover, props, multiple characters and weapon effects.
+10. **Protect multiplayer performance.** Animation and visual effects must remain presentation-only and must not inflate P2P payloads.
+
+### Initial profiling acceptance targets
+
+Treat these as project goals to validate and refine, not claims about current performance:
+- stable 60 FPS target on the agreed baseline PC in a representative combat scene;
+- no recurring frame-time spikes caused by asset loading or per-frame allocations;
+- no unbounded growth in GPU resources during map changes or repeated matches;
+- quality presets produce measurable GPU/CPU cost differences;
+- multiplayer with several visible animated players remains within the same frame-time budget.
+
+Record the test machine, resolution, quality preset, scene and player count with every benchmark.
+
+## 6. Asset and character pipeline
+
+### Canonical asset format
+
+Use **glTF 2.0**, preferably GLB for self-contained runtime assets, as the canonical interchange format for new characters, weapons and props. Keep editable source files (such as Blender projects) separate from runtime exports.
+
+Suggested layout:
 
 ```text
 assets/
   characters/
     operator_a/
-      character.gltf
-      character.bin
-      textures/
+      operator_a.glb
       quacher.asset.json
+      source/
   viewmodels/
     arms/
-      arms.gltf
+      arms.glb
     weapons/
-      weapon_<id>.gltf
-  animations/
-    operator_a/
-      locomotion.gltf
-      combat.gltf
+      weapon_<id>.glb
+  weapons/
+    world/
+  environments/
+  props/
   materials/
-    material_library/
+  animations/
   thumbnails/
 ```
 
-The `.gltf` may alternatively be a self-contained `.glb`; the asset manifest must record the chosen file and dependencies. Keep source files and runtime-ready assets distinct where practical.
+### Material conventions
 
-### Material target
-Implement glTF metallic-roughness PBR first:
-- base color factor/texture;
-- metallic and roughness factors/texture;
-- normal map;
-- occlusion;
-- emissive factor/texture;
-- alpha mode/cutoff where needed.
+Start with glTF metallic-roughness PBR:
+- base color;
+- metallic/roughness;
+- normal;
+- ambient occlusion;
+- emissive;
+- alpha mode/cutoff when required.
 
-Do not promise full HDR, global illumination, subsurface scattering or cinematic post-processing in the first renderer pass. Start with a dependable directional/key light, ambient fill, tone mapping/gamma correctness, normal mapping and a small number of controlled lights.
+Define consistent texture resolution, color-space rules, naming, scale, forward axis, origin and attachment-point conventions. Validate imported assets rather than silently accepting missing maps or incorrect scale.
 
-## 4. Rendering architecture
+### Character-first pilot
 
-Keep Macroquad as the window/input/audio/game framework for this phase. Do not migrate the entire game engine.
+Build one complete operator before creating a large character roster:
+- realistic tactical body and modular equipment;
+- shared skeleton and clear bone naming;
+- suitable remote-player mesh and first-person arms;
+- material set with team/variant parameters;
+- attachment points for weapons and equipment;
+- idle, walk/run, jump/land, aim, fire/recoil, reload, hit and death clips.
 
-Introduce a renderer boundary in stages:
-- `render::assets`: asset manifest, glTF loading, validation and resource cache.
-- `render::material`: material definitions and GPU texture/shader resources.
-- `render::mesh`: static mesh upload and draw submission.
-- `render::skinning`: skeleton pose evaluation and skinning.
-- `render::animation`: clip sampling, looping, transitions and layered masks.
-- `render::character`: character instance, pose, material overrides and LOD selection.
-- `render::viewmodel`: first-person arms and weapon presentation, isolated from world characters.
+The first-person arms should be a dedicated viewmodel asset/rig and not simply the full remote character scaled in front of the camera.
 
-Macroquad 0.4.16 supports custom materials/shaders and custom uniforms/textures, so the first PBR material path can remain inside Macroquad. Its standard material pipeline uses the fixed vertex layout described above. For skeletal rendering, run a small technical spike before committing to the final implementation:
-1. Confirm the exact Macroquad/miniquad custom-pipeline hooks available in the pinned dependency.
-2. Prototype one skinned mesh with a two-bone animation.
-3. Prefer GPU skinning using a custom vertex layout/pipeline if feasible.
-4. If Macroquad's standard mesh path blocks the required vertex attributes, use a narrowly scoped miniquad pipeline for skinned meshes only. Do not fork or replace the entire engine.
-5. CPU skinning may be used as a correctness prototype, not assumed to be the final path for multiple animated players.
+### Animation state
 
-The renderer must support static meshes even if a model has no skeleton, and must fail gracefully to a placeholder if an asset is missing or invalid.
+Use authored glTF clips with a Quacher-side semantic state machine:
+- locomotion base layer with speed blending;
+- upper-body aim/fire/reload layer where the rig supports it;
+- additive recoil and hit reaction;
+- jump/airborne/land and death transitions.
 
-## 5. Animation model
+Remote player animation is derived from interpolated movement and compact action events. Do not replicate full bone poses per frame.
 
-Use glTF clips as the source of authored skeletal motion. The game owns a semantic state machine that chooses and blends clips.
+## 7. Camera, world and UI
 
-Initial character states:
-- idle;
-- walk/run (with speed-based blend);
-- jump start, airborne, land;
-- aim/weapon-ready;
-- fire/recoil;
-- reload;
-- weapon switch;
-- hit reaction;
-- death.
+- World camera: FPS perspective, configurable FOV, stable mouse/controller look and no coupling to viewmodel projection.
+- Viewmodel camera: independent FOV/depth behavior, weapon/arms layer and separate clipping configuration.
+- World: static map geometry should be combined/organized by material and spatial region where appropriate; dynamic props and players remain separate entities.
+- UI: menus, HUD, pause, voting and end-of-match screens are migrated after the basic world and camera vertical slice. Keep UI logic separate from rendering and input adapters.
+- Preserve current map data and collision behavior during the renderer migration. Visual meshes must not silently change gameplay collision or hitboxes.
 
-Separate animation layers where useful:
-- locomotion base layer;
-- upper-body aim/fire/reload layer;
-- additive recoil/hit layer;
-- optional facial/secondary motion later.
+## 8. Quacher Dev Studio — one private desktop application
 
-Remote players must be animated from replicated movement/state without requiring a full animation stream every frame. Networked gameplay state remains authoritative; animation is presentation-only and interpolates smoothly between snapshots. Do not add large per-frame skeletal pose payloads to P2P networking.
+All developer tools remain in one desktop application called **Quacher Dev Studio**. Do not create separate Asset Studio, Animation Studio or Map Workshop executables.
 
-First-person presentation is its own rig:
-- arms/hands and weapon share a stable camera-relative coordinate space;
-- aim offsets and recoil are layered over locomotion sway;
-- reload and weapon-switch clips are authored and previewed independently;
-- first-person meshes use a dedicated FOV/depth treatment so they do not clip into world geometry.
+The application remains in the same repository and development branch. It is not included in public game release packages. The game runtime and private developer application are separate build/package targets.
 
-## 6. Unified developer environment
+Workspaces:
+- **Map**: existing Map Workshop functionality, extended with asset prefabs and shared materials.
+- **Assets**: browser, import, thumbnails, metadata and validation.
+- **Materials**: PBR material preview and parameter editing.
+- **Characters**: character, skeleton, attachment and equipment preview.
+- **Animations**: timeline, clip playback, scrubbing, blending and state-machine tuning.
 
-All developer editing tools are one desktop application: **Quacher Dev Studio**. Do not create separate Asset Studio, Animation Studio or Map Workshop executables. They are workspaces inside the same application, sharing one project session, asset database, preview renderer, file browser, undo/redo infrastructure and settings.
+Shared application shell:
+- one project browser and asset database;
+- one viewport and preview scene;
+- contextual inspector;
+- shared file browser, undo/redo, save and recovery;
+- diagnostics/output panel and asset dependency tracking.
 
-The application remains in the same Quacher repository and development branch. It is not included in public game release packages. The game remains a separate runtime executable. Map Workshop is integrated as a first-class workspace, not a separate product or repository.
+The editor must use the same Bevy asset loading, material definitions, skeleton/animation code and rendering settings as the game. A material or character that only looks correct in the editor is not accepted.
 
-### Main application layout
+Blender remains the tool for mesh modelling, sculpting, UVs, rigging and detailed animation authoring. Dev Studio is for game-specific import, configuration, preview and validation.
 
-- One project launcher and project browser.
-- One main window with a left asset/project panel, central viewport, contextual inspector and bottom timeline/output panel.
-- Workspace tabs: **Map**, **Assets**, **Materials**, **Characters**, **Animations**.
-- Context-sensitive inspector; selected map brush, mesh, material, skeleton or animation clip exposes the relevant properties.
-- Shared viewport controls where possible: orbit, pan, zoom, focus selection, grid and camera presets.
-- Shared undo/redo, save, autosave/recovery, validation messages and asset dependency tracking.
-- Workspace-specific tools appear contextually; do not overload every workspace with every control.
+The existing Map Workshop must be integrated as the Map workspace, not discarded or split into a separate project. Preserve the current map format and compatibility; new asset references require safe fallbacks.
 
-### Map workspace — integrate existing Map Workshop
+## 9. Migration plan — incremental, reversible
 
-- Preserve current map editing, brush creation, ramps, spawns, boosters, prefabs, snapping, undo, save/export and in-game test workflow.
-- Extend map editing to assign materials from the shared material library and place reusable asset prefabs.
-- Provide object preview and transform controls without breaking the existing .map format or automatic-bounds behavior.
-- Keep existing maps compatible; new asset references must have safe fallbacks if a referenced asset is unavailable.
-- The map editor is a workspace in Quacher Dev Studio, not a separate binary or separate project.
+### Stage 0 — Baseline and dependency spike
 
-### Assets and Materials workspaces
+- Keep the current Macroquad game runnable.
+- Record baseline build/test status and representative CPU/GPU frame times.
+- Select and pin a stable Bevy release compatible with the project's Rust toolchain and Windows/Linux targets.
+- Add a minimal Bevy desktop executable as a separate binary; do not replace the default game binary yet.
+- Verify window creation, input, asset loading and a simple 3D scene on Windows and Linux.
 
-Purpose: inspect, validate, organize and preview runtime assets using the same importer/material code as the game.
+Exit criteria: both legacy and Bevy binaries compile; the Bevy binary opens a scene on both desktop targets; dependency versions are locked.
 
-First useful version:
-- asset browser with folders, search and thumbnails;
-- import GLB/GLTF and textures;
-- shared 3D preview viewport with orbit/pan/zoom and reference lighting;
-- material inspector for base color, metallic, roughness, normal, occlusion and emissive;
-- mesh/skeleton/clip inventory and dependency view;
-- validation for missing textures, invalid scales, missing normals/UVs and triangle counts;
-- preview presets: neutral studio, outdoor daylight and indoor combat lighting;
-- save a small quacher.asset.json manifest without destructively rewriting source models;
-- material library shared by characters, weapons, props and maps.
+### Stage 1 — Rendering vertical slice
 
-It is an asset review/configuration tool, not a replacement for Blender's mesh modelling, sculpting or UV authoring.
+- Load one static GLB with UVs, normals and PBR textures.
+- Add a directional light, shadows and a simple environment.
+- Load one skinned test character and play one looping animation.
+- Add a basic FPS camera and separate viewmodel camera.
+- Add a repeatable benchmark scene and diagnostics.
 
-### Characters and Animations workspaces
+Exit criteria: static and skinned GLB assets render correctly; animation is stable; no gameplay/network code has been rewritten; performance measurements are recorded.
 
-Purpose: preview and tune the character assets and animation data that Quacher actually plays.
+### Stage 2 — Core gameplay bridge
 
-First useful version:
-- load a character GLB/GLTF and show its skeleton;
-- inspect mesh parts, materials, attachment points and first-person arms;
-- timeline with clip selection, play/pause, scrub and playback speed;
-- show clip duration, loop setting and root-motion metadata;
-- preview locomotion, aim, reload, fire, hit and death clips;
-- blend two clips and inspect transitions;
-- edit Quacher-side state-machine settings (blend duration, speed thresholds, layer masks, additive recoil amount);
-- save settings to a versioned animation/controller manifest, without destructively rewriting the source glTF.
+- Adapt existing map parser and domain data to spawn Bevy world entities.
+- Bridge existing movement/collision and gameplay state into Bevy schedules without changing gameplay semantics.
+- Add local player input, FPS camera and one test weapon.
+- Preserve existing P2P protocol and connect remote snapshots to presentation entities.
+- Add a comparison test for movement/collision and map loading against the legacy build.
 
-Blender remains the authoring tool for rigging, modelling and detailed keyframe animation. Quacher Dev Studio is the game-specific environment for importing, configuring, previewing and validating the result.
+Exit criteria: a minimal playable practice scene works in Bevy; local movement, collision, camera and a remote test actor work; the legacy build remains available.
 
-### Shared preview/runtime rule
+### Stage 3 — Character and weapon production slice
 
-Every workspace must use the same asset importer, material definitions and skeleton/animation code as the game. A model or material that looks correct only in the editor but fails in the game is not accepted. The Map workspace must preview the same materials and placeable assets that the runtime loads.
-## 7. Character-first production plan
+- Import the first complete tactical operator.
+- Implement locomotion and basic action animation.
+- Add first-person arms and one production-quality weapon viewmodel.
+- Add world character LOD and shared materials.
+- Profile one player and a representative multiplayer-sized group.
 
-### Phase A — Renderer feasibility spike
-- Add a minimal glTF loader experiment on the development branch.
-- Load one test mesh with UVs, normals and one PBR material.
-- Display it in a standalone preview window.
-- Verify shader/material support on Windows and Linux.
-- Prototype a two-bone skinned character and one looping animation.
-- Measure frame time and memory before expanding scope.
+Exit criteria: character-first visual target is met at the agreed performance budget; missing/invalid assets fall back safely.
 
-Exit criteria: one textured static glTF asset and one skinned animated glTF asset render correctly in the game-compatible renderer path.
+### Stage 4 — Full game systems
 
-### Phase B — First character
-- Create one high-quality operator character in Blender.
-- Establish scale, origin, forward axis, skeleton naming and export settings.
-- Build a neutral body/gear material set and team-color customization through material parameters, not vertex tint alone.
-- Add a first-person arms/hand model that matches the character's gear.
-- Keep a simple fallback model until the new asset passes validation.
+Migrate in controlled groups:
+1. map/world rendering and environment props;
+2. weapons, projectiles and visual effects;
+3. audio and spatial sound;
+4. menus, HUD, pause, voting and results;
+5. multiplayer room/session integration and match lifecycle;
+6. settings, profiles and persistence.
 
-Exit criteria: remote character is recognizable and animated; first-person arms and hands render without clipping; missing assets do not crash the game.
+At each step, preserve behavior and add a regression check before removing the legacy equivalent.
 
-### Phase C — Animation system
-- Implement clip sampling and skeleton pose evaluation.
-- Add idle and locomotion blend first.
-- Add jump/land, aim and fire/recoil.
-- Add reload and weapon-switch clips.
-- Add hit/death reactions.
-- Drive remote character animation from interpolated movement and replicated action events.
+Exit criteria: the Bevy runtime supports the existing core game modes and desktop multiplayer workflows, with no known regression in the agreed acceptance suite.
 
-Exit criteria: transitions are smooth, deterministic enough for multiplayer presentation, and do not change gameplay physics or hitboxes.
+### Stage 5 — Unified Dev Studio
 
-### Phase D — Unified Quacher Dev Studio
-- Integrate the existing Map Workshop as the Map workspace in the single application.
-- Add shared project browser, viewport, inspector, asset library and save/undo infrastructure.
-- Add Assets and Materials workspaces on the shared renderer/importer.
-- Add Characters and Animations workspaces on the same skeleton/clip runtime.
-- Add cross-workspace workflows: assign a material to a character, save it to the library, then use it on a map prop.
-- Add round-trip validation and sample projects.
-- Keep the single developer application out of public game release packaging.
+- Build the single private desktop Dev Studio on Bevy.
+- Integrate the existing Map Workshop as its Map workspace.
+- Add Assets and Materials, then Characters and Animations.
+- Share importer, preview renderer, asset database and validation with the runtime.
+- Keep editor binaries and editor-only assets out of public release packaging.
 
-### Phase E — Expand content and quality
-- Replace the remaining character variants using a shared rig and modular gear.
-- Upgrade weapon viewmodels and world weapon models.
-- Add environment materials and props after the character pipeline is stable.
-- Add LODs, frustum culling, texture compression and quality presets based on profiling.
+Exit criteria: all required workspaces are in one application; map editing/export and asset preview work; public game packages contain no Dev Studio executable or private editor content.
 
-## 8. Performance and quality safeguards
+### Stage 6 — Cutover and legacy retirement
 
-- Target a stable 60 FPS baseline on ordinary Windows gaming hardware; offer scalable quality settings rather than forcing expensive effects.
-- Use texture atlases/material batching only where they simplify draw submission and do not damage material quality.
-- Add frustum culling and distance-based LOD before filling maps with high-poly props.
-- Avoid allocating mesh buffers and texture resources every frame.
-- Keep first-person arms, world characters and environment on separately configurable quality paths.
-- Add a render-debug overlay for draw calls, visible meshes, triangle counts, texture memory, animation count and frame time.
-- Compare Windows and Linux results; do not make Android part of this desktop graphics rollout.
+Only after all acceptance criteria pass:
+- make the Bevy runtime the default desktop game;
+- verify clean Windows and Linux release builds;
+- verify maps, settings, multiplayer and asset packaging;
+- retain a tagged legacy fallback until the new release is validated;
+- remove Macroquad only after no required runtime/editor target depends on it.
 
-## 9. Explicit non-goals for the first iteration
+No merge to the stable branch, public release or legacy deletion is implied by this plan. Those require separate approval.
 
-- Replacing Macroquad with Unreal, Unity, Bevy or another full engine.
-- Building a Blender-scale modelling/sculpting application.
-- Full real-time global illumination, ray tracing or photorealistic cinematic effects.
-- Changing gameplay collision geometry, hitboxes, weapon balance or P2P protocol as part of the first graphics spike.
-- Shipping developer editors in the public Quacher installer/release.
+## 10. Regression and acceptance checklist
 
-## 10. Immediate next engineering task
+Every migration milestone must check:
+- Windows build and launch;
+- Linux build and launch;
+- map loading and existing map compatibility;
+- collision, movement and hitbox behavior;
+- weapon switching, firing, reload and effects;
+- FPS camera, mouse capture and controller input;
+- pause/menu/HUD/results flow;
+- P2P host/join and remote player interpolation;
+- no editor executable or private workspace content in public packages;
+- frame-time and memory comparison against the baseline.
 
-Before implementing the unified developer application beyond the existing Map Workshop, create the renderer feasibility spike:
-1. inspect pinned Macroquad/miniquad shader and buffer APIs;
-2. add a minimal glTF import test asset and loader;
-3. render a textured static mesh in a standalone developer preview;
-4. render a two-bone skinned test character with one animation;
-5. record Windows build/runtime results and Linux compatibility.
+## 11. Explicit non-goals for the first Bevy milestone
 
-This avoids building editor workspaces on top of a renderer that cannot yet display the assets they are meant to manage.
+- Rewriting the P2P protocol.
+- Rebalancing weapons or changing gameplay rules.
+- Changing map collision geometry as a side effect of visual upgrades.
+- Shipping Android as part of this desktop migration.
+- Building a Blender replacement.
+- Ray tracing, full real-time global illumination or cinematic effects.
+- Releasing Dev Studio or the Map Workshop to the public game distribution.
+
+## 12. Immediate next engineering task
+
+Implement **Stage 0 only**:
+1. confirm current branch CI baseline;
+2. choose and pin a compatible stable Bevy version;
+3. add a separate Bevy desktop binary and minimal app plugin;
+4. build and launch-check on Windows and Linux;
+5. keep Macroquad as the existing default until the vertical slice passes.
+
+Do not begin a broad gameplay rewrite or replace the current game executable in the same change.
