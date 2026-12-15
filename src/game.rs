@@ -50,7 +50,7 @@ pub struct Actor {
     pub last_hp: i32,
     pub jumping: bool,
     pub armor: i32,
-    pub ammo: [i32; 9],
+    pub ammo: [i32; 10],
     pub alt: bool,
     pub shield: bool, // invincibile finché non si muove o spara
     pub home: Vec3,
@@ -98,7 +98,7 @@ pub fn look(yaw: f32, pitch: f32) -> Vec3 {
 }
 
 /// (nome, ricarica, danno, proiettili, dispersione, velocità; 0 = istantaneo)
-pub const WEAPONS: [(&str, f32, i32, u32, f32, f32); 9] = [
+pub const WEAPONS: [(&str, f32, i32, u32, f32, f32); 10] = [
     ("Piccozza", 0.5, 30, 1, 0.0, 0.0),
     ("Schioppo", 0.5, 4, 6, 0.04, 0.0),
     ("Doppia canna", 0.7, 4, 14, 0.09, 0.0),
@@ -108,8 +108,9 @@ pub const WEAPONS: [(&str, f32, i32, u32, f32, f32); 9] = [
     ("Lanciarazzi", 0.8, 110, 1, 0.0, 1000.0),
     ("Folgoratore", 0.1, 30, 1, 0.0, 0.0),
     ("Ray-Gun", 0.0, 2, 1, 0.0, 0.0),
+    ("Fucile di precisione", 1.15, 50, 1, 0.0, 0.0),
 ];
-pub const BOOST: usize = 9;
+pub const BOOST: usize = 10;
 /// (nome, rotazione, probabilità di sparo, errore di mira, danno)
 pub const LEVELS: [(&str, f32, f32, f32, f32); 5] = [("Semplice", 1.5, 0.02, 0.12, 0.2), ("Facile", 2.5, 0.04, 0.07, 0.3),
     ("Normale", 4.0, 0.1, 0.04, 0.45), ("Difficile", 8.0, 0.25, 0.015, 0.7), ("Impossibile", 60.0, 1.0, 0.0, 1.0)];
@@ -274,13 +275,13 @@ impl World {
             let near = |a: &&mut Actor| {
                 if a.hp <= 0 || a.body.pos.distance(item.pos) >= 40.0 { return false; }
                 if item.ammo {
-                    [64, 56, 240, 200, 24, 24, 200, 200].iter().enumerate().any(|(i, max)| a.ammo[i + 1] < *max)
+                    [64, 56, 240, 200, 24, 24, 200, 200, 40].iter().enumerate().any(|(i, max)| a.ammo[i + 1] < *max)
                 } else if item.shield { a.armor < 100 } else { a.hp < 100 }
             };
             if let Some(a) = self.actors.iter_mut().find(near) {
                 if item.ammo {
-                    for (i, (ammo, amount)) in a.ammo[1..].iter_mut().zip([16, 14, 60, 50, 6, 6, 50, 50]).enumerate() {
-                        *ammo = (*ammo + amount).min([64, 56, 240, 200, 24, 24, 200, 200][i]);
+                    for (i, (ammo, amount)) in a.ammo[1..].iter_mut().zip([16, 14, 60, 50, 6, 6, 50, 50, 10]).enumerate() {
+                        *ammo = (*ammo + amount).min([64, 56, 240, 200, 24, 24, 200, 200, 40][i]);
                     }
                     item.wait = 30.0;
                 } else if item.shield {
@@ -352,8 +353,8 @@ impl World {
         a.body = Player { pos: chosen, auto_hop: a.body.auto_hop, ..Default::default() };
         a.hp = 100;
         a.armor = 0;
-        a.weapon = if a.bot { [1, 2, 3, 6][gen_range(0, 4)] } else { 6 };
-        a.ammo = [999, 32, 28, 120, 100, 12, 12, 100, 100];
+        a.weapon = if a.bot { [1, 2, 3, 6, 9][gen_range(0, 5)] } else { 6 };
+        a.ammo = [999, 32, 28, 120, 100, 12, 12, 100, 100, 20];
         a.spawn += 1;
         a.shield = !target;
         a.home = a.body.pos;
@@ -561,7 +562,17 @@ impl World {
             let dir = look(yaw + gen_range(-spread, spread), pitch + gen_range(-spread, spread) * 0.6);
             if let (f, Some(j), _) = self.ray(from, from + dir * range, owner) {
                 if self.actors[j].hp > 0 {
-                    self.hurt(j, owner, damage as f32, Vec3::ZERO, Some(from + dir * range * f));
+                    let impact = from + dir * range * f;
+                    if w == 9 {
+                        // 50 HP fissi al corpo, ignorando l'armatura; headshot letale.
+                        let armor = self.actors[j].armor;
+                        self.actors[j].armor = 0;
+                        let headshot = impact.y - self.actors[j].body.pos.y >= 44.0;
+                        self.hurt(j, owner, if headshot { 1000.0 } else { 50.0 }, Vec3::ZERO, Some(impact));
+                        self.actors[j].armor = armor;
+                    } else {
+                        self.hurt(j, owner, damage as f32, Vec3::ZERO, Some(impact));
+                    }
                 }
             }
         }
@@ -999,7 +1010,7 @@ mod map_tests {
         let item = w.items.iter().position(|item| item.ammo).expect("pickup munizioni");
         let pos = w.items[item].pos;
         w.actors[0].body.pos = pos;
-        w.actors[0].ammo = [999, 0, 0, 0, 0, 0, 0, 0, 0];
+        w.actors[0].ammo = [999, 0, 0, 0, 0, 0, 0, 0, 0, 0];
         w.start = 0.0;
         w.tick(&Input::default());
         assert!(w.actors[0].ammo[1..].iter().any(|&ammo| ammo > 0));
@@ -1067,5 +1078,44 @@ mod exact_kill_target_tests {
         let killer = w.actors.iter().find(|a| a.id == 0).unwrap();
         assert_eq!(killer.frags, w.limit, "il punteggio non deve salire oltre il target");
         assert_eq!(killer.kills, w.limit as u32, "la scoreboard non deve mostrare una kill extra");
+    }
+}
+
+
+#[cfg(test)]
+mod sniper_tests {
+    use super::*;
+
+    #[test]
+    fn cecchino_uccide_con_headshot_e_con_due_colpi_al_corpo() {
+        let mut w = World::new(Mode::Host);
+        w.map.clear();
+        w.start = 0.0;
+        w.actors[0].body.pos = vec3(0.0, 0.0, 0.0);
+        w.actors[0].yaw = 0.0;
+        w.actors[0].weapon = 9;
+        w.actors[0].ammo[9] = 5;
+        w.actors[0].shield = false;
+
+        let body_target = w.add(false);
+        let body_i = w.actors.iter().position(|a| a.id == body_target).unwrap();
+        w.actors[body_i].body.pos = vec3(220.0, 0.0, 0.0);
+        w.actors[body_i].shield = false;
+        w.actors[body_i].armor = 100;
+        w.actors[0].pitch = -0.073;
+        w.shoot(0);
+        assert_eq!(w.actors[body_i].hp, 50, "il primo colpo al corpo deve togliere 50 HP");
+        assert_eq!(w.actors[body_i].armor, 100, "il colpo al corpo non deve consumare armatura");
+        w.shoot(0);
+        assert!(w.actors[body_i].hp <= 0, "il secondo colpo al corpo deve essere letale");
+
+        let head_target = w.add(false);
+        let head_i = w.actors.iter().position(|a| a.id == head_target).unwrap();
+        w.actors[head_i].body.pos = vec3(220.0, 0.0, 0.0);
+        w.actors[head_i].shield = false;
+        w.actors[head_i].armor = 100;
+        w.actors[0].pitch = 0.0;
+        w.shoot(0);
+        assert!(w.actors[head_i].hp <= 0, "il colpo alla testa deve uccidere immediatamente");
     }
 }

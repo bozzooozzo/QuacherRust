@@ -3,7 +3,7 @@ use crate::game::{look, Actor};
 use macroquad::prelude::*;
 
 static MODELS: std::sync::OnceLock<Vec<Vec<[Vec3; 3]>>> = std::sync::OnceLock::new();
-const NAMES: [&str; 10] = ["soldato", "arma1", "arma2", "arma3", "arma4", "arma5", "arma6", "arma7", "arma8", "arma9"];
+const NAMES: [&str; 11] = ["soldato", "arma1", "arma2", "arma3", "arma4", "arma5", "arma6", "arma7", "arma8", "arma9", "arma10"];
 
 /// Legge solo vertici e facce di un file OBJ.
 fn parse_obj(text: &str) -> Vec<[Vec3; 3]> {
@@ -380,6 +380,24 @@ fn gun(m: Mat4, w: usize, flash: f32) {
                     b(side * 2.0, 0.5, 14.5, 1.0, 1.0, 2.0, SKYBLUE);
                 }
             }
+            return;
+        }
+        // FUCILE DI PRECISIONE: calcio, otturatore, canna lunga e ottica telescopica.
+        9 => {
+            b(0.0, -0.2, -7.0, 4.8, 4.0, 8.0, BROWN);
+            b(0.0, 0.0, -1.0, 4.2, 4.2, 8.0, DARK);
+            b(0.0, 0.0, 3.5, 3.2, 3.0, 7.0, STEEL);
+            barrel(0.0, 0.4, 5.0, 1.35, 18.0, CHROME);
+            b(0.0, 2.0, -0.2, 1.1, 1.1, 9.0, BLACK);
+            b(0.0, 3.2, 1.5, 2.0, 1.0, 5.0, DARK);
+            b(0.0, 4.3, 1.5, 1.4, 1.4, 4.0, CHROME);
+            b(0.0, 4.3, 1.5, 0.8, 0.8, 3.0, BLACK);
+            b(0.0, 4.3, 1.5, 0.3, 0.3, 2.0, SKYBLUE);
+            b(0.0, -3.4, -2.0, 3.0, 4.5, 4.0, BROWN);
+            b(0.0, -1.7, 5.5, 3.2, 1.2, 3.0, DARK);
+            b(0.0, 1.7, -4.5, 2.2, 0.8, 3.0, CHROME);
+            for z in [-6.0, -3.0, 0.0, 3.0, 6.0, 9.0, 12.0, 15.0] { b(0.0, 0.0, z, 2.0, 0.22, 0.32, DARK); }
+            bolt(-2.2, 0.5, -2.0, CHROME); bolt(2.2, 0.5, -2.0, CHROME);
             return;
         }
         // RAY-GUN: pistola aliena compatta, camera energetica e ugello luminoso.

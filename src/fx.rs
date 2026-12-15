@@ -106,18 +106,18 @@ fn synth(secs: f32, f0: f32, f1: f32, noise: f32, cut: f32, notes: &[f32]) -> Ve
     w
 }
 
-// indici dei suoni (0..8 = armi)
-pub const BOOM_S: usize = 9;
-pub const JUMP: usize = 10;
-pub const HIT: usize = 11;
-pub const HEAD: usize = 12;
-pub const KILL: usize = 13;
-pub const HURT: usize = 14;
+// indici dei suoni (0..9 = armi)
+pub const BOOM_S: usize = 10;
+pub const JUMP: usize = 11;
+pub const HIT: usize = 12;
+pub const HEAD: usize = 13;
+pub const KILL: usize = 14;
+pub const HURT: usize = 15;
 
 /// File in assets/sounds: creati se mancano, sostituibili.
 pub async fn sounds() -> Vec<Sound> {
     let _ = std::fs::create_dir_all("assets/sounds");
-    let list: [(&str, f32, f32, f32, f32, f32, &[f32]); 15] = [
+    let list: [(&str, f32, f32, f32, f32, f32, &[f32]); 16] = [
         ("arma1", 0.16, 500.0, 120.0, 0.7, 0.25, &[]),
         ("arma2", 0.35, 160.0, 50.0, 0.75, 0.35, &[]),
         ("arma3", 0.55, 120.0, 35.0, 0.75, 0.25, &[]),
@@ -127,6 +127,7 @@ pub async fn sounds() -> Vec<Sound> {
         ("arma7", 0.6, 140.0, 45.0, 0.65, 0.12, &[]),
         ("arma8", 0.11, 1400.0, 900.0, 0.35, 0.8, &[]),
         ("arma9", 0.24, 620.0, 1600.0, 0.2, 0.9, &[]),
+        ("arma10", 0.85, 100.0, 35.0, 0.6, 0.08, &[]),
         ("esplosione", 1.1, 90.0, 25.0, 0.8, 0.07, &[]),
         ("salto", 0.13, 180.0, 320.0, 0.15, 0.1, &[]),
         ("hit", 0.06, 1800.0, 1700.0, 0.1, 0.9, &[]),

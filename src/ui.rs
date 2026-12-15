@@ -100,6 +100,7 @@ pub struct Settings {
     pub aim_mouse: bool,
     pub aim_pad: bool,
     pub aim_strength: f32,
+    pub sniper_toggle_aim: bool,
     pub keys: [KeyCode; 6],
     cross: [usize; 4], // stile, dimensione, spazio, colore
     waiting: Option<usize>,
@@ -118,7 +119,7 @@ impl Settings {
             }
         }
         let cross = [g(12, 0.0) as usize % 4, (g(13, 6.0) as usize).clamp(1, 20), (g(14, 4.0) as usize).min(15), g(15, 0.0) as usize % 5];
-        Settings { sens: g(0, 3.0), auto_hop: g(1, 1.0) > 0.0, speed: g(2, 1.0) > 0.0, fov: g(3, 90.0), fullscreen: g(4, 0.0) > 0.0, volume: g(5, 0.3), pad_sens: g(16, 1.0).clamp(0.3, 3.0), pad_invert: g(17, 0.0) > 0.0, aim_mouse: g(18, 0.0) > 0.0, aim_pad: g(19, 1.0) > 0.0, aim_strength: g(20, 0.45).clamp(0.1, 1.0), fps: g(21, 144.0) as u32, keys, cross, waiting: None, tab: 0 }
+        Settings { sens: g(0, 3.0), auto_hop: g(1, 1.0) > 0.0, speed: g(2, 1.0) > 0.0, fov: g(3, 90.0), fullscreen: g(4, 0.0) > 0.0, volume: g(5, 0.3), pad_sens: g(16, 1.0).clamp(0.3, 3.0), pad_invert: g(17, 0.0) > 0.0, aim_mouse: g(18, 0.0) > 0.0, aim_pad: g(19, 1.0) > 0.0, aim_strength: g(20, 0.45).clamp(0.1, 1.0), fps: g(21, 144.0) as u32, sniper_toggle_aim: g(22, 0.0) > 0.0, keys, cross, waiting: None, tab: 0 }
     }
 
     pub fn crosshair(&self, x: f32, y: f32) {
@@ -146,7 +147,7 @@ impl Settings {
             s += &format!(" {c}");
         }
         s += &format!(" {} {} {} {} {}", self.pad_sens, self.pad_invert as u8, self.aim_mouse as u8, self.aim_pad as u8, self.aim_strength);
-        s += &format!(" {}", self.fps);
+        s += &format!(" {} {}", self.fps, self.sniper_toggle_aim as u8);
         let _ = std::fs::write("quacher.cfg", s);
     }
 
@@ -178,6 +179,7 @@ impl Settings {
                 self.auto_hop ^= row(1, format!("Autohop: {}", on(self.auto_hop))) != 0;
                 self.speed ^= row(2, format!("Mostra velocità: {}", on(self.speed))) != 0;
                 self.aim_mouse ^= row(3, format!("Mira assistita mouse: {}", on(self.aim_mouse))) != 0;
+                self.sniper_toggle_aim ^= row(4, format!("Mira cecchino: {}", if self.sniper_toggle_aim { "toggle" } else { "tieni premuto" })) != 0;
                 if button(&format!("Nome giocatore: {}", profile.name), 540.0, 450.0, 250.0) {
                     profile.begin_edit();
                 }

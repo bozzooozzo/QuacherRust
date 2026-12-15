@@ -131,6 +131,8 @@ async fn main() {
     let mut weapon_loadout = vec![6usize, 3usize, 8usize];
     let mut weapon_slot = 0usize;
     let mut weapon = 6usize;
+    let mut sniper_aiming = false;
+    let mut previous_pad_alt = false;
     let mut loadout_open = false;
     let mut dragging_slot: Option<usize> = None;
     let mut dragging_weapon: Option<usize> = None;
@@ -482,6 +484,16 @@ async fn main() {
             weapon_slot = slot.min(weapon_loadout.len() - 1);
             weapon = weapon_loadout[weapon_slot];
         }
+        if weapon != 9 {
+            sniper_aiming = false;
+        } else if set.sniper_toggle_aim {
+            if grabbed && (is_mouse_button_pressed(MouseButton::Right) || (pad_alt && !previous_pad_alt)) {
+                sniper_aiming = !sniper_aiming;
+            }
+        } else {
+            sniper_aiming = grabbed && (is_mouse_button_down(MouseButton::Right) || pad_alt);
+        }
+        previous_pad_alt = pad_alt;
 
         let axis = |p, m| (is_key_down(p) as i32 - is_key_down(m) as i32) as f32;
         let my_id = s.client.as_ref().map_or(0, |c| c.id);
@@ -560,7 +572,7 @@ async fn main() {
             if previous.distance(p) > 100.0 { p } else { previous.lerp(p, acc / TICK) }
         });
         let eye = pos + vec3(0.0, 46.0, 0.0);
-        let world_camera = Camera3D { position: eye, target: eye + look(yaw, pitch), up: Vec3::Y, fovy: (2.0 * ((set.fov.to_radians() / 2.0).tan() * screen_height() / screen_width()).atan()), z_near: 4.0, z_far: 10000.0, ..Default::default() };
+        let world_camera = Camera3D { position: eye, target: eye + look(yaw, pitch), up: Vec3::Y, fovy: 2.0 * ((((if sniper_aiming { 18.0 } else { set.fov }).to_radians()) / 2.0).tan() * screen_height() / screen_width()).atan(), z_near: 4.0, z_far: 10000.0, ..Default::default() };
         set_camera(&world_camera);
         draw::sky();
         for (i, b) in s.world.map.iter().enumerate() {
@@ -596,9 +608,9 @@ async fn main() {
             if a.hp <= 0 {
                 continue;
             }
-            if a.flash > 0.0 && (a.weapon == 1 || a.weapon == 2 || a.weapon == 7 || a.weapon == 8) {
+            if a.flash > 0.0 && (a.weapon == 1 || a.weapon == 2 || a.weapon == 7 || a.weapon == 8 || a.weapon == 9) {
                 let from = p + vec3(0.0, 46.0, 0.0);
-                let (len, col) = if a.weapon == 8 { (5000.0, PURPLE) } else if a.weapon == 7 { (600.0, SKYBLUE) } else { (900.0, YELLOW) };
+                let (len, col) = if a.weapon == 8 { (5000.0, PURPLE) } else if a.weapon == 7 { (600.0, SKYBLUE) } else if a.weapon == 9 { (4000.0, WHITE) } else { (900.0, YELLOW) };
                 let dir = look(a.yaw, a.pitch);
                 let end = from + dir * len * physics::trace(from, from + dir * len, Vec3::ZERO, &s.world.map).0;
                 draw_line_3d(from + dir * 24.0, end, col);
@@ -634,7 +646,7 @@ async fn main() {
             fx::projectile(&mut parts, shot.kind, shot.pos, shot.vel);
         }
         // Eventi: esplosioni, colpi a segno, uccisioni
-        let mut heard = [false; 15];
+        let mut heard = [false; 16];
         for e in s.world.events.iter().filter(|e| e.seq > last_seq) {
             if e.kind == 0 {
                 parts.explosion(e.pos);
@@ -672,7 +684,7 @@ async fn main() {
             }
             let raise = ((get_time() - shown_at) * 5.0).min(1.0) as f32;
             set_camera(&Camera3D { position: eye, target: eye + look(yaw, pitch), up: Vec3::Y, fovy: 62f32.to_radians(), z_near: 4.0, z_far: 10000.0, ..Default::default() });
-            draw::viewmodel(eye, yaw, pitch, weapon, a.flash, a.walk, a.amp * (1.0 - a.air), raise);
+            if !sniper_aiming { draw::viewmodel(eye, yaw, pitch, weapon, a.flash, a.walk, a.amp * (1.0 - a.air), raise); }
         }
         set_default_camera();
         if render_debug {
@@ -779,7 +791,23 @@ async fn main() {
             text(if s.client.as_ref().is_some_and(|c| c.id == u32::MAX) { "Cerco la partita..." } else { "Connessione persa con chi ospita" }, 20.0, 70.0);
             text("Controlla codice, firewall di chi ospita e versione.", 20.0, 100.0);
         }
-        set.crosshair(screen_width() / 2.0, screen_height() / 2.0);
+        if !sniper_aiming {
+            set.crosshair(screen_width() / 2.0, screen_height() / 2.0);
+        } else {
+            let (cx, cy) = (screen_width() * 0.5, screen_height() * 0.5);
+            let radius = (screen_height() * 0.43).min(screen_width() * 0.44);
+            let shade = Color::new(0.0, 0.0, 0.0, 0.78);
+            draw_rectangle(0.0, 0.0, screen_width(), cy - radius, shade);
+            draw_rectangle(0.0, cy + radius, screen_width(), screen_height() - cy - radius, shade);
+            draw_rectangle(0.0, cy - radius, cx - radius, radius * 2.0, shade);
+            draw_rectangle(cx + radius, cy - radius, screen_width() - cx - radius, radius * 2.0, shade);
+            draw_circle_lines(cx, cy, radius, 1.5, WHITE);
+            let gap = 7.0;
+            draw_line(cx - radius, cy, cx - gap, cy, 1.1, WHITE);
+            draw_line(cx + gap, cy, cx + radius, cy, 1.1, WHITE);
+            draw_line(cx, cy - radius, cx, cy - gap, 1.1, WHITE);
+            draw_line(cx, cy + gap, cx, cy + radius, 1.1, WHITE);
+        }
         if s.world.mode == Mode::HandicapRoulette {
             if let Some(a) = s.world.actors.iter().find(|a| a.id == my_id) {
                 if last_handicap_seen != Some(a.handicap) {
@@ -788,7 +816,7 @@ async fn main() {
                 }
                 let name = HANDICAP_NAMES.get(a.handicap).copied().unwrap_or("Nessuno");
                 let remaining = s.world.handicap_seconds_left();
-                if remaining > 0.0 && grabbed {
+                if remaining > 0.0 && grabbed && !sniper_aiming {
                     if get_time() < handicap_banner_until {
                         let label = format!("{name} · {:.0} secondi", remaining.ceil());
                         let width = measure_text(&label, None, 36, 1.0).width + 44.0;
@@ -809,7 +837,7 @@ async fn main() {
         } else {
             last_handicap_seen = None;
         }
-        if s.world.time_left >= 0.0 {
+        if s.world.time_left >= 0.0 && !sniper_aiming {
             let t = s.world.time_left.ceil() as u32;
             text(&format!("{}:{:02}", t / 60, t % 60), screen_width() / 2.0 - 30.0, 34.0);
         }
@@ -950,7 +978,7 @@ async fn main() {
                 let footer_y = sh - 64.0;
                 let card_gap = 12.0;
                 let card_w = (panel_w - 80.0 - card_gap * 2.0) / 3.0;
-                let card_h = ((footer_y - grid_y - 22.0) / 3.0).clamp(42.0, 76.0);
+                let card_h = ((footer_y - grid_y - 22.0) / 4.0).clamp(34.0, 76.0);
                 let mut weapon_rects = Vec::new();
                 for (id, info) in WEAPONS.iter().enumerate() {
                     let col = id % 3;
