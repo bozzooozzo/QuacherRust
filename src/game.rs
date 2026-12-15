@@ -665,8 +665,9 @@ impl World {
                         if v.length() > 150.0 { let v = v.normalize() * 150.0; self.actors[i].body.vel.x = v.x; self.actors[i].body.vel.z = v.z; }
                     }
                     5 => {
-                        let v = vec3(self.actors[i].body.vel.x, 0.0, self.actors[i].body.vel.z);
-                        if v.length() > 420.0 { let v = v.normalize() * 420.0; self.actors[i].body.vel.x = v.x; self.actors[i].body.vel.z = v.z; }
+                        let v = vec3(self.actors[i].body.vel.x, 0.0, self.actors[i].body.vel.z) * 1.28;
+                        let v = if v.length() > 420.0 { v.normalize() * 420.0 } else { v };
+                        self.actors[i].body.vel.x = v.x; self.actors[i].body.vel.z = v.z;
                     }
                     6 if grounded_before && (input.jump_held || input.wheel_jump) => self.actors[i].body.vel.y *= 1.45,
                     7 if !self.actors[i].body.on_ground => self.actors[i].body.vel.y -= 520.0 * TICK,
@@ -696,8 +697,9 @@ impl World {
                         if v.length() > 150.0 { let v = v.normalize() * 150.0; self.actors[0].body.vel.x = v.x; self.actors[0].body.vel.z = v.z; }
                     }
                     5 => {
-                        let v = vec3(self.actors[0].body.vel.x, 0.0, self.actors[0].body.vel.z);
-                        if v.length() > 420.0 { let v = v.normalize() * 420.0; self.actors[0].body.vel.x = v.x; self.actors[0].body.vel.z = v.z; }
+                        let v = vec3(self.actors[0].body.vel.x, 0.0, self.actors[0].body.vel.z) * 1.28;
+                        let v = if v.length() > 420.0 { v.normalize() * 420.0 } else { v };
+                        self.actors[0].body.vel.x = v.x; self.actors[0].body.vel.z = v.z;
                     }
                     6 if grounded_before && (input.jump_held || input.wheel_jump) => self.actors[0].body.vel.y *= 1.45,
                     7 if !self.actors[0].body.on_ground => self.actors[0].body.vel.y -= 520.0 * TICK,
