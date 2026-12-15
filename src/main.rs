@@ -8,7 +8,7 @@ mod physics;
 mod room;
 mod ui;
 
-use game::{apply_pads, look, Mode, World, LEVELS, WEAPONS};
+use game::{apply_pads, look, Mode, World, HANDICAP_NAMES, LEVELS, WEAPONS};
 use macroquad::prelude::*;
 use physics::{Brush, Input, TICK};
 #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]

@@ -80,24 +80,24 @@ pub fn parse(text: &str) -> (Vec<Brush>, Vec<Vec3>, Vec<(Vec3, Vec3)>) {
             },
             (Some("r"), &[x, y, z, w, h, d]) | (Some("r"), &[x, y, z, w, h, d, _]) => {
                 let b = block(x.clamp(-224.0, 224.0), y.clamp(-224.0, 224.0), z.clamp(-224.0, 224.0),
-                    w.clamp(0.0, 112.0), h.clamp(0.0, 112.0), d.clamp(0.0, 112.0));
+                    w.clamp(0.0, 448.0), h.clamp(0.0, 448.0), d.clamp(0.0, 448.0));
                 let mut ramp = Brush::ramp(b.min, b.max);
                 if let Some(material) = n.get(6) { ramp.material = material.clamp(0.0, 8.0) as usize; }
                 map.push(ramp);
             }
             (Some("q"), &[x, y, z, w, h, d]) | (Some("q"), &[x, y, z, w, h, d, _]) => {
-                let b = block(x.clamp(-56.0, 56.0), y.clamp(-56.0, 56.0), z.clamp(-56.0, 56.0),
-                    w.clamp(0.0, 112.0), h.clamp(0.0, 112.0), d.clamp(0.0, 112.0));
+                let b = block(x.clamp(-224.0, 224.0), y.clamp(-224.0, 224.0), z.clamp(-224.0, 224.0),
+                    w.clamp(0.0, 448.0), h.clamp(0.0, 448.0), d.clamp(0.0, 448.0));
                 let mut ramp = Brush::ramp_x(b.min, b.max);
                 if let Some(material) = n.get(6) { ramp.material = material.clamp(0.0, 8.0) as usize; }
                 map.push(ramp);
             }
-            (Some("s"), &[x, z]) => spawns.push(vec3(x.clamp(-56.0, 56.0) * 32.0, 1.0, z.clamp(-56.0, 56.0) * 32.0)),
-            (Some("s"), &[x, y, z]) => spawns.push(vec3(x.clamp(-56.0, 56.0) * 32.0, y.clamp(-56.0, 56.0) * 32.0 + 1.0, z.clamp(-56.0, 56.0) * 32.0)),
+            (Some("s"), &[x, z]) => spawns.push(vec3(x.clamp(-224.0, 224.0) * 32.0, 1.0, z.clamp(-224.0, 224.0) * 32.0)),
+            (Some("s"), &[x, y, z]) => spawns.push(vec3(x.clamp(-224.0, 224.0) * 32.0, y.clamp(-224.0, 224.0) * 32.0 + 1.0, z.clamp(-224.0, 224.0) * 32.0)),
             // booster: x y z del punto di partenza, x y z di arrivo
             (Some("j"), &[x, y, z, tx, ty, tz]) => {
                 let (from, to) = (
-                    vec3(x.clamp(-56.0, 56.0), y.clamp(-56.0, 56.0), z.clamp(-56.0, 56.0)) * 32.0,
+                    vec3(x.clamp(-224.0, 224.0), y.clamp(-224.0, 224.0), z.clamp(-224.0, 224.0)) * 32.0,
                     vec3(tx.clamp(-224.0, 224.0), ty.clamp(-224.0, 224.0), tz.clamp(-224.0, 224.0)) * 32.0
                 );
                 let time = (600.0 + (360000.0 - 1600.0 * (to.y - from.y)).max(0.0).sqrt()) / 800.0;
@@ -182,6 +182,15 @@ mod tests {
         assert_eq!(map[0].ramp_axis, 1);
         assert_eq!(map[0].material, 5);
         assert_eq!(map[1].material, 3);
+    }
+
+    #[test]
+    fn mappe_arena_allargate_di_quattro_volte() {
+        let (_, source) = super::BUILTIN.iter().find(|(name, _)| *name == "Bastione").unwrap();
+        let scaled = super::scale_map_text(source, 4.0);
+        let (map, _, _) = super::parse(&scaled);
+        let max_x = map.iter().map(|b| b.max.x).fold(f32::NEG_INFINITY, f32::max);
+        assert!(max_x > 56.0 * 32.0, "la mappa non ha superato la vecchia estensione: {max_x}");
     }
 
     #[test]
