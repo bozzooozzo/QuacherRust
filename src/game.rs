@@ -660,8 +660,14 @@ impl World {
                 let grounded_before = self.actors[i].body.on_ground;
                 self.actors[i].body.tick(&input, &self.map);
                 match handicap {
-                    2 => { self.actors[i].body.vel.x *= 0.58; self.actors[i].body.vel.z *= 0.58; }
-                    5 => { self.actors[i].body.vel.x *= 1.28; self.actors[i].body.vel.z *= 1.28; }
+                    2 => {
+                        let v = vec3(self.actors[i].body.vel.x, 0.0, self.actors[i].body.vel.z);
+                        if v.length() > 150.0 { let v = v.normalize() * 150.0; self.actors[i].body.vel.x = v.x; self.actors[i].body.vel.z = v.z; }
+                    }
+                    5 => {
+                        let v = vec3(self.actors[i].body.vel.x, 0.0, self.actors[i].body.vel.z);
+                        if v.length() > 420.0 { let v = v.normalize() * 420.0; self.actors[i].body.vel.x = v.x; self.actors[i].body.vel.z = v.z; }
+                    }
                     6 if grounded_before && (input.jump_held || input.wheel_jump) => self.actors[i].body.vel.y *= 1.45,
                     7 if !self.actors[i].body.on_ground => self.actors[i].body.vel.y -= 520.0 * TICK,
                     8 if !self.actors[i].body.on_ground => self.actors[i].body.vel.y += 300.0 * TICK,
@@ -685,8 +691,14 @@ impl World {
                 let grounded_before = self.actors[0].body.on_ground;
                 self.actors[0].body.tick(&input, &self.map);
                 match handicap {
-                    2 => { self.actors[0].body.vel.x *= 0.58; self.actors[0].body.vel.z *= 0.58; }
-                    5 => { self.actors[0].body.vel.x *= 1.28; self.actors[0].body.vel.z *= 1.28; }
+                    2 => {
+                        let v = vec3(self.actors[0].body.vel.x, 0.0, self.actors[0].body.vel.z);
+                        if v.length() > 150.0 { let v = v.normalize() * 150.0; self.actors[0].body.vel.x = v.x; self.actors[0].body.vel.z = v.z; }
+                    }
+                    5 => {
+                        let v = vec3(self.actors[0].body.vel.x, 0.0, self.actors[0].body.vel.z);
+                        if v.length() > 420.0 { let v = v.normalize() * 420.0; self.actors[0].body.vel.x = v.x; self.actors[0].body.vel.z = v.z; }
+                    }
                     6 if grounded_before && (input.jump_held || input.wheel_jump) => self.actors[0].body.vel.y *= 1.45,
                     7 if !self.actors[0].body.on_ground => self.actors[0].body.vel.y -= 520.0 * TICK,
                     8 if !self.actors[0].body.on_ground => self.actors[0].body.vel.y += 300.0 * TICK,
