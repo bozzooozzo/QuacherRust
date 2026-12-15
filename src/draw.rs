@@ -721,7 +721,7 @@ pub fn menu(ip: &str, error: &str, player_name: &str) -> Option<usize> {
     let mut chosen = None;
     let button_w = panel_w - 42.0;
     let start_y = panel_y + 26.0;
-    let gap = if sh < 650.0 { 44.0 } else { 50.0 };
+    let gap = if sh < 650.0 { 36.0 } else { 50.0 };
     for (i, label) in labels.iter().enumerate() {
         if crate::ui::button(label, panel_x + 21.0, start_y + i as f32 * gap, button_w) {
             chosen = Some(choices[i]);
