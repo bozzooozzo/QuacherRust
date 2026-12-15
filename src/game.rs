@@ -3,7 +3,7 @@ use macroquad::math::{vec3, Vec3};
 use macroquad::rand::gen_range;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Mode { Practice, Deathmatch, Host }
+pub enum Mode { Practice, Deathmatch, HandicapRoulette, Host }
 
 #[derive(Default)]
 pub struct Actor {
@@ -27,6 +27,7 @@ pub struct Actor {
     pub last_hit_timer: f32,
     pub fire: bool,
     pub bot: bool,
+    pub handicap: usize,
     pub timer: f32,
     pub goal: Vec3,
     pub weapon: usize,
@@ -144,6 +145,7 @@ pub struct World {
     pub events: Vec<Event>,
     seq: u32,
     over: f32,
+    roulette_timer: f32,
     pub text: String,
     spawns: Vec<Vec3>,
     pub shots: Vec<Shot>,
@@ -155,13 +157,16 @@ pub struct World {
 
 impl World {
     pub fn new(mode: Mode) -> Self {
-        let mut w = World { lobby: false, items: vec![], pads: vec![], limit: 20, time_left: -1.0, minutes: 0.0, level: 2, mode, map: map(), start: if mode == Mode::Practice { 0.0 } else { 3.0 }, events: vec![], seq: 0, over: 0.0, actors: vec![], next_id: 0, shots: vec![], text: String::new(), spawns: vec![] };
+        let mut w = World { lobby: false, items: vec![], pads: vec![], limit: 20, time_left: -1.0, minutes: 0.0, level: 2, mode, map: map(), start: if mode == Mode::Practice { 0.0 } else { 3.0 }, events: vec![], seq: 0, over: 0.0, roulette_timer: 0.0, actors: vec![], next_id: 0, shots: vec![], text: String::new(), spawns: vec![] };
         w.add(false);
-        let bots = match mode { Mode::Practice => 4, Mode::Deathmatch => 5, Mode::Host => 0 };
+        let bots = match mode { Mode::Practice => 4, Mode::Deathmatch | Mode::HandicapRoulette => 5, Mode::Host => 0 };
         for _ in 0..bots {
             w.add(true);
         }
         w.place_items();
+        if mode == Mode::HandicapRoulette {
+            for actor in &mut w.actors { actor.handicap = gen_range(0, 4) as usize; }
+        }
         w
     }
 
@@ -558,7 +563,7 @@ impl World {
 
     /// `local` è l'input dell'actor 0; gli altri umani arrivano dalla rete.
     pub fn tick(&mut self, local: &Input) {
-        // Fine partita: 5 secondi di pausa, poi si ricomincia.
+        // Fine partita: finestra di 30 secondi per la votazione, poi si ricomincia.
         if self.lobby {
             return;
         }
@@ -602,6 +607,13 @@ impl World {
             e.life > 0.0
         });
         self.fly();
+        if self.mode == Mode::HandicapRoulette {
+            self.roulette_timer += TICK;
+            if self.roulette_timer >= 12.0 {
+                self.roulette_timer = 0.0;
+                for actor in &mut self.actors { actor.handicap = gen_range(0, 4) as usize; }
+            }
+        }
         for i in 0..self.actors.len() {
             self.actors[i].cooldown -= TICK;
             self.actors[i].alt_cooldown = (self.actors[i].alt_cooldown - TICK).max(0.0);
@@ -617,7 +629,13 @@ impl World {
                 continue;
             }
             if self.actors[i].bot {
-                let input = self.think(i);
+                let mut input = self.think(i);
+                match self.actors[i].handicap {
+                    1 => { input.jump_held = false; input.wheel_jump = false; }
+                    2 => { input.forward *= 0.55; input.side *= 0.55; }
+                    3 => { input.side *= -1.0; }
+                    _ => {}
+                }
                 self.actors[i].body.tick(&input, &self.map);
                 apply_pads(&self.pads, &mut self.actors[i].body);
                 if self.mode == Mode::Practice && self.actors[i].timer <= 0.0 {
@@ -626,7 +644,16 @@ impl World {
                     self.actors[i] = a;
                 }
             } else if i == 0 {
-                self.actors[0].body.tick(local, &self.map);
+                let mut input = Input { forward: local.forward, side: local.side, jump_held: local.jump_held, wheel_jump: local.wheel_jump, yaw: local.yaw };
+                if self.mode == Mode::HandicapRoulette {
+                    match self.actors[0].handicap {
+                        1 => { input.jump_held = false; input.wheel_jump = false; }
+                        2 => { input.forward *= 0.55; input.side *= 0.55; }
+                        3 => { input.side *= -1.0; }
+                        _ => {}
+                    }
+                }
+                self.actors[0].body.tick(&input, &self.map);
                 apply_pads(&self.pads, &mut self.actors[0].body);
             }
             let a = &mut self.actors[i];
