@@ -302,7 +302,6 @@ async fn main() {
                     } else { booster_start = Some(at); }
                 }
                 Tool::Block | Tool::RampZ | Tool::RampX => start = Some(at),
-                _ => {},
             }
         }
         if let Some(a) = start {
