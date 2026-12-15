@@ -69,6 +69,38 @@ pub fn button(label: &str, x: f32, y: f32, w: f32) -> bool {
     (r.contains(mouse_position().into()) && is_mouse_button_pressed(MouseButton::Left)) || (focused && NAV_CONFIRM.with(|v| { let yes = v.get(); v.set(false); yes }))
 }
 
+/// Scheda del menu principale: numero, titolo e descrizione.
+pub fn card(num: &str, title: &str, sub: &str, x: f32, y: f32, w: f32, h: f32) -> bool {
+    let r = Rect::new(x, y, w, h);
+    let index = NAV_INDEX.with(|v| { let n = v.get(); v.set(n + 1); n });
+    NAV_COUNT.with(|v| v.set(v.get().max(index + 1)));
+    let focused = PAD_NAV.with(Cell::get) && NAV_SELECTED.with(|v| v.get() == index);
+    let over = r.contains(mouse_position().into()) || focused;
+    let dx = if over { 10.0 } else { 0.0 };
+    draw_rectangle(x + dx + 4.0, y + 5.0, w, h, Color::new(0.0, 0.0, 0.0, 0.4));
+    draw_rectangle(x + dx, y, w, h, if over { Color::new(0.95, 0.42, 0.08, 0.98) } else { Color::new(0.06, 0.08, 0.12, 0.92) });
+    draw_rectangle(x + dx, y, 6.0, h, if over { WHITE } else { ORANGE });
+    draw_text(num, x + dx + 24.0, y + 34.0, 22.0, if over { Color::new(0.0, 0.0, 0.0, 0.55) } else { ORANGE });
+    draw_text(title, x + dx + 66.0, y + 42.0, 38.0, WHITE);
+    draw_text(sub, x + dx + 66.0, y + 68.0, 20.0, if over { Color::new(1.0, 0.92, 0.85, 1.0) } else { Color::new(0.65, 0.69, 0.78, 1.0) });
+    draw_text(">", x + w - 36.0 + dx, y + h / 2.0 + 10.0, 32.0, if over { WHITE } else { Color::new(0.5, 0.55, 0.65, 1.0) });
+    (r.contains(mouse_position().into()) && is_mouse_button_pressed(MouseButton::Left)) || (focused && NAV_CONFIRM.with(|v| { let yes = v.get(); v.set(false); yes }))
+}
+
+/// Pulsante secondario: solo contorno.
+pub fn ghost(label: &str, x: f32, y: f32, w: f32) -> bool {
+    let r = Rect::new(x, y, w, 42.0);
+    let index = NAV_INDEX.with(|v| { let n = v.get(); v.set(n + 1); n });
+    NAV_COUNT.with(|v| v.set(v.get().max(index + 1)));
+    let focused = PAD_NAV.with(Cell::get) && NAV_SELECTED.with(|v| v.get() == index);
+    let over = r.contains(mouse_position().into()) || focused;
+    if over { draw_rectangle(x, y, w, 42.0, Color::new(0.95, 0.42, 0.08, 0.95)); }
+    draw_rectangle_lines(x, y, w, 42.0, 2.0, if over { ORANGE } else { Color::new(0.75, 0.78, 0.85, 0.55) });
+    let size = measure_text(label, None, 22, 1.0);
+    draw_text(label, x + (w - size.width) / 2.0, y + 28.0, 22.0, if over { BLACK } else { WHITE });
+    (r.contains(mouse_position().into()) && is_mouse_button_pressed(MouseButton::Left)) || (focused && NAV_CONFIRM.with(|v| { let yes = v.get(); v.set(false); yes }))
+}
+
 pub const ACTIONS: [&str; 6] = ["Avanti", "Indietro", "Sinistra", "Destra", "Salto", "Ultima arma"];
 use KeyCode as K;
 const KEYS: [KeyCode; 46] = [K::W, K::S, K::A, K::D, K::Space, K::Q, K::E, K::R, K::F, K::C, K::V, K::X, K::Z, K::B, K::G, K::H, K::I, K::J, K::K, K::L, K::M, K::N, K::O, K::P, K::T, K::U, K::Y,

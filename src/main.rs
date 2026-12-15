@@ -67,7 +67,6 @@ fn draw_brush(b: &Brush, color: Color) {
     if !b.ramp {
         let texture = if b.material > 0 { (b.material - 1).min(8) } else if a.y < 0.0 { 0 } else if c.y - a.y >= 512.0 { 1 } else if c.y <= 96.0 { 2 } else { 3 };
         draw::block(a, c, color, texture);
-        draw_cube_wires((a + c) * 0.5, c - a, Color::new(0.0, 0.0, 0.0, 0.5));
         return;
     }
     let ramp_color = [BLUE, BROWN, DARKGREEN, GRAY, PURPLE, GOLD, SKYBLUE, DARKGRAY, ORANGE][b.material.min(8)];
@@ -156,6 +155,7 @@ async fn main() {
     let mut damage_flash = 0.0f32;
 
     let mut spawn_seen = 0;
+    let mut mp_open = false;
     let mut was_lobby = false;
     loop {
         #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
@@ -282,7 +282,7 @@ async fn main() {
             voting_category = None;
             lobby = None;
             room_code.clear();
-            let choice = draw::menu(&ip, &error, &profile.name);
+            let choice = draw::menu(&ip, &error, &profile.name, &mut mp_open);
             // Ctrl+V incolla il codice dell'amico
             if (is_key_down(KeyCode::LeftControl) || is_key_down(KeyCode::RightControl)) && is_key_pressed(KeyCode::V) {
                 if let Some(t) = macroquad::miniquad::window::clipboard_get() {
@@ -291,7 +291,7 @@ async fn main() {
                 while get_char_pressed().is_some() {}
             }
             while let Some(c) = get_char_pressed() {
-                if (c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == ':') && ip.len() < 40 {
+                if mp_open && (c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == ':') && ip.len() < 40 {
                     ip.push(c);
                 }
             }
@@ -515,14 +515,19 @@ async fn main() {
         let eye = pos + vec3(0.0, 46.0, 0.0);
         let world_camera = Camera3D { position: eye, target: eye + look(yaw, pitch), up: Vec3::Y, fovy: (2.0 * ((set.fov.to_radians() / 2.0).tan() * screen_height() / screen_width()).atan()), z_near: 4.0, z_far: 10000.0, ..Default::default() };
         set_camera(&world_camera);
+        draw::set_fog(eye, Color::new(0.66, 0.74, 0.86, 1.0));
         draw::sky();
+        let facing = look(yaw, pitch);
         for (i, b) in s.world.map.iter().enumerate() {
+            // fuori dall'inquadratura o troppo lontano: non si disegna
+            let (center, radius) = ((b.min + b.max) * 0.5, (b.max - b.min).length() * 0.5);
+            if i > 0 && ((center - eye).dot(facing) < -radius || center.distance(eye) - radius > 5000.0) {
+                continue;
+            }
             let color = match i {
-                0 => Color::new(0.32, 0.34, 0.36, 1.0),
-                1..=4 => Color::new(0.42, 0.45, 0.55, 1.0),
-                _ if b.max.y <= 96.0 => Color::new(0.8, 0.52, 0.28, 1.0),
-                _ if b.max.y <= 160.0 => Color::new(0.7, 0.66, 0.56, 1.0),
-                _ => Color::new(0.5, 0.38, 0.4, 1.0),
+                0 => Color::new(0.9, 0.9, 0.92, 1.0),
+                1..=4 => Color::new(0.86, 0.88, 0.92, 1.0),
+                _ => { let v = 0.9 + 0.1 * ((i * 7) % 5) as f32 / 4.0; Color::new(v, v, v, 1.0) }
             };
             draw_brush(b, color);
         }

@@ -132,6 +132,7 @@ pub struct Event {
 }
 
 pub struct World {
+    pub half: f32, // mezza larghezza dell'arena in unità di gioco
     pub lobby: bool, // in attesa che l'host avvii la partita
     pub items: Vec<Item>,
     pub pads: Vec<(Vec3, Vec3)>,
@@ -154,7 +155,7 @@ pub struct World {
 
 impl World {
     pub fn new(mode: Mode) -> Self {
-        let mut w = World { lobby: false, items: vec![], pads: vec![], limit: 20, time_left: -1.0, minutes: 0.0, level: 2, mode, map: map(), start: if mode == Mode::Practice { 0.0 } else { 3.0 }, events: vec![], seq: 0, over: 0.0, actors: vec![], next_id: 0, shots: vec![], text: String::new(), spawns: vec![] };
+        let mut w = World { half: 1792.0, lobby: false, items: vec![], pads: vec![], limit: 20, time_left: -1.0, minutes: 0.0, level: 2, mode, map: map(), start: if mode == Mode::Practice { 0.0 } else { 3.0 }, events: vec![], seq: 0, over: 0.0, actors: vec![], next_id: 0, shots: vec![], text: String::new(), spawns: vec![] };
         w.add(false);
         let bots = match mode { Mode::Practice => 4, Mode::Deathmatch => 5, Mode::Host => 0 };
         for _ in 0..bots {
@@ -207,6 +208,7 @@ impl World {
         self.text = text.into();
         self.over = 0.0;
         (self.map, self.spawns, self.pads) = if text.is_empty() { (map(), vec![], vec![]) } else { crate::maps::parse(text) };
+        self.half = if text.is_empty() { 1280.0 } else { crate::maps::half(text) * 32.0 };
         self.place_items();
         self.time_left = if self.minutes > 0.0 { self.minutes * 60.0 } else { -1.0 };
         self.shots.clear();
@@ -293,6 +295,7 @@ impl World {
             return Input { side: if out { a.goal.x } else { 0.0 }, yaw: a.yaw, ..Default::default() };
         }
         let level = LEVELS[self.level];
+        let half = (self.half - 140.0).max(200.0);
         let target = self.actors.iter().enumerate()
             .filter(|(j, o)| *j != i && o.hp > 0 && self.visible(me, eye(o)))
             .map(|(_, o)| eye(o))
@@ -301,7 +304,7 @@ impl World {
         a.timer -= TICK;
         if a.timer <= 0.0 {
             a.timer = gen_range(1.0, 3.0);
-            a.goal = vec3(gen_range(-1100.0, 1100.0), 0.0, gen_range(-1100.0, 1100.0));
+            a.goal = vec3(gen_range(-half, half), 0.0, gen_range(-half, half));
         }
         let to = a.goal - a.body.pos;
         let move_yaw = to.z.atan2(to.x);
