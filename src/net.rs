@@ -109,7 +109,7 @@ pub struct Server {
     pub friends: Vec<SocketAddr>,
     pub names: std::collections::HashMap<u32, String>,
     pub votes: std::collections::HashMap<u32, usize>,
-    pub fill_bots: bool,
+    pub bot_count: usize,
     pub draft_mode: bool,
     draft_submissions: std::collections::HashMap<u32, String>,
     draft_order: Vec<String>,
@@ -123,7 +123,7 @@ impl Server {
     pub fn new() -> std::io::Result<Self> {
         let socket = UdpSocket::bind(("0.0.0.0", PORT))?;
         socket.set_nonblocking(true)?;
-        Ok(Server { socket, clients: vec![], nat: Nat::new(), friends: vec![], names: Default::default(), votes: Default::default(), fill_bots: true, draft_mode: false, draft_submissions: Default::default(), draft_order: vec![], draft_index: 0, draft_ready: false, draft_end: None, frame: 0 })
+        Ok(Server { socket, clients: vec![], nat: Nat::new(), friends: vec![], names: Default::default(), votes: Default::default(), bot_count: 3, draft_mode: false, draft_submissions: Default::default(), draft_order: vec![], draft_index: 0, draft_ready: false, draft_end: None, frame: 0 })
     }
 
     pub fn receive(&mut self, w: &mut World) {
@@ -222,17 +222,15 @@ impl Server {
             self.draft_end = None;
         }
         // Riempie automaticamente i posti liberi con bot, fino a quattro partecipanti.
-        if self.fill_bots {
-            let desired = 4usize.saturating_sub(self.clients.len() + 1);
-            let current = w.actors.iter().filter(|a| a.bot).count();
-            if current < desired {
-                for _ in 0..(desired - current) { w.add(true); }
-            } else if current > desired {
-                let mut remove = current - desired;
-                w.actors.retain(|a| {
-                    if a.bot && remove > 0 { remove -= 1; false } else { true }
-                });
-            }
+        let desired = self.bot_count.min(6).min(7usize.saturating_sub(self.clients.len() + 1));
+        let current = w.actors.iter().filter(|a| a.bot).count();
+        if current < desired {
+            for _ in 0..(desired - current) { w.add(true); }
+        } else if current > desired {
+            let mut remove = current - desired;
+            w.actors.retain(|a| {
+                if a.bot && remove > 0 { remove -= 1; false } else { true }
+            });
         }
     }
 
@@ -486,7 +484,7 @@ mod loopback {
     fn chi_si_collega_riceve_stato_e_nomi_senza_limite_di_tempo() {
         let (mut s, mut c) = (Server::new().unwrap(), Client::new(&format!("127.0.0.1:{PORT}")).unwrap());
         s.set_host_name("Simone");
-        s.fill_bots = false;
+        s.bot_count = 0;
         let mut host = World::new(crate::game::Mode::Host);
         let mut remote = World::new(crate::game::Mode::Host);
         remote.actors.clear();
