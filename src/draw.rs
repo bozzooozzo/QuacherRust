@@ -367,6 +367,14 @@ pub fn soldier(pos: Vec3, a: &Actor) {
     // Collo, gola protetta e volume del casco con visiera stratificata.
     orb(body, vec3(0.0, 22.0, 0.0), 5.0, DARK);
     part(body, [0.0, 22.0, 4.1], [8.0, 3.0, 2.0], 0.9, STEEL);
+    // Piastre toraciche, fibbia e minuteria leggibile anche a distanza media.
+    part(body, [0.0, 14.0, 7.65], [5.0, 8.0, 1.0], 0.85, STEEL);
+    part(body, [0.0, 9.0, 7.55], [6.0, 1.5, 1.0], 1.0, GOLD);
+    for side in [-1.0f32, 1.0] {
+        part(body, [side * 5.4, 15.0, 7.25], [2.0, 5.0, 0.8], 1.0, if v % 2 == 0 { SKYBLUE } else { LIME });
+    }
+    // testa
+    let head = body * Mat4::from_translation(vec3(0.0, 22.0, 0.0)) * Mat4::from_rotation_y((t * 0.8).sin() * 0.25 * (1.0 - a.amp));
     orb(head, vec3(0.0, 4.0, 0.0), 6.0, DARK);
     if v != 3 && v != 4 && v != 5 {
         part(head, [0.0, 4.0, 5.9], [9.5, 3.8, 1.2], 0.9, BLACK);
@@ -377,14 +385,6 @@ pub fn soldier(pos: Vec3, a: &Actor) {
             part(head, [side * 5.7, 4.0, 0.0], [1.3, 3.5, 3.5], 0.8, DARK);
         }
     }
-    // Piastre toraciche, fibbia e minuteria leggibile anche a distanza media.
-    part(body, [0.0, 14.0, 7.65], [5.0, 8.0, 1.0], 0.85, STEEL);
-    part(body, [0.0, 9.0, 7.55], [6.0, 1.5, 1.0], 1.0, GOLD);
-    for side in [-1.0f32, 1.0] {
-        part(body, [side * 5.4, 15.0, 7.25], [2.0, 5.0, 0.8], 1.0, if v % 2 == 0 { SKYBLUE } else { LIME });
-    }
-    // testa
-    let head = body * Mat4::from_translation(vec3(0.0, 22.0, 0.0)) * Mat4::from_rotation_y((t * 0.8).sin() * 0.25 * (1.0 - a.amp));
     match v {
         5 => {
             armor(head, [0.0, 4.0, 0.0], [11.0, 11.0, 11.0], 0.8);
