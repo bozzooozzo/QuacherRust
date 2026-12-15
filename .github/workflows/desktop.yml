@@ -26,6 +26,13 @@ jobs:
         run: cargo test --all-targets
       - name: Build game and developer map editor
         run: cargo build --release --bin quacher --bin quacher-dev --bin vpk2quacher --bin vpk2quacher-gui --bin quacher-bevy
+      - name: Upload resolved Cargo lockfile for repository pinning
+        uses: actions/upload-artifact@v4
+        with:
+          name: Quacher-resolved-Cargo-lock
+          path: Cargo.lock
+          if-no-files-found: error
+          retention-days: 3
   windows:
     name: Windows desktop (primary validation)
     runs-on: windows-latest
