@@ -435,8 +435,8 @@ impl Client {
                 || v[4] < -1.0 || v[4] > 60.0 || v[5] < 0.0 || v[5] > 100_000.0
                 || v[6] < -1.0 || v[6] > 86_400.0 || v[7] < 0.0 || v[7] > 65_535.0
                 || v.len() < 8 + v[2] as usize * 30 + v[3] as usize * 7
-                || (v.len() - (8 + v[2] as usize * 29 + v[3] as usize * 7)) % 7 != 0
-                || (v.len() - (8 + v[2] as usize * 29 + v[3] as usize * 7)) / 7 > 256 { continue; }
+                || (v.len() - (8 + v[2] as usize * 30 + v[3] as usize * 7)) % 7 != 0
+                || (v.len() - (8 + v[2] as usize * 30 + v[3] as usize * 7)) / 7 > 256 { continue; }
             self.last = Instant::now();
             if self.ping_waiting { self.ping_ms = self.ping_mark.elapsed().as_millis().min(u32::MAX as u128) as u32; self.ping_waiting = false; }
             self.id = v[1] as u32;
@@ -447,7 +447,7 @@ impl Client {
             for (i, item) in w.items.iter_mut().enumerate() {
                 item.wait = ((v[7] as u32 >> i) & 1) as f32;
             }
-            let end = 8 + v[2] as usize * 29;
+            let end = 8 + v[2] as usize * 30;
             let shots_end = end + v[3] as usize * 7;
             w.shots = v[end..shots_end].chunks_exact(7).map(|c| Shot { pos: vec3(c[1], c[2], c[3]), vel: vec3(c[4], c[5], c[6]), kind: (c[0] as usize).min(10), owner: 0, life: 0.1 }).collect();
             w.events = v[shots_end..].chunks_exact(7).map(|c| Event { seq: c[0] as u32, kind: c[1] as u8, by: c[2] as u32, on: c[3] as u32, pos: vec3(c[4], c[5], c[6]), life: 0.5 }).collect();

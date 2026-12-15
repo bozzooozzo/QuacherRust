@@ -57,9 +57,9 @@ pub fn projectile(parts: &mut Particles, kind: usize, pos: Vec3, vel: Vec3) {
             b([0.0, 5.5, 6.0], [2.0, 2.0, 2.0], if (t * 10.0).sin() > 0.0 { RED } else { MAROON });
             parts.burst(pos, 1, 8.0, 0.35, 3.0, Color::new(0.6, 0.6, 0.6, 0.5), -20.0);
         }
-        6 | 9 => {
+        6 | 10 => {
             b([0.0, 0.0, 0.0], [5.0, 5.0, 18.0], LIGHTGRAY);
-            b([0.0, 0.0, 11.0], [3.5, 3.5, 4.0], if kind == 9 { SKYBLUE } else { RED });
+            b([0.0, 0.0, 11.0], [3.5, 3.5, 4.0], if kind == 10 { SKYBLUE } else { RED });
             b([0.0, 0.0, 14.0], [1.8, 1.8, 3.0], RED);
             b([0.0, 0.0, -7.0], [12.0, 1.0, 5.0], MAROON);
             b([0.0, 0.0, -7.0], [1.0, 12.0, 5.0], MAROON);
