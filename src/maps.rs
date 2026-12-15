@@ -40,7 +40,7 @@ pub fn validate(text: &str) -> bool {
             Ok(v) => v,
             Err(_) => return false,
         };
-        if !values.iter().all(|v| v.is_finite() && v.abs() <= 112.0) { return false; }
+        if !values.iter().all(|v| v.is_finite() && v.abs() <= 448.0) { return false; }
         let valid_count = match kind {
             "v" => values.is_empty(),
             "b" | "r" | "q" => values.len() == 6 || values.len() == 7,
@@ -70,16 +70,16 @@ pub fn parse(text: &str) -> (Vec<Brush>, Vec<Vec3>, Vec<(Vec3, Vec3)>) {
             // Le coordinate hanno un limite, ma larghezza/altezza/profondità
             // sono dimensioni: non vanno troncate allo stesso limite delle coordinate.
             (Some("b"), &[x, y, z, w, h, d]) => map.push(block(
-                x.clamp(-56.0, 56.0), y.clamp(-56.0, 56.0), z.clamp(-56.0, 56.0),
-                w.clamp(0.0, 112.0), h.clamp(0.0, 112.0), d.clamp(0.0, 112.0))),
+                x.clamp(-224.0, 224.0), y.clamp(-224.0, 224.0), z.clamp(-224.0, 224.0),
+                w.clamp(0.0, 448.0), h.clamp(0.0, 448.0), d.clamp(0.0, 448.0))),
             (Some("b"), &[x, y, z, w, h, d, material]) => {
-                let mut b = block(x.clamp(-56.0, 56.0), y.clamp(-56.0, 56.0), z.clamp(-56.0, 56.0),
-                    w.clamp(0.0, 112.0), h.clamp(0.0, 112.0), d.clamp(0.0, 112.0));
+                let mut b = block(x.clamp(-224.0, 224.0), y.clamp(-224.0, 224.0), z.clamp(-224.0, 224.0),
+                    w.clamp(0.0, 448.0), h.clamp(0.0, 448.0), d.clamp(0.0, 448.0));
                 b.material = material.clamp(0.0, 8.0) as usize;
                 map.push(b);
             },
             (Some("r"), &[x, y, z, w, h, d]) | (Some("r"), &[x, y, z, w, h, d, _]) => {
-                let b = block(x.clamp(-56.0, 56.0), y.clamp(-56.0, 56.0), z.clamp(-56.0, 56.0),
+                let b = block(x.clamp(-224.0, 224.0), y.clamp(-224.0, 224.0), z.clamp(-224.0, 224.0),
                     w.clamp(0.0, 112.0), h.clamp(0.0, 112.0), d.clamp(0.0, 112.0));
                 let mut ramp = Brush::ramp(b.min, b.max);
                 if let Some(material) = n.get(6) { ramp.material = material.clamp(0.0, 8.0) as usize; }
@@ -98,7 +98,7 @@ pub fn parse(text: &str) -> (Vec<Brush>, Vec<Vec3>, Vec<(Vec3, Vec3)>) {
             (Some("j"), &[x, y, z, tx, ty, tz]) => {
                 let (from, to) = (
                     vec3(x.clamp(-56.0, 56.0), y.clamp(-56.0, 56.0), z.clamp(-56.0, 56.0)) * 32.0,
-                    vec3(tx.clamp(-56.0, 56.0), ty.clamp(-56.0, 56.0), tz.clamp(-56.0, 56.0)) * 32.0
+                    vec3(tx.clamp(-224.0, 224.0), ty.clamp(-224.0, 224.0), tz.clamp(-224.0, 224.0)) * 32.0
                 );
                 let time = (600.0 + (360000.0 - 1600.0 * (to.y - from.y)).max(0.0).sqrt()) / 800.0;
                 let flat = (to - from) / time;
@@ -122,8 +122,33 @@ pub fn category(name: &str) -> &'static str {
 }
 
 /// Mappe integrate più quelle salvate dall'editor.
+fn scale_map_text(text: &str, factor: f32) -> String {
+    text.split(';').map(|record| {
+        let mut parts = record.split_whitespace();
+        let Some(kind) = parts.next() else { return String::new(); };
+        let mut values: Vec<String> = parts.map(|value| {
+            value.parse::<f32>().map(|n| n.to_string()).unwrap_or_else(|_| value.to_string())
+        }).collect();
+        let scaled = match kind {
+            "b" | "r" | "q" => values.len().min(6),
+            "s" | "j" => values.len(),
+            _ => 0,
+        };
+        for value in values.iter_mut().take(scaled) {
+            if let Ok(n) = value.parse::<f32>() { *value = (n * factor).to_string(); }
+        }
+        std::iter::once(kind.to_string()).chain(values).collect::<Vec<_>>().join(" ")
+    }).collect::<Vec<_>>().join(";")
+}
+
+/// Mappe integrate più quelle salvate dall'editor.
 pub fn all() -> Vec<(String, String)> {
-    let mut v: Vec<_> = BUILTIN.iter().map(|(n, t)| (n.to_string(), t.to_string())).collect();
+    let mut v: Vec<_> = BUILTIN.iter().map(|(n, t)| {
+        let name = n.to_string();
+        let category = category(n);
+        let text = if category == "Arena" || category == "Sandbox" { scale_map_text(t, 4.0) } else { t.to_string() };
+        (name, text)
+    }).collect();
     for i in 1..=4 {
         if let Ok(t) = std::fs::read_to_string(format!("maps/custom{i}.map")) {
             v.push((format!("Custom {i}"), t));

@@ -254,9 +254,11 @@ async fn main() {
                     if mode == Mode::Host && ui::button(if draft_mode { "Map Draft" } else { "Tutti contro tutti" }, col(2), y, w) { draft_mode = !draft_mode; }
                     if mode == Mode::Host && draft_mode { draw_text("Map Draft: ognuno invia la propria mappa Custom 1.", 30.0, y - 34.0, 20.0, GOLD); }
                     let offset = if mode == Mode::Host { 3 } else { 1 };
-                    if ui::button(&format!("Kill: {limit}"), col(offset), y, w) {
-                        limit = [10, 20, 30, 50, 100][([10, 20, 30, 50, 100].iter().position(|&v| v == limit).unwrap_or(0) + 1) % 5];
-                    }
+                    let kill_x = col(offset);
+                    let kill_w = w / 3.0 - 4.0;
+                    if ui::button("-", kill_x, y, kill_w) { limit = (limit - 1).max(1); }
+                    draw_text(&format!("Kill: {limit}"), kill_x + kill_w + 5.0, y + 30.0, 18.0, GOLD);
+                    if ui::button("+", kill_x + kill_w * 2.0 + 10.0, y, kill_w) { limit = (limit + 1).min(999); }
                     let t = if minutes == 0 { "no".into() } else { format!("{minutes} min") };
                     if ui::button(&format!("Tempo: {t}"), col(offset + 1), y, w) { minutes = (minutes + 5) % 25; }
                 }
@@ -616,12 +618,13 @@ async fn main() {
             } else if item.ammo {
                 // Munizioni: cassa dorata con due cartucce ben distinguibili
                 // dalla croce rossa della salute, anche a distanza.
-                draw::cuboid(m, Vec3::ZERO, vec3(24.0, 16.0, 18.0), GOLD);
-                draw::cuboid(m, vec3(0.0, 0.0, 9.5), vec3(26.0, 4.0, 2.0), DARKGRAY);
-                draw::cuboid(m, vec3(-6.0, 13.0, 0.0), vec3(5.0, 14.0, 5.0), ORANGE);
-                draw::cuboid(m, vec3(6.0, 13.0, 0.0), vec3(5.0, 14.0, 5.0), ORANGE);
-                draw::cuboid(m, vec3(-6.0, 20.0, 0.0), vec3(5.0, 3.0, 5.0), YELLOW);
-                draw::cuboid(m, vec3(6.0, 20.0, 0.0), vec3(5.0, 3.0, 5.0), YELLOW);
+                let small = m * Mat4::from_scale(Vec3::splat(0.5));
+                draw::cuboid(small, Vec3::ZERO, vec3(24.0, 16.0, 18.0), GOLD);
+                draw::cuboid(small, vec3(0.0, 0.0, 9.5), vec3(26.0, 4.0, 2.0), DARKGRAY);
+                draw::cuboid(small, vec3(-6.0, 13.0, 0.0), vec3(5.0, 14.0, 5.0), ORANGE);
+                draw::cuboid(small, vec3(6.0, 13.0, 0.0), vec3(5.0, 14.0, 5.0), ORANGE);
+                draw::cuboid(small, vec3(-6.0, 20.0, 0.0), vec3(5.0, 3.0, 5.0), YELLOW);
+                draw::cuboid(small, vec3(6.0, 20.0, 0.0), vec3(5.0, 3.0, 5.0), YELLOW);
             } else {
                 draw::cuboid(m, Vec3::ZERO, vec3(22.0, 8.0, 8.0), RED);
                 draw::cuboid(m, Vec3::ZERO, vec3(8.0, 22.0, 8.0), RED);
@@ -777,6 +780,35 @@ async fn main() {
             text("Controlla codice, firewall di chi ospita e versione.", 20.0, 100.0);
         }
         set.crosshair(screen_width() / 2.0, screen_height() / 2.0);
+        if s.world.mode == Mode::HandicapRoulette {
+            if let Some(a) = s.world.actors.iter().find(|a| a.id == my_id) {
+                if last_handicap_seen != Some(a.handicap) {
+                    last_handicap_seen = Some(a.handicap);
+                    handicap_banner_until = get_time() + 2.6;
+                }
+                let name = HANDICAP_NAMES.get(a.handicap).copied().unwrap_or("Nessuno");
+                let remaining = s.world.handicap_seconds_left();
+                if remaining > 0.0 && grabbed {
+                    if get_time() < handicap_banner_until {
+                        let label = format!("{name} · {:.0} secondi", remaining.ceil());
+                        let width = measure_text(&label, None, 36, 1.0).width + 44.0;
+                        let x = (screen_width() - width) * 0.5;
+                        let y = screen_height() * 0.5 + 72.0;
+                        draw_rectangle(x, y - 34.0, width, 48.0, Color::new(0.015, 0.025, 0.045, 0.92));
+                        draw_rectangle(x, y - 34.0, 4.0, 48.0, ORANGE);
+                        draw_text(&label, x + 20.0, y, 36.0, WHITE);
+                    } else {
+                        let label = format!("HANDICAP  {name}  ·  {:.0}s", remaining.ceil());
+                        let x = screen_width() - 330.0;
+                        draw_rectangle(x, 78.0, 312.0, 44.0, Color::new(0.015, 0.025, 0.045, 0.9));
+                        draw_rectangle(x, 78.0, 4.0, 44.0, ORANGE);
+                        draw_text(&label, x + 14.0, 106.0, 19.0, WHITE);
+                    }
+                }
+            }
+        } else {
+            last_handicap_seen = None;
+        }
         if s.world.time_left >= 0.0 {
             let t = s.world.time_left.ceil() as u32;
             text(&format!("{}:{:02}", t / 60, t % 60), screen_width() / 2.0 - 30.0, 34.0);

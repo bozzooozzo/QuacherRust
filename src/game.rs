@@ -10,7 +10,7 @@ pub const HANDICAP_NAMES: [&str; 10] = [
     "Comandi invertiti", "Scatto", "Salto lunare", "Gravità pesante",
     "Gravità leggera", "Fuoco rallentato",
 ];
-const HANDICAP_DURATION: f32 = 12.0;
+pub const HANDICAP_DURATION: f32 = 30.0;
 
 #[derive(Default)]
 pub struct Actor {
@@ -451,7 +451,7 @@ impl World {
 
     /// `at`: punto d'impatto (None per le esplosioni).
     fn hurt(&mut self, j: usize, owner: u32, mut damage: f32, dir: Vec3, at: Option<Vec3>) {
-        if self.actors[j].shield {
+        if self.actors[j].shield || self.actors.iter().any(|a| a.frags >= self.limit) {
             return;
         }
         let head = at.is_some_and(|p| p.y - self.actors[j].body.pos.y >= 44.0);
@@ -494,7 +494,11 @@ impl World {
             a.timer = 1.5;
             a.deaths += 1;
             if let Some(k) = self.actors.iter_mut().find(|a| a.id == owner) {
-                if me { k.frags = (k.frags - 1).max(0); } else { k.frags += 1; k.kills += 1; if head { k.headshots += 1; } }
+                if me { k.frags = (k.frags - 1).max(0); } else {
+                    k.frags = (k.frags + 1).min(self.limit);
+                    k.kills = (k.kills + 1).min(self.limit as u32);
+                    if head { k.headshots += 1; }
+                }
             }
         }
     }
@@ -657,12 +661,16 @@ impl World {
             .map(|(i, a)| (i, a.id, a.last_hit_by.filter(|_| a.last_hit_timer > 0.0 && a.last_hit_by != Some(a.id)), a.body.pos))
             .collect();
         for (i, victim, killer, pos) in fallen {
+            if self.actors.iter().any(|a| a.frags >= self.limit) { break; }
             self.actors[i].hp = 0;
             self.actors[i].timer = 1.5;
             self.actors[i].deaths += 1;
             self.actors[i].frags = (self.actors[i].frags - 1).max(0);
             if let Some(owner) = killer {
-                if let Some(k) = self.actors.iter_mut().find(|a| a.id == owner) { k.frags += 1; k.kills += 1; }
+                if let Some(k) = self.actors.iter_mut().find(|a| a.id == owner) {
+                    k.frags = (k.frags + 1).min(self.limit);
+                    k.kills = (k.kills + 1).min(self.limit as u32);
+                }
                 self.emit(3, owner, victim, pos);
             }
         }
