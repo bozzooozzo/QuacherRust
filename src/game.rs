@@ -197,35 +197,70 @@ impl World {
             });
             self.items.extend(found.take(2));
         }
-        // Sei punti munizioni distribuiti sui lati dell'arena, proiettati sul pavimento reale.
-        for (x, z) in [(-24.0, -24.0), (24.0, 24.0), (-24.0, 24.0), (24.0, -24.0), (-24.0, 0.0), (24.0, 0.0)] {
-            let top = vec3(x * 32.0, 900.0, z * 32.0);
-            let (f, _) = trace(top, top - vec3(0.0, 1100.0, 0.0), vec3(18.0, 0.0, 18.0), &self.map);
-            if f < 1.0 {
-                let pos = top - vec3(0.0, 1100.0 * f, 0.0);
-                if !self.items.iter().any(|item| item.pos.distance(pos) < 120.0) {
-                    self.items.push(Item { pos, shield: false, ammo: true, wait: 0.0 });
-                }
+        // Distribuisce munizioni sulle superfici realmente presenti nella mappa,
+        // non su coordinate assolute che funzionano solo con alcune arene.
+        let mut ammo_spots = Vec::new();
+        if let (Some(first), Some(_)) = (self.map.first(), self.map.last()) {
+            let mut min_x = f32::INFINITY;
+            let mut max_x = f32::NEG_INFINITY;
+            let mut min_z = f32::INFINITY;
+            let mut max_z = f32::NEG_INFINITY;
+            let mut min_y = f32::INFINITY;
+            let mut max_y = f32::NEG_INFINITY;
+            for brush in &self.map {
+                min_x = min_x.min(brush.min.x);
+                max_x = max_x.max(brush.max.x);
+                min_z = min_z.min(brush.min.z);
+                max_z = max_z.max(brush.max.z);
+                min_y = min_y.min(brush.min.y);
+                max_y = max_y.max(brush.max.y);
             }
-        }
-        // Mappe personalizzate: se i punti standard non bastano, cerca superfici
-        // ampie e distribuisce altri pickup sui loro quarti.
-        let mut missing = 6usize.saturating_sub(self.items.iter().filter(|item| item.ammo).count());
-        for brush in &self.map {
-            if missing == 0 { break; }
-            let size = brush.max - brush.min;
-            if brush.ramp || size.x < 160.0 || size.z < 160.0 { continue; }
-            for (fx, fz) in [(0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75)] {
-                if missing == 0 { break; }
-                let top = vec3(brush.min.x + size.x * fx, brush.max.y + 500.0, brush.min.z + size.z * fz);
-                let (f, _) = trace(top, top - vec3(0.0, 600.0, 0.0), vec3(18.0, 0.0, 18.0), &self.map);
-                if f < 1.0 {
-                    let pos = top - vec3(0.0, 600.0 * f, 0.0);
-                    if !self.items.iter().any(|item| item.pos.distance(pos) < 160.0) {
-                        self.items.push(Item { pos, shield: false, ammo: true, wait: 0.0 });
-                        missing -= 1;
+            // Griglia sfalsata: distribuisce i pickup su tutta l'estensione
+            // dell'arena e il raycast li appoggia al pavimento o alle piattaforme.
+            let fractions = [0.12, 0.31, 0.50, 0.69, 0.88];
+            for (row, &fz) in fractions.iter().enumerate() {
+                for (col, &fx) in fractions.iter().enumerate() {
+                    if ammo_spots.len() >= 12 { break; }
+                    let offset = if row % 2 == 0 { 0.0 } else { 0.045 };
+                    let x = min_x + (max_x - min_x) * (fx + offset).min(0.94);
+                    let z = min_z + (max_z - min_z) * fz;
+                    let top = vec3(x, max_y + 500.0, z);
+                    let bottom = vec3(x, min_y - 500.0, z);
+                    let (f, _) = trace(top, bottom, vec3(16.0, 0.0, 16.0), &self.map);
+                    if f < 1.0 {
+                        let pos = top.lerp(bottom, f);
+                        let clear = !self.items.iter().any(|item| item.pos.distance(pos) < 150.0)
+                            && !ammo_spots.iter().any(|other: &Vec3| other.distance(pos) < 190.0);
+                        if clear { ammo_spots.push(pos); }
                     }
                 }
+            }
+            // Fallback per mappe strette o con isole separate: campiona il top
+            // delle piattaforme orizzontali finché non raggiungiamo una dotazione utile.
+            if ammo_spots.len() < 8 {
+                for brush in &self.map {
+                    if ammo_spots.len() >= 10 { break; }
+                    let size = brush.max - brush.min;
+                    if brush.ramp || size.x < 120.0 || size.z < 120.0 { continue; }
+                    for (fx, fz) in [(0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75)] {
+                        if ammo_spots.len() >= 10 { break; }
+                        let x = brush.min.x + size.x * fx;
+                        let z = brush.min.z + size.z * fz;
+                        let top = vec3(x, max_y + 500.0, z);
+                        let bottom = vec3(x, min_y - 500.0, z);
+                        let (f, _) = trace(top, bottom, vec3(16.0, 0.0, 16.0), &self.map);
+                        if f < 1.0 {
+                            let pos = top.lerp(bottom, f);
+                            if !self.items.iter().any(|item| item.pos.distance(pos) < 150.0)
+                                && !ammo_spots.iter().any(|other| other.distance(pos) < 190.0) {
+                                ammo_spots.push(pos);
+                            }
+                        }
+                    }
+                }
+            }
+            for pos in ammo_spots {
+                self.items.push(Item { pos, shield: false, ammo: true, wait: 0.0 });
             }
         }
     }

@@ -156,6 +156,7 @@ async fn main() {
     let mut parts = fx::Particles::default();
     let (mut last_seq, mut marker, mut notice, mut voting) = (0u32, (0.0f64, false), (0.0f64, String::new()), false);
     let mut end_vote_opened = false;
+    let mut vote_submitted = false;
     let mut damage_flash = 0.0f32;
     let mut render_debug = false;
     let mut last_handicap_seen: Option<usize> = None;
@@ -419,6 +420,18 @@ async fn main() {
         if let Some(i) = s.server.as_mut().and_then(|sv| sv.winner()) {
             if let Some((_, text)) = maps::all().get(i) {
                 s.world.load(text);
+                for actor in &mut s.world.actors {
+                    actor.frags = 0;
+                    actor.kills = 0;
+                    actor.deaths = 0;
+                    actor.headshots = 0;
+                }
+                voting = false;
+                voting_category = None;
+                vote_submitted = false;
+                end_vote_opened = false;
+                grabbed = true;
+                grab(true);
             }
         }
         // Stanza: annuncio il mio indirizzo e ricevo quello degli altri.
@@ -748,6 +761,22 @@ async fn main() {
             text(&format!("{}:{:02}", t / 60, t % 60), screen_width() / 2.0 - 30.0, 34.0);
         }
         let over = s.world.over();
+        if over && !end_vote_opened {
+            end_vote_opened = true;
+            voting = true;
+            voting_category = None;
+            vote_submitted = false;
+            loadout_open = false;
+            pause_settings = false;
+            grabbed = false;
+            grab(false);
+        }
+        if !over {
+            end_vote_opened = false;
+            vote_submitted = false;
+            voting = false;
+            voting_category = None;
+        }
         if over {
             let since = *ended.get_or_insert(get_time());
             let w = screen_width();
@@ -1017,22 +1046,28 @@ async fn main() {
                 text("Vota la prossima mappa", 30.0, 60.0);
                 let list = maps::all();
                 let categories = ["Arena", "Competitiva", "Surf", "Sandbox", "Personalizzate"];
-                let pick = if let Some(category) = voting_category.as_deref() {
-                    let filtered: Vec<_> = list.iter().enumerate().filter(|(_, m)| maps::category(&m.0) == category).collect();
-                    let names: Vec<String> = filtered.iter().map(|(_, m)| m.0.clone()).collect();
-                    let selected = ui::grid(&names, 120.0);
-                    if let Some(i) = selected { filtered.get(i).map(|(original, _)| *original) } else { None }
+                if vote_submitted {
+                    ui::panel(screen_width() / 2.0 - 250.0, screen_height() / 2.0 - 65.0, 500.0, 130.0);
+                    text("VOTO REGISTRATO", screen_width() / 2.0 - 160.0, screen_height() / 2.0 - 8.0);
+                    draw_text("In attesa degli altri giocatori...", screen_width() / 2.0 - 180.0, screen_height() / 2.0 + 34.0, 22.0, LIGHTGRAY);
                 } else {
-                    ui::grid(&categories.iter().map(|s| s.to_string()).collect::<Vec<_>>(), 120.0).map(|i| { voting_category = Some(categories[i].to_string()); usize::MAX })
-                };
-                if let Some(v) = pick.filter(|v| *v != usize::MAX) {
-                    if let Some(c) = s.client.as_mut() {
-                        c.vote = v as f32 + 1.0;
-                    } else if let Some(sv) = s.server.as_mut() {
-                        sv.votes.insert(0, v);
+                    let pick = if let Some(category) = voting_category.as_deref() {
+                        let filtered: Vec<_> = list.iter().enumerate().filter(|(_, m)| maps::category(&m.0) == category).collect();
+                        let names: Vec<String> = filtered.iter().map(|(_, m)| m.0.clone()).collect();
+                        let selected = ui::grid(&names, 120.0);
+                        if let Some(i) = selected { filtered.get(i).map(|(original, _)| *original) } else { None }
                     } else {
-                        // Match locale: la scelta avvia davvero la prossima partita.
-                        if let Some((_, map_text)) = list.get(v) {
+                        ui::grid(&categories.iter().map(|s| s.to_string()).collect::<Vec<_>>(), 120.0).map(|i| { voting_category = Some(categories[i].to_string()); usize::MAX })
+                    };
+                    if let Some(v) = pick.filter(|v| *v != usize::MAX) {
+                        if let Some(c) = s.client.as_mut() {
+                            c.vote = v as f32 + 1.0;
+                            vote_submitted = true;
+                        } else if let Some(sv) = s.server.as_mut() {
+                            sv.votes.insert(0, v);
+                            vote_submitted = true;
+                        } else if let Some((_, map_text)) = list.get(v) {
+                            // Match locale: la scelta avvia davvero la prossima partita.
                             s.world.load(map_text);
                             for actor in &mut s.world.actors {
                                 actor.frags = 0;
@@ -1042,17 +1077,17 @@ async fn main() {
                             }
                             ended = None;
                             end_vote_opened = false;
+                            vote_submitted = false;
                             voting = false;
                             voting_category = None;
                             grabbed = true;
                             grab(true);
                         }
                     }
+                    if ui::button("Indietro", screen_width() - 210.0, 30.0, 180.0) {
+                        if voting_category.is_some() { voting_category = None; }
+                    }
                 }
-                if ui::button("Indietro", screen_width() - 210.0, 30.0, 180.0) {
-                    if voting_category.is_some() { voting_category = None; } else { voting = false; }
-                }
-                if pick.is_some_and(|v| v != usize::MAX) { voting = false; voting_category = None; }
             } else {
                 draw_rectangle(0.0, 0.0, screen_width(), screen_height(), Color::new(0.0, 0.0, 0.0, 0.5));
                 let x = screen_width() / 2.0 - 150.0;
