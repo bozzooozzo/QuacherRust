@@ -5,6 +5,13 @@ use macroquad::rand::gen_range;
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Mode { Practice, Deathmatch, HandicapRoulette, Host }
 
+pub const HANDICAP_NAMES: [&str; 10] = [
+    "Nessuno", "Senza salto", "Movimento lento", "Strafe invertito",
+    "Comandi invertiti", "Scatto", "Salto lunare", "Gravità pesante",
+    "Gravità leggera", "Fuoco rallentato",
+];
+const HANDICAP_DURATION: f32 = 12.0;
+
 #[derive(Default)]
 pub struct Actor {
     pub id: u32,
@@ -165,10 +172,12 @@ impl World {
         }
         w.place_items();
         if mode == Mode::HandicapRoulette {
-            for actor in &mut w.actors { actor.handicap = gen_range(0, 4) as usize; }
+            for actor in &mut w.actors { actor.handicap = gen_range(0, HANDICAP_NAMES.len() as i32) as usize; }
         }
         w
     }
+
+    pub fn handicap_seconds_left(&self) -> f32 { (HANDICAP_DURATION - self.roulette_timer).clamp(0.0, HANDICAP_DURATION) }
 
     pub fn over(&self) -> bool {
         self.mode != Mode::Practice && (self.actors.iter().any(|a| a.frags >= self.limit) || self.time_left == 0.0)
@@ -188,12 +197,15 @@ impl World {
             });
             self.items.extend(found.take(2));
         }
-        // Munizioni in due punti laterali, con ricerca del pavimento per supportare mappe custom.
-        for (x, z) in [(-24.0, -24.0), (24.0, 24.0)] {
-            let top = vec3(x * 32.0, 600.0, z * 32.0);
-            let (f, _) = trace(top, top - vec3(0.0, 700.0, 0.0), vec3(16.0, 0.0, 16.0), &self.map);
+        // Sei punti munizioni distribuiti sui lati dell'arena, proiettati sul pavimento reale.
+        for (x, z) in [(-24.0, -24.0), (24.0, 24.0), (-24.0, 24.0), (24.0, -24.0), (-24.0, 0.0), (24.0, 0.0)] {
+            let top = vec3(x * 32.0, 900.0, z * 32.0);
+            let (f, _) = trace(top, top - vec3(0.0, 1100.0, 0.0), vec3(18.0, 0.0, 18.0), &self.map);
             if f < 1.0 {
-                self.items.push(Item { pos: top - vec3(0.0, 700.0 * f, 0.0), shield: false, ammo: true, wait: 0.0 });
+                let pos = top - vec3(0.0, 1100.0 * f, 0.0);
+                if !self.items.iter().any(|item| item.pos.distance(pos) < 120.0) {
+                    self.items.push(Item { pos, shield: false, ammo: true, wait: 0.0 });
+                }
             }
         }
     }
@@ -456,8 +468,9 @@ impl World {
         a.ray_track += TICK;
         a.ray_pulse += TICK;
         a.flash = 0.08;
-        if a.ray_pulse >= 0.2 && a.ammo[8] > 0 {
-            a.ray_pulse -= 0.2;
+        let pulse_interval = if self.mode == Mode::HandicapRoulette && a.handicap == 9 { 0.36 } else { 0.2 };
+        if a.ray_pulse >= pulse_interval && a.ammo[8] > 0 {
+            a.ray_pulse -= pulse_interval;
             a.ammo[8] -= 1;
             a.shots_fired += 1;
             let damage = (2.0 + ((a.ray_track - 0.2).max(0.0) / 0.2).floor() * 2.0).min(100.0);
@@ -472,7 +485,7 @@ impl World {
         let (_, cooldown, damage, count, spread, speed) = WEAPONS[w];
         if w == 8 || s.ammo[w] <= 0 { return; }
         let from = s.body.pos + vec3(0.0, 46.0, 0.0);
-        self.actors[i].cooldown = cooldown;
+        self.actors[i].cooldown = cooldown * if self.mode == Mode::HandicapRoulette && self.actors[i].handicap == 9 { 1.8 } else { 1.0 };
         self.actors[i].ammo[w] -= 1;
         self.actors[i].shots_fired += count;
         self.actors[i].flash = 0.08;
@@ -609,9 +622,16 @@ impl World {
         self.fly();
         if self.mode == Mode::HandicapRoulette {
             self.roulette_timer += TICK;
-            if self.roulette_timer >= 12.0 {
+            if self.roulette_timer >= HANDICAP_DURATION {
                 self.roulette_timer = 0.0;
-                for actor in &mut self.actors { actor.handicap = gen_range(0, 4) as usize; }
+                for actor in &mut self.actors {
+                    let previous = actor.handicap;
+                    let mut next = gen_range(0, HANDICAP_NAMES.len() as i32) as usize;
+                    if HANDICAP_NAMES.len() > 1 {
+                        while next == previous { next = gen_range(0, HANDICAP_NAMES.len() as i32) as usize; }
+                    }
+                    actor.handicap = next;
+                }
             }
         }
         for i in 0..self.actors.len() {
@@ -630,13 +650,23 @@ impl World {
             }
             if self.actors[i].bot {
                 let mut input = self.think(i);
-                match self.actors[i].handicap {
+                let handicap = self.actors[i].handicap;
+                match handicap {
                     1 => { input.jump_held = false; input.wheel_jump = false; }
-                    2 => { input.forward *= 0.55; input.side *= 0.55; }
                     3 => { input.side *= -1.0; }
+                    4 => { input.forward *= -1.0; input.side *= -1.0; }
                     _ => {}
                 }
+                let grounded_before = self.actors[i].body.on_ground;
                 self.actors[i].body.tick(&input, &self.map);
+                match handicap {
+                    2 => { self.actors[i].body.vel.x *= 0.58; self.actors[i].body.vel.z *= 0.58; }
+                    5 => { self.actors[i].body.vel.x *= 1.28; self.actors[i].body.vel.z *= 1.28; }
+                    6 if grounded_before && (input.jump_held || input.wheel_jump) => self.actors[i].body.vel.y *= 1.45,
+                    7 if !self.actors[i].body.on_ground => self.actors[i].body.vel.y -= 520.0 * TICK,
+                    8 if !self.actors[i].body.on_ground => self.actors[i].body.vel.y += 300.0 * TICK,
+                    _ => {}
+                }
                 apply_pads(&self.pads, &mut self.actors[i].body);
                 if self.mode == Mode::Practice && self.actors[i].timer <= 0.0 {
                     let mut a = std::mem::take(&mut self.actors[i]);
@@ -645,15 +675,23 @@ impl World {
                 }
             } else if i == 0 {
                 let mut input = Input { forward: local.forward, side: local.side, jump_held: local.jump_held, wheel_jump: local.wheel_jump, yaw: local.yaw };
-                if self.mode == Mode::HandicapRoulette {
-                    match self.actors[0].handicap {
-                        1 => { input.jump_held = false; input.wheel_jump = false; }
-                        2 => { input.forward *= 0.55; input.side *= 0.55; }
-                        3 => { input.side *= -1.0; }
-                        _ => {}
-                    }
+                let handicap = if self.mode == Mode::HandicapRoulette { self.actors[0].handicap } else { 0 };
+                match handicap {
+                    1 => { input.jump_held = false; input.wheel_jump = false; }
+                    3 => { input.side *= -1.0; }
+                    4 => { input.forward *= -1.0; input.side *= -1.0; }
+                    _ => {}
                 }
+                let grounded_before = self.actors[0].body.on_ground;
                 self.actors[0].body.tick(&input, &self.map);
+                match handicap {
+                    2 => { self.actors[0].body.vel.x *= 0.58; self.actors[0].body.vel.z *= 0.58; }
+                    5 => { self.actors[0].body.vel.x *= 1.28; self.actors[0].body.vel.z *= 1.28; }
+                    6 if grounded_before && (input.jump_held || input.wheel_jump) => self.actors[0].body.vel.y *= 1.45,
+                    7 if !self.actors[0].body.on_ground => self.actors[0].body.vel.y -= 520.0 * TICK,
+                    8 if !self.actors[0].body.on_ground => self.actors[0].body.vel.y += 300.0 * TICK,
+                    _ => {}
+                }
                 apply_pads(&self.pads, &mut self.actors[0].body);
             }
             let a = &mut self.actors[i];
