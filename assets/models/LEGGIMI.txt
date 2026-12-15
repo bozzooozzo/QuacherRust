@@ -1,19 +1,32 @@
-Metti qui i tuoi modelli OBJ e riavvia il gioco. Se un file manca, resta il modello integrato.
+QUACHERRUST — MODELLI 3D MODIFICABILI
+=====================================
 
-soldato.obj  tutti i giocatori e i bot
-arma1.obj    Piccozza
-arma2.obj    Schioppo
-arma3.obj    Doppia canna
-arma4.obj    Sparachiodi
-arma5.obj    Perforatore
-arma6.obj    Lanciagranate
-arma7.obj    Lanciarazzi
-arma8.obj    Folgoratore
+Questi file OBJ sono mesh neutre di partenza (blockout), non modelli finali fotorealistici.
+Aprili in Blender con File > Import > Wavefront (.obj). Le parti sono divise in gruppi OBJ selezionabili; puoi separarle con Object > Separate > By Loose Parts, scolpire, applicare bevel, retopologizzare e creare materiali/UV.
 
-Misure (1 unità Blender = 1 unità di gioco):
-- soldato: alto 56, largo circa 32, origine tra i piedi.
-- armi: lunghe circa 20, origine al centro, canna in avanti.
-Blender > Export > Wavefront OBJ: Forward Axis = Z, Up Axis = Y.
-In Blender il davanti del modello guarda verso +Y. Se in gioco è al contrario, ruotalo di 180 gradi.
+MODELLI CARICATI AUTOMATICAMENTE DAL GIOCO
+- soldato.obj: base umanoide neutra, altezza 56 unità, origine ai piedi.
+- arma1.obj: Piccozza.
+- arma2.obj: Schioppo.
+- arma3.obj: Doppia canna.
+- arma4.obj: Sparachiodi.
+- arma5.obj: Perforatore.
+- arma6.obj: Lanciagranate.
+- arma7.obj: Lanciarazzi.
+- arma8.obj: Folgoratore.
+- arma9.obj: Ray-Gun.
 
-Per ora: un solo colore (i soldati prendono il colore della squadra), niente texture né animazioni, massimo 20000 triangoli.
+ORIENTAMENTO E SCALA
+- Unità Blender = unità di gioco.
+- Soldato: alto 56, piedi a Y=0, fronte verso +Z.
+- Armi: fronte/canna verso +Z; asse verticale Y; origine circa al centro.
+- Il loader attuale inverte X per adattarsi al sistema di coordinate del gioco.
+- Mantieni ogni modello sotto 20.000 triangoli.
+- Applica le trasformazioni in Blender (Ctrl+A > Rotation & Scale) prima dell'esportazione.
+- Esporta in Wavefront OBJ. Il loader triangola le facce e legge solo vertici/facce.
+
+LIMITI ATTUALI DEL RENDERER OBJ
+Il gioco legge geometria OBJ e applica il colore della squadra/arma. Al momento non carica rig, armature, animazioni, normali, UV, materiali o texture dai modelli. I file sono quindi basi geometriche neutre: per un risultato fotorealistico serviranno rifinitura, UV e texture PBR, oltre a un successivo aggiornamento del renderer per materiali/normal map.
+
+AMBIENTI E PICKUP
+Il file environment_kit.obj contiene modelli di riferimento separati per cassa munizioni, kit medico, armatura, parete, pavimento, pilastro, rampa e copertura. Sono sorgenti modificabili e NON vengono ancora caricati automaticamente in partita: per usarli nel gioco occorre collegarli al renderer e ai punti di spawn. Vedi environment/LEGGIMI.md.
