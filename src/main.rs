@@ -497,9 +497,10 @@ async fn main() {
 
                 draw_text("TUTTE LE ARMI", panel_x + 30.0, slot_y + slot_h + 42.0, 22.0, WHITE);
                 let grid_y = slot_y + slot_h + 54.0;
+                let footer_y = sh - 64.0;
                 let card_gap = 12.0;
                 let card_w = (panel_w - 80.0 - card_gap * 2.0) / 3.0;
-                let card_h = ((sh - grid_y - 118.0) / 3.0).clamp(58.0, 76.0);
+                let card_h = ((footer_y - grid_y - 22.0) / 3.0).clamp(42.0, 76.0);
                 let mut weapon_rects = Vec::new();
                 for (id, info) in WEAPONS.iter().enumerate() {
                     let col = id % 3;
@@ -526,9 +527,11 @@ async fn main() {
                     if id == 5 || id == 6 { draw_rectangle(icon_x + 26.0, icon_y - 8.0, 13.0, 15.0, ORANGE); }
                     if id == 7 || id == 8 { draw_line(icon_x + 34.0, icon_y - 8.0, icon_x + 48.0, icon_y - 8.0, 2.0, SKYBLUE); }
                     draw_text(info.0, x + 62.0, y + 27.0, 19.0, WHITE);
-                    draw_text(&format!("DANNO {}  ·  {:.1}s", info.2, info.1), x + 62.0, y + 49.0, 14.0, LIGHTGRAY);
-                    draw_text(if equipped { "EQUIPAGGIATA" } else { "TRASCINA IN UNO SLOT" },
-                        x + 62.0, y + card_h - 7.0, 12.0, if equipped { GREEN } else { DARKGRAY });
+                    draw_text(&format!("DANNO {}  ·  {:.1}s", info.2, info.1), x + 62.0, y + 43.0, 13.0, LIGHTGRAY);
+                    if card_h >= 60.0 {
+                        draw_text(if equipped { "EQUIPAGGIATA" } else { "TRASCINA IN UNO SLOT" },
+                            x + 62.0, y + card_h - 7.0, 11.0, if equipped { GREEN } else { DARKGRAY });
+                    }
                     if is_mouse_button_pressed(MouseButton::Left) && hovered {
                         dragging_weapon = Some(id);
                     }
@@ -577,7 +580,6 @@ async fn main() {
                     }
                 }
 
-                let footer_y = sh - 64.0;
                 draw_text(&format!("{} / 3 SLOT · 1 / 2 / 3 CAMBIA ARMA · B APRE L'ARSENALE", weapon_loadout.len()),
                     panel_x + 30.0, footer_y + 18.0, 16.0, LIGHTGRAY);
                 let close_w = 260.0;
