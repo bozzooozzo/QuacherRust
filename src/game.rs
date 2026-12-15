@@ -109,6 +109,7 @@ pub const LEVELS: [(&str, f32, f32, f32, f32); 5] = [("Semplice", 1.5, 0.02, 0.1
 pub struct Item {
     pub pos: Vec3,
     pub shield: bool,
+    pub ammo: bool,
     pub wait: f32, // 0 = disponibile
 }
 
@@ -178,9 +179,17 @@ impl World {
             let found = spots.iter().filter_map(|&(x, z)| {
                 let top = vec3(x * 32.0, 600.0, z * 32.0);
                 let (f, _) = trace(top, top - vec3(0.0, 700.0, 0.0), vec3(16.0, 0.0, 16.0), &self.map);
-                (f < 1.0).then(|| Item { pos: top - vec3(0.0, 700.0 * f, 0.0), shield, wait: 0.0 })
+                (f < 1.0).then(|| Item { pos: top - vec3(0.0, 700.0 * f, 0.0), shield, ammo: false, wait: 0.0 })
             });
             self.items.extend(found.take(2));
+        }
+        // Munizioni in due punti laterali, con ricerca del pavimento per supportare mappe custom.
+        for (x, z) in [(-24.0, -24.0), (24.0, 24.0)] {
+            let top = vec3(x * 32.0, 600.0, z * 32.0);
+            let (f, _) = trace(top, top - vec3(0.0, 700.0, 0.0), vec3(16.0, 0.0, 16.0), &self.map);
+            if f < 1.0 {
+                self.items.push(Item { pos: top - vec3(0.0, 700.0 * f, 0.0), shield: false, ammo: true, wait: 0.0 });
+            }
         }
     }
 
@@ -190,9 +199,19 @@ impl World {
             if item.wait > 0.0 {
                 continue;
             }
-            let near = |a: &&mut Actor| a.hp > 0 && a.body.pos.distance(item.pos) < 40.0 && if item.shield { a.armor < 100 } else { a.hp < 100 };
+            let near = |a: &&mut Actor| {
+                if a.hp <= 0 || a.body.pos.distance(item.pos) >= 40.0 { return false; }
+                if item.ammo {
+                    [64, 56, 240, 200, 24, 24, 200, 200].iter().enumerate().any(|(i, max)| a.ammo[i + 1] < *max)
+                } else if item.shield { a.armor < 100 } else { a.hp < 100 }
+            };
             if let Some(a) = self.actors.iter_mut().find(near) {
-                if item.shield {
+                if item.ammo {
+                    for (i, (ammo, amount)) in a.ammo[1..].iter_mut().zip([16, 14, 60, 50, 6, 6, 50, 50]).enumerate() {
+                        *ammo = (*ammo + amount).min([64, 56, 240, 200, 24, 24, 200, 200][i]);
+                    }
+                    item.wait = 30.0;
+                } else if item.shield {
                     a.armor = (a.armor + 50).min(100);
                     item.wait = 25.0;
                 } else {
