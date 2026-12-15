@@ -35,7 +35,7 @@ jobs:
       - name: Test
         run: cargo test --all-targets
       - name: Build Windows executables (game + developer tools)
-        run: cargo build --release --bin quacher --bin quacher-dev --bin vpk2quacher --bin vpk2quacher-gui
+        run: cargo build --release --bin quacher --bin quacher-dev --bin vpk2quacher --bin vpk2quacher-gui --bin quacher-bevy
       - name: Package Windows build
         shell: pwsh
         run: |
