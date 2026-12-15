@@ -44,6 +44,20 @@ The packaged desktop build contains both \`quacher\` and \`quacher-dev\`.
 - F6: save a temporary test map and launch the regular game directly on it.
 - \`--builtin "Map Name"\`: start from an existing built-in map. Exporting with F5 overrides that map without changing the source code.
 
+## VPK Importer GUI (desktop)
+
+The desktop test build also includes `vpk2quacher-gui`, a graphical front end for the same converter:
+- Select a `.vpk` archive or a single `.bsp` map.
+- Choose the destination folder.
+- Start conversion and read the result/error in the log panel.
+- On Windows, **Sfoglia** opens native file/folder dialogs. On Linux/macOS, enter or paste the paths in the fields.
+- Keep `vpk2quacher.exe` (or the platform binary) beside the GUI executable; the GUI launches that converter in the background.
+
+Build all developer tools with:
+```sh
+cargo build --release --bin quacher --bin quacher-dev --bin vpk2quacher --bin vpk2quacher-gui
+``
+
 ## Source VPK/BSP compatibility
 
 The standalone `vpk2quacher` utility accepts a Source VPK archive directly. It extracts the archive and automatically converts every supported `.bsp` it finds:
