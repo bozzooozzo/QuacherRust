@@ -214,6 +214,8 @@ async fn main() {
                         let mut world = World::new(Mode::Practice);
                         world.load(&std::fs::read_to_string(format!("maps/custom{}.map", e.slot)).unwrap_or_default());
                         session = Some(Session { world, server: None, client: None });
+                        grabbed = true;
+                        grab(true);
                         editor = None;
                     }
                     _ => {}
@@ -267,7 +269,12 @@ async fn main() {
                                 world.load(text);
                                 world.lobby = mode == Mode::Host;
                                 if draft_mode && mode == Mode::Host { world.start = 15.0; }
+                                let starts_in_game = !world.lobby;
                                 session = Some(Session { world, server, client: None });
+                                if starts_in_game {
+                                    grabbed = true;
+                                    grab(true);
+                                }
                             }
                             Err(e) => error = e.to_string(),
                         }
@@ -347,6 +354,9 @@ async fn main() {
         if get_time() - last_stats_save > 4.0 { stats.save(); last_stats_save = get_time(); }
         if is_key_pressed(KeyCode::Escape) || pad_start_edge {
             grabbed = !grabbed;
+            loadout_open = false;
+            dragging_slot = None;
+            dragging_weapon = None;
             grab(grabbed);
             pause_settings = false;
         }
@@ -465,7 +475,7 @@ async fn main() {
             let input = Input { forward: if grabbed { (axis(set.keys[0], set.keys[1]) + pad_forward).clamp(-1.0, 1.0) } else { 0.0 }, side: if grabbed { (axis(set.keys[3], set.keys[2]) + pad_side).clamp(-1.0, 1.0) } else { 0.0 }, jump_held: grabbed && (is_key_down(set.keys[4]) || pad_jump), wheel_jump: grabbed && wheel, yaw };
             let fire = click || grabbed && (is_mouse_button_down(MouseButton::Left) || pad_fire);
             let alt = grabbed && weapon == 6 && (is_mouse_button_down(MouseButton::Right) || pad_alt);
-            let frozen = s.world.lobby || s.world.start > 0.0 || s.world.over();
+            let frozen = s.world.lobby || s.world.start > 0.0 || s.world.over() || !grabbed || loadout_open || pause_settings;
             let mut mine = s.world.actors.iter_mut().find(|a| a.id == my_id);
             if let Some(a) = mine.as_mut() {
                 previous = a.body.pos;
@@ -484,6 +494,8 @@ async fn main() {
                     c.send_name(&profile.name);
                     c.send(None, false);
                 }
+            } else if !grabbed && s.server.is_none() {
+                // In single player la pausa congela anche bot, fisica e timer.
             } else {
                 s.world.tick(&input);
             }
@@ -784,6 +796,16 @@ async fn main() {
         if (!profile.open && is_key_pressed(KeyCode::B) && !set.keys.contains(&KeyCode::B)) || pad_loadout_edge {
             loadout_open = !loadout_open;
             if loadout_open {
+                grabbed = false;
+                grab(false);
+            } else {
+                grabbed = true;
+                grab(true);
+                dragging_slot = None;
+                dragging_weapon = None;
+            }
+        }
+        if loadout_open {
                 ui::backdrop();
                 let sw = screen_width();
                 let sh = screen_height();
@@ -944,7 +966,8 @@ async fn main() {
                     draw_rectangle(mx + 12.0, my + 12.0, measure_text(&label, None, 18, 1.0).width + 20.0, 30.0, Color::new(0.02, 0.03, 0.05, 0.94));
                     draw_text(&label, mx + 22.0, my + 33.0, 18.0, GOLD);
                 }
-            } else if pause_settings && profile.open {
+        } else if !grabbed {
+            if pause_settings && profile.open {
                 profile.menu();
             } else if pause_settings {
                 pause_settings = !set.menu(&mut profile);
