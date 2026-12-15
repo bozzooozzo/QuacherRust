@@ -509,10 +509,20 @@ pub fn animate(a: &mut Actor, p: Vec3, dt: f32) {
     a.seen = p;
 }
 
-/// Otto: Assaltatore, Colosso, Esploratore, Droide, Papero, Ninja, Cavaliere, Astronauta.
+/// Beta realistica: operatore tattico coerente, con varianti cromatiche sobrie.
 pub fn soldier(pos: Vec3, a: &Actor) {
-    let v = a.id as usize % 8;
-    let col = [BLUE, RED, GREEN, PURPLE, YELLOW, PINK, ORANGE][a.id as usize % 7];
+    // Evitiamo per ora skin fantasy/cartoon: la beta usa una silhouette umana
+    // uniforme e una palette tattica leggibile, in attesa dei modelli glTF riggati.
+    let v = 0usize;
+    let col = [
+        Color::new(0.30, 0.39, 0.31, 1.0), // olive
+        Color::new(0.28, 0.36, 0.44, 1.0), // slate blue
+        Color::new(0.43, 0.34, 0.25, 1.0), // coyote
+        Color::new(0.25, 0.28, 0.29, 1.0), // charcoal
+        Color::new(0.48, 0.43, 0.32, 1.0), // sand
+        Color::new(0.34, 0.30, 0.29, 1.0), // earth
+        Color::new(0.24, 0.32, 0.30, 1.0), // forest
+    ][a.id as usize % 7];
     let t = get_time() as f32 + a.id as f32;
     let wide = [1.0, 1.3, 0.82, 0.95, 1.05, 0.8, 1.15, 1.1][v];
     let tall = [1.0, 1.06, 0.96, 1.02, 0.9, 0.97, 1.05, 1.0][v];
