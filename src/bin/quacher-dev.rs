@@ -385,15 +385,15 @@ async fn main() {
         }
         draw_text(&format!("Base: {base}   Altezza: {height}"), 26.0, 474.0, 17.0, WHITE);
         draw_text("Su/Giu: altezza · PagSu/Giu: base", 26.0, 500.0, 14.0, LIGHTGRAY);
-        draw_text("Seleziona: 6 · IJKL: sposta · Backspace: elimina", 26.0, 520.0, 14.0, LIGHTGRAY);
-        draw_text("M: materiale · altezza/base su oggetto selezionato", 26.0, 542.0, 13.0, LIGHTGRAY);
-        draw_text("Mouse destro: ruota · Shift+destro: elimina", 26.0, 532.0, 14.0, LIGHTGRAY);
-        draw_text("WASD: sposta · Q/E: quota", 26.0, 554.0, 14.0, LIGHTGRAY);
-        draw_text("Rotella: zoom · V: vista dall'alto", 26.0, 576.0, 14.0, LIGHTGRAY);
-        draw_text("Ctrl+Z: annulla · Ctrl+S: salva", 26.0, 608.0, 14.0, LIGHTGRAY);
-        draw_text("F5: esporta override · F6: testa", 26.0, 630.0, 14.0, LIGHTGRAY);
-        draw_text("N: cambia suffisso · --builtin Nome", 26.0, 652.0, 14.0, LIGHTGRAY);
-        draw_text("Coordinate .map: 1 cella = 32u", 26.0, 684.0, 14.0, LIGHTGRAY);
+        draw_text("Seleziona: 6 · IJKL: sposta · Backspace: elimina", 26.0, 520.0, 13.0, LIGHTGRAY);
+        draw_text("M: materiale · altezza/base su oggetto selezionato", 26.0, 542.0, 12.0, LIGHTGRAY);
+        draw_text("Mouse destro: ruota · Shift+destro: elimina", 26.0, 580.0, 14.0, LIGHTGRAY);
+        draw_text("WASD: sposta · Q/E: quota", 26.0, 602.0, 14.0, LIGHTGRAY);
+        draw_text("Rotella: zoom · V: vista dall'alto", 26.0, 624.0, 14.0, LIGHTGRAY);
+        draw_text("Ctrl+Z: annulla · Ctrl+S: salva", 26.0, 646.0, 14.0, LIGHTGRAY);
+        draw_text("F5: esporta override · F6: testa", 26.0, 668.0, 14.0, LIGHTGRAY);
+        draw_text("N: cambia suffisso · --builtin Nome", 26.0, 690.0, 14.0, LIGHTGRAY);
+        draw_text("Coordinate .map: 1 cella = 32u", 26.0, 712.0, 14.0, LIGHTGRAY);
         if get_time() < status_until || status_until == 0.0 {
             draw_text(&status, 330.0, screen_height() - 22.0, 17.0, GREEN);
         }

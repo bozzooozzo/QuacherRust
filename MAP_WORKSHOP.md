@@ -30,6 +30,7 @@ The packaged desktop build contains both \`quacher\` and \`quacher-dev\`.
 - V: toggle top view.
 - 1: block; 2: Z ramp; 3: spawn; 4: X ramp; 5: booster.
 - Left click/drag: create a brush; left click with Spawn: place a spawn; two clicks with Booster: set start and end.
+- 6: select a brush; IJKL: move it; Up/Down: change its height; PageUp/PageDown: change its base; M: change its material; Backspace: delete it.
 - M: cycle the nine material presets.
 - Up/Down: brush height; PageUp/PageDown: base height.
 - Ctrl+Z: undo the last created item.
