@@ -229,7 +229,7 @@ async fn main() {
                     let w = (screen_width() - 120.0) / columns;
                     let col = |i: usize| 24.0 + i as f32 * (w + 18.0);
                     ui::panel(18.0, y - 22.0, screen_width() - 36.0, 84.0);
-                    if mode == Mode::Deathmatch && ui::button(&format!("Bot: {}", LEVELS[level].0), col(0), y, w) { level = (level + 1) % 5; }
+                    if (mode == Mode::Deathmatch || mode == Mode::HandicapRoulette) && ui::button(&format!("Bot: {}", LEVELS[level].0), col(0), y, w) { level = (level + 1) % 5; }
                     if mode == Mode::Host && ui::button(&format!("Bot: {bot_count}"), col(0), y, w) { bot_count = (bot_count + 1) % 7; }
                     if mode == Mode::Host && ui::button(&format!("Difficoltà: {}", LEVELS[level].0), col(1), y, w) { level = (level + 1) % LEVELS.len(); }
                     if mode == Mode::Host && ui::button(if draft_mode { "Map Draft" } else { "Tutti contro tutti" }, col(2), y, w) { draft_mode = !draft_mode; }
@@ -306,6 +306,7 @@ async fn main() {
             match choice {
                 Some(0) => picking = Some(Mode::Practice),
                 Some(1) => picking = Some(Mode::Deathmatch),
+                Some(7) => picking = Some(Mode::HandicapRoulette),
                 Some(2) => picking = Some(Mode::Host),
                 Some(3) => match {
                     // sei caratteri senza punti = codice stanza
