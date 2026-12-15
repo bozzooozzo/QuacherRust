@@ -31,7 +31,7 @@ The current game is a Rust + Macroquad 0.4.16 application. Rendering is primaril
 - Existing OBJ templates in `assets/models/templates/` are blockout starting points, not final character assets.
 
 ### Main technical constraints
-- The current Macroquad `Vertex`/ `Mesh` path does not expose joint-index and joint-weight vertex attributes for a conventional GPU skeletal skinning pipeline.
+- Macroquad 0.4.16 exposes a fixed vertex layout (`position`, `texcoord`, `color0`, `normal`); its `normal` field is a `Vec4` and can carry custom shader data, but the stock layout does not provide dedicated joint-index and joint-weight attributes while also preserving vertex normals and color. Packing skin data into the spare channels is a constrained compromise, not a robust full-quality character path. A dedicated miniquad vertex layout/pipeline is the likely production solution; a CPU-skinning prototype can validate animation first.
 - The current game camera and render loop are intertwined with gameplay and UI. New rendering should be introduced behind a narrow renderer API rather than rewriting the game loop.
 - The current actor animation values are useful gameplay signals, but they are not a substitute for animation clips and a character animation state machine.
 
@@ -94,7 +94,7 @@ Introduce a renderer boundary in stages:
 - `render::character`: character instance, pose, material overrides and LOD selection.
 - `render::viewmodel`: first-person arms and weapon presentation, isolated from world characters.
 
-Macroquad custom materials/shaders can be used for the initial PBR material path. For skeletal rendering, run a small technical spike before committing to the final implementation:
+Macroquad 0.4.16 supports custom materials/shaders and custom uniforms/textures, so the first PBR material path can remain inside Macroquad. Its standard material pipeline uses the fixed vertex layout described above. For skeletal rendering, run a small technical spike before committing to the final implementation:
 1. Confirm the exact Macroquad/miniquad custom-pipeline hooks available in the pinned dependency.
 2. Prototype one skinned mesh with a two-bone animation.
 3. Prefer GPU skinning using a custom vertex layout/pipeline if feasible.
