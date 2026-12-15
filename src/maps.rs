@@ -58,8 +58,7 @@ pub fn validate(text: &str) -> bool {
 pub fn parse(text: &str) -> (Vec<Brush>, Vec<Vec3>, Vec<(Vec3, Vec3)>) {
     let mut pads = vec![];
     let block = |x: f32, y: f32, z: f32, w: f32, h: f32, d: f32| Brush::block(vec3(x, y, z) * 32.0, vec3(x + w, y + h, z + d) * 32.0);
-    let mut map = vec![block(-56.0, -1.0, -56.0, 112.0, 1.0, 112.0), block(-57.0, 0.0, -56.0, 1.0, 16.0, 112.0),
-        block(56.0, 0.0, -56.0, 1.0, 16.0, 112.0), block(-56.0, 0.0, -57.0, 112.0, 16.0, 1.0), block(-56.0, 0.0, 56.0, 112.0, 16.0, 1.0)];
+    let mut map: Vec<Brush> = Vec::new();
     let mut spawns = vec![];
     if text.starts_with("v;") {
         map.clear(); // mappa sospesa: niente pavimento né muri
@@ -111,6 +110,27 @@ pub fn parse(text: &str) -> (Vec<Brush>, Vec<Vec3>, Vec<(Vec3, Vec3)>) {
     }
     // Nessuno spawn esplicito: il gameplay sceglie i punti standard distribuiti,
     // invece di sovrapporre tutti gli attori al fallback centrale.
+    // Le mappe Arena/Sandbox scalano anche gli spawn: pavimento e perimetro
+    // devono quindi seguire l'estensione reale della geometria, non restare a 56u.
+    if !text.starts_with("v;") {
+        let (min_x, max_x, min_z, max_z) = if map.is_empty() {
+            (-56.0 * 32.0, 56.0 * 32.0, -56.0 * 32.0, 56.0 * 32.0)
+        } else {
+            map.iter().fold(
+                (f32::INFINITY, f32::NEG_INFINITY, f32::INFINITY, f32::NEG_INFINITY),
+                |(lx, hx, lz, hz), b| (lx.min(b.min.x), hx.max(b.max.x), lz.min(b.min.z), hz.max(b.max.z))
+            )
+        };
+        let margin = 20.0 * 32.0;
+        let (x0, z0) = (min_x - margin, min_z - margin);
+        let (width, depth) = (max_x - min_x + margin * 2.0, max_z - min_z + margin * 2.0);
+        let wall = 32.0;
+        map.insert(0, block(x0, -32.0, z0, width, 32.0, depth));
+        map.push(block(x0 - wall, 0.0, z0 - wall, wall, 512.0, depth + wall * 2.0));
+        map.push(block(x0 + width, 0.0, z0 - wall, wall, 512.0, depth + wall * 2.0));
+        map.push(block(x0, 0.0, z0 - wall, width, 512.0, wall));
+        map.push(block(x0, 0.0, z0 + depth, width, 512.0, wall));
+    }
     (map, spawns, pads)
 }
 
@@ -194,6 +214,22 @@ mod tests {
         let (map, _, _) = super::parse(&scaled);
         let max_x = map.iter().map(|b| b.max.x).fold(f32::NEG_INFINITY, f32::max);
         assert!(max_x > 56.0 * 32.0, "la mappa non ha superato la vecchia estensione: {max_x}");
+    }
+
+    #[test]
+    fn spawn_mappe_arena_scalate_sopra_il_pavimento() {
+        for (name, text) in super::all().iter().filter(|(name, _)| super::category(name) == "Arena" || super::category(name) == "Sandbox") {
+            let (map, spawns, _) = super::parse(text);
+            assert!(!spawns.is_empty(), "{name}: nessuno spawn");
+            for spawn in spawns {
+                let from = spawn + macroquad::math::vec3(0.0, 300.0, 0.0);
+                let to = spawn - macroquad::math::vec3(0.0, 300.0, 0.0);
+                let (fraction, _) = crate::physics::trace(from, to, macroquad::math::vec3(16.0, 0.0, 16.0), &map);
+                assert!(fraction < 1.0, "{name}: spawn senza pavimento sotto {spawn}");
+                let landed = from.lerp(to, fraction);
+                assert!((landed.y - spawn.y).abs() < 80.0, "{name}: pavimento troppo distante dallo spawn {spawn} -> {landed}");
+            }
+        }
     }
 
     #[test]

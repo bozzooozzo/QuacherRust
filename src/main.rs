@@ -336,6 +336,7 @@ async fn main() {
                 Some(1) => { weapon_loadout = vec![6, 3, 8]; weapon_slot = 0; weapon = 6; picking = Some(Mode::Deathmatch); },
                 Some(7) => { weapon_loadout = vec![6, 3, 8]; weapon_slot = 0; weapon = 6; picking = Some(Mode::HandicapRoulette); },
                 Some(8) => { weapon_loadout = vec![1, 10, 11]; weapon_slot = 0; weapon = 1; picking = Some(Mode::Siege); },
+                Some(9) => { weapon_loadout = vec![game::GUN_GAME_WEAPONS[0]]; weapon_slot = 0; weapon = game::GUN_GAME_WEAPONS[0]; picking = Some(Mode::GunGame); },
                 Some(2) => { weapon_loadout = vec![6, 3, 8]; weapon_slot = 0; weapon = 6; picking = Some(Mode::Host); },
                 Some(3) => match {
                     // sei caratteri senza punti = codice stanza
@@ -484,6 +485,14 @@ async fn main() {
         if let Some(slot) = slot_pick {
             weapon_slot = slot.min(weapon_loadout.len() - 1);
             weapon = weapon_loadout[weapon_slot];
+        }
+        if s.world.mode == Mode::GunGame {
+            if let Some(a) = s.world.actors.iter().find(|a| a.id == my_id) {
+                weapon = a.weapon;
+                weapon_loadout.clear();
+                weapon_loadout.push(weapon);
+                weapon_slot = 0;
+            }
         }
         if weapon != 9 {
             sniper_aiming = false;
@@ -797,11 +806,28 @@ async fn main() {
         } else {
             let (cx, cy) = (screen_width() * 0.5, screen_height() * 0.5);
             let radius = (screen_height() * 0.43).min(screen_width() * 0.44);
-            let shade = Color::new(0.0, 0.0, 0.0, 0.78);
+            let shade = BLACK;
             draw_rectangle(0.0, 0.0, screen_width(), cy - radius, shade);
             draw_rectangle(0.0, cy + radius, screen_width(), screen_height() - cy - radius, shade);
             draw_rectangle(0.0, cy - radius, cx - radius, radius * 2.0, shade);
             draw_rectangle(cx + radius, cy - radius, screen_width() - cx - radius, radius * 2.0, shade);
+            // Chiude gli angoli con triangoli: fuori dalla lente non resta alcuna immagine.
+            for quadrant in 0..4 {
+                let start = quadrant as f32 * std::f32::consts::FRAC_PI_2;
+                let corner = match quadrant {
+                    0 => vec2(screen_width(), screen_height()),
+                    1 => vec2(0.0, screen_height()),
+                    2 => vec2(0.0, 0.0),
+                    _ => vec2(screen_width(), 0.0),
+                };
+                for segment in 0..12 {
+                    let a = start + segment as f32 * std::f32::consts::FRAC_PI_2 / 12.0;
+                    let b = start + (segment + 1) as f32 * std::f32::consts::FRAC_PI_2 / 12.0;
+                    let p1 = vec2(cx + a.cos() * radius, cy + a.sin() * radius);
+                    let p2 = vec2(cx + b.cos() * radius, cy + b.sin() * radius);
+                    draw_triangle(corner, p1, p2, shade);
+                }
+            }
             draw_circle_lines(cx, cy, radius, 1.5, WHITE);
             let gap = 7.0;
             draw_line(cx - radius, cy, cx - gap, cy, 1.1, WHITE);
@@ -904,7 +930,7 @@ async fn main() {
             draw_text(&notice.1, cx - size.width / 2.0, cy + 80.0, 40.0, GOLD);
         }
 
-        if (!profile.open && is_key_pressed(KeyCode::B) && !set.keys.contains(&KeyCode::B)) || pad_loadout_edge {
+        if s.world.mode != Mode::GunGame && ((!profile.open && is_key_pressed(KeyCode::B) && !set.keys.contains(&KeyCode::B)) || pad_loadout_edge) {
             loadout_open = !loadout_open;
             if loadout_open {
                 grabbed = false;

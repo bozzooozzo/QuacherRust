@@ -3,7 +3,9 @@ use macroquad::math::{vec3, Vec3};
 use macroquad::rand::gen_range;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Mode { Practice, Deathmatch, HandicapRoulette, Siege, Host }
+pub enum Mode { Practice, Deathmatch, HandicapRoulette, Siege, GunGame, Host }
+
+pub const GUN_GAME_WEAPONS: [usize; 5] = [1, 2, 9, 10, 11];
 
 pub const HANDICAP_NAMES: [&str; 10] = [
     "Nessuno", "Senza salto", "Movimento lento", "Strafe invertito",
@@ -167,9 +169,9 @@ pub struct World {
 
 impl World {
     pub fn new(mode: Mode) -> Self {
-        let mut w = World { lobby: false, items: vec![], pads: vec![], limit: 20, time_left: -1.0, minutes: 0.0, level: 2, mode, map: map(), start: if mode == Mode::Practice { 0.0 } else { 3.0 }, events: vec![], seq: 0, over: 0.0, roulette_timer: 0.0, actors: vec![], next_id: 0, shots: vec![], text: String::new(), spawns: vec![] };
+        let mut w = World { lobby: false, items: vec![], pads: vec![], limit: if mode == Mode::GunGame { GUN_GAME_WEAPONS.len() as i32 } else { 20 }, time_left: -1.0, minutes: 0.0, level: 2, mode, map: map(), start: if mode == Mode::Practice { 0.0 } else { 3.0 }, events: vec![], seq: 0, over: 0.0, roulette_timer: 0.0, actors: vec![], next_id: 0, shots: vec![], text: String::new(), spawns: vec![] };
         w.add(false);
-        let bots = match mode { Mode::Practice => 4, Mode::Deathmatch | Mode::HandicapRoulette | Mode::Siege => 5, Mode::Host => 0 };
+        let bots = match mode { Mode::Practice => 4, Mode::Deathmatch | Mode::HandicapRoulette | Mode::Siege | Mode::GunGame => 5, Mode::Host => 0 };
         for _ in 0..bots {
             w.add(true);
         }
@@ -322,6 +324,8 @@ impl World {
     }
 
     fn respawn(&self, a: &mut Actor) {
+        let previous_weapon = a.weapon;
+        let first_spawn = a.spawn == 0;
         let target = a.bot && self.mode == Mode::Practice;
         let candidates: Vec<Vec3> = if !self.spawns.is_empty() {
             self.spawns.clone()
@@ -355,7 +359,9 @@ impl World {
         a.body = Player { pos: chosen, auto_hop: a.body.auto_hop, ..Default::default() };
         a.hp = 100;
         a.armor = 0;
-        a.weapon = if a.bot {
+        a.weapon = if self.mode == Mode::GunGame {
+            if first_spawn { GUN_GAME_WEAPONS[0] } else { previous_weapon }
+        } else if a.bot {
             if self.mode == Mode::Siege { [1, 2, 10, 11][gen_range(0, 4)] }
             else { [1, 2, 3, 6, 9][gen_range(0, 5)] }
         } else if self.mode == Mode::Siege { 11 } else { 6 };
@@ -456,6 +462,26 @@ impl World {
     }
 
     /// `at`: punto d'impatto (None per le esplosioni).
+    fn award_kill(&mut self, owner: u32, head: bool) {
+        if let Some(k) = self.actors.iter_mut().find(|a| a.id == owner) {
+            if self.mode == Mode::GunGame {
+                let stage = GUN_GAME_WEAPONS.iter().position(|&weapon| weapon == k.weapon).unwrap_or(0);
+                let next = stage + 1;
+                k.kills = k.kills.saturating_add(1);
+                if next >= GUN_GAME_WEAPONS.len() {
+                    k.frags = self.limit;
+                } else {
+                    k.frags = next as i32;
+                    k.weapon = GUN_GAME_WEAPONS[next];
+                }
+            } else {
+                k.frags = (k.frags + 1).min(self.limit);
+                k.kills = (k.kills + 1).min(self.limit as u32);
+            }
+            if head { k.headshots = k.headshots.saturating_add(1); }
+        }
+    }
+
     fn hurt(&mut self, j: usize, owner: u32, mut damage: f32, dir: Vec3, at: Option<Vec3>) {
         if self.actors[j].shield || self.actors.iter().any(|a| a.frags >= self.limit) {
             return;
@@ -499,12 +525,12 @@ impl World {
         if dead {
             a.timer = 1.5;
             a.deaths += 1;
-            if let Some(k) = self.actors.iter_mut().find(|a| a.id == owner) {
-                if me { k.frags = (k.frags - 1).max(0); } else {
-                    k.frags = (k.frags + 1).min(self.limit);
-                    k.kills = (k.kills + 1).min(self.limit as u32);
-                    if head { k.headshots += 1; }
+            if me {
+                if let Some(k) = self.actors.iter_mut().find(|a| a.id == owner) {
+                    k.frags = (k.frags - 1).max(0);
                 }
+            } else {
+                self.award_kill(owner, head);
             }
         }
     }
@@ -683,10 +709,7 @@ impl World {
             self.actors[i].deaths += 1;
             self.actors[i].frags = (self.actors[i].frags - 1).max(0);
             if let Some(owner) = killer {
-                if let Some(k) = self.actors.iter_mut().find(|a| a.id == owner) {
-                    k.frags = (k.frags + 1).min(self.limit);
-                    k.kills = (k.kills + 1).min(self.limit as u32);
-                }
+                self.award_kill(owner, false);
                 self.emit(3, owner, victim, pos);
             }
         }
