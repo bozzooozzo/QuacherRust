@@ -108,13 +108,18 @@ pub const WEAPONS: [(&str, f32, i32, u32, f32, f32); 12] = [
     ("Perforatore", 0.1, 18, 1, 0.0, 1000.0),
     ("Lanciagranate", 0.6, 120, 1, 0.0, 600.0),
     ("Lanciarazzi", 0.8, 110, 1, 0.0, 1000.0),
-    ("Folgoratore", 0.1, 30, 1, 0.0, 0.0),
-    ("Ray-Gun", 0.0, 2, 1, 0.0, 0.0),
+    ("Folgoratore", 0.12, 12, 1, 0.0, 0.0),
+    ("Ray-Gun", 0.0, 10, 1, 0.0, 0.0),
     ("Fucile di precisione", 1.15, 50, 1, 0.0, 0.0),
-    ("SMG", 0.075, 10, 1, 0.045, 0.0),
-    ("Fucile d'assalto", 0.11, 18, 1, 0.018, 0.0),
+    ("MP5K", 0.085, 10, 1, 0.035, 0.0),
+    ("Carabina M4 CQB", 0.12, 14, 1, 0.014, 0.0),
 ];
 pub const BOOST: usize = 12;
+
+/// In Siege CQB sono disponibili solo le due armi dedicate e il cecchino condiviso.
+pub fn weapon_allowed(mode: Mode, weapon: usize) -> bool {
+    mode != Mode::Siege || [9, 10, 11].contains(&weapon)
+}
 /// (nome, rotazione, probabilità di sparo, errore di mira, danno)
 pub const LEVELS: [(&str, f32, f32, f32, f32); 5] = [("Semplice", 1.5, 0.02, 0.12, 0.2), ("Facile", 2.5, 0.04, 0.07, 0.3),
     ("Normale", 4.0, 0.1, 0.04, 0.45), ("Difficile", 8.0, 0.25, 0.015, 0.7), ("Impossibile", 60.0, 1.0, 0.0, 1.0)];
@@ -362,9 +367,9 @@ impl World {
         a.weapon = if self.mode == Mode::GunGame {
             if first_spawn { GUN_GAME_WEAPONS[0] } else { previous_weapon }
         } else if a.bot {
-            if self.mode == Mode::Siege { [1, 2, 10, 11][gen_range(0, 4)] }
+            if self.mode == Mode::Siege { [10, 11][gen_range(0, 2)] }
             else { [1, 2, 3, 6, 9][gen_range(0, 5)] }
-        } else if self.mode == Mode::Siege { 11 } else { 6 };
+        } else if self.mode == Mode::Siege { 10 } else { 6 };
         a.ammo = [999, 32, 28, 120, 100, 12, 12, 100, 100, 20, 180, 120];
         a.spawn += 1;
         a.shield = !target;
@@ -564,7 +569,7 @@ impl World {
             a.ray_pulse -= pulse_interval;
             a.ammo[8] -= 1;
             a.shots_fired += 1;
-            let damage = (2.0 + ((a.ray_track - 0.2).max(0.0) / 0.2).floor() * 2.0).min(100.0);
+            let damage = (10.0 + ((a.ray_track - 0.2).max(0.0) / 0.2).floor() * 5.0).min(100.0);
             let impact = self.actors[j].body.pos + vec3(0.0, 30.0, 0.0);
             self.hurt(j, owner, damage, Vec3::ZERO, Some(impact));
         }
@@ -1187,11 +1192,16 @@ mod siege_mode_tests {
     #[test]
     fn modalita_siege_usa_solo_armi_cqb_per_giocatori_e_bot() {
         let w = World::new(Mode::Siege);
-        assert_eq!(w.actors[0].weapon, 11);
-        assert_eq!(WEAPONS[10].0, "SMG");
-        assert_eq!(WEAPONS[11].0, "Fucile d'assalto");
+        assert_eq!(w.actors[0].weapon, 10);
+        assert_eq!(WEAPONS[10].0, "MP5K");
+        assert_eq!(WEAPONS[11].0, "Carabina M4 CQB");
+        assert!(weapon_allowed(Mode::Siege, 9));
+        assert!(weapon_allowed(Mode::Siege, 10));
+        assert!(weapon_allowed(Mode::Siege, 11));
+        for weapon in 0..9 { assert!(!weapon_allowed(Mode::Siege, weapon)); }
+        assert!(weapon_allowed(Mode::Deathmatch, 7));
         for bot in w.actors.iter().filter(|a| a.bot) {
-            assert!([1, 2, 10, 11].contains(&bot.weapon), "arma non CQB assegnata al bot: {}", bot.weapon);
+            assert!([10, 11].contains(&bot.weapon), "arma non CQB assegnata al bot: {}", bot.weapon);
         }
     }
 }
