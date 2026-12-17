@@ -113,11 +113,12 @@ pub const HIT: usize = 14;
 pub const HEAD: usize = 15;
 pub const KILL: usize = 16;
 pub const HURT: usize = 17;
+pub const FOOTSTEP: usize = 18;
 
 /// File in assets/sounds: creati se mancano, sostituibili.
 pub async fn sounds() -> Vec<Sound> {
     let _ = std::fs::create_dir_all("assets/sounds");
-    let list: [(&str, f32, f32, f32, f32, f32, &[f32]); 18] = [
+    let list: [(&str, f32, f32, f32, f32, f32, &[f32]); 19] = [
         ("arma1", 0.16, 500.0, 120.0, 0.7, 0.25, &[]),
         ("arma2", 0.35, 160.0, 50.0, 0.75, 0.35, &[]),
         ("arma3", 0.55, 120.0, 35.0, 0.75, 0.25, &[]),
@@ -136,6 +137,7 @@ pub async fn sounds() -> Vec<Sound> {
         ("headshot", 0.35, 0.0, 0.0, 0.0, 0.0, &[2349.0, 3136.0]),
         ("kill", 0.32, 0.0, 0.0, 0.0, 0.0, &[784.0, 1175.0, 1568.0]),
         ("danno", 0.18, 170.0, 80.0, 0.3, 0.1, &[]),
+        ("passo", 0.11, 105.0, 62.0, 0.82, 0.32, &[]),
     ];
     let mut out = vec![];
     for (name, secs, f0, f1, noise, cut, notes) in list {
