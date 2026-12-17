@@ -5,7 +5,7 @@ use macroquad::rand::gen_range;
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Mode { Practice, Deathmatch, HandicapRoulette, Siege, GunGame, Host }
 
-pub const GUN_GAME_WEAPONS: [usize; 5] = [1, 2, 9, 10, 11];
+pub const GUN_GAME_WEAPONS: [usize; 5] = [1, 2, 3, 6, 9];
 
 pub const HANDICAP_NAMES: [&str; 10] = [
     "Nessuno", "Senza salto", "Movimento lento", "Strafe invertito",
@@ -118,7 +118,7 @@ pub const BOOST: usize = 12;
 
 /// In Siege CQB sono disponibili solo le due armi dedicate e il cecchino condiviso.
 pub fn weapon_allowed(mode: Mode, weapon: usize) -> bool {
-    mode != Mode::Siege || [9, 10, 11].contains(&weapon)
+    if mode == Mode::Siege { [9, 10, 11].contains(&weapon) } else { ![10, 11].contains(&weapon) }
 }
 /// (nome, rotazione, probabilità di sparo, errore di mira, danno)
 pub const LEVELS: [(&str, f32, f32, f32, f32); 5] = [("Semplice", 1.5, 0.02, 0.12, 0.2), ("Facile", 2.5, 0.04, 0.07, 0.3),
@@ -743,7 +743,7 @@ impl World {
         }
         for i in 0..self.actors.len() {
             if self.mode == Mode::Siege && !weapon_allowed(self.mode, self.actors[i].weapon) {
-                self.actors[i].weapon = 10;
+                self.actors[i].weapon = if self.mode == Mode::Siege { 10 } else { 6 };
             }
             self.actors[i].cooldown -= TICK;
             self.actors[i].alt_cooldown = (self.actors[i].alt_cooldown - TICK).max(0.0);
@@ -1205,6 +1205,10 @@ mod siege_mode_tests {
         assert!(weapon_allowed(Mode::Siege, 11));
         for weapon in 0..9 { assert!(!weapon_allowed(Mode::Siege, weapon)); }
         assert!(weapon_allowed(Mode::Deathmatch, 7));
+        assert!(!weapon_allowed(Mode::Deathmatch, 10));
+        assert!(!weapon_allowed(Mode::Deathmatch, 11));
+        assert!(!weapon_allowed(Mode::GunGame, 10));
+        assert!(!weapon_allowed(Mode::GunGame, 11));
         for bot in w.actors.iter().filter(|a| a.bot) {
             assert!([10, 11].contains(&bot.weapon), "arma non CQB assegnata al bot: {}", bot.weapon);
         }
