@@ -58,7 +58,7 @@ fn setup_scene(
     commands.spawn((
         DirectionalLight {
             illuminance: 12_000.0,
-            shadow_map_enabled: true,
+            shadow_maps_enabled: true,
             ..default()
         },
         Transform::from_xyz(-4.0, 8.0, 5.0).looking_at(Vec3::ZERO, Vec3::Y),
