@@ -771,7 +771,7 @@ async fn main() {
                 let fade = (damage_direction_timer / 2.0).clamp(0.0, 1.0);
                 let col = Color::new(1.0, 0.12, 0.08, fade * 0.95);
                 draw_triangle(tip + dir * 13.0, tip - dir * 12.0 + perp * 11.0, tip - dir * 12.0 - perp * 11.0, col);
-                draw_circle(tip, 4.0, Color::new(1.0, 0.45, 0.2, fade));
+                draw_circle(tip.x, tip.y, 4.0, Color::new(1.0, 0.45, 0.2, fade));
             }
         }
         // Vignettatura rossa periferica, breve e discreta quando subisci danno.
