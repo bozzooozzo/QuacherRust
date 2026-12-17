@@ -293,3 +293,19 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod cqb_map_tests {
+    use super::*;
+
+    #[test]
+    fn le_mappe_cqb_sono_dedicate_e_hanno_spawn_validi() {
+        let cqb: Vec<_> = BUILTIN.iter().filter(|(name, _)| category(name) == "CQB").collect();
+        assert!(cqb.len() >= 5, "servono almeno cinque mappe CQB dedicate, trovate {}", cqb.len());
+        for (name, text) in cqb {
+            assert!(validate(text), "mappa CQB non valida: {name}");
+            let (_, spawns, _) = parse(text);
+            assert!(spawns.len() >= 4, "{name}: servono almeno quattro spawn, trovati {}", spawns.len());
+        }
+    }
+}
