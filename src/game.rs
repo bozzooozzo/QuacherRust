@@ -742,6 +742,9 @@ impl World {
             }
         }
         for i in 0..self.actors.len() {
+            if self.mode == Mode::Siege && !weapon_allowed(self.mode, self.actors[i].weapon) {
+                self.actors[i].weapon = 10;
+            }
             self.actors[i].cooldown -= TICK;
             self.actors[i].alt_cooldown = (self.actors[i].alt_cooldown - TICK).max(0.0);
             self.actors[i].last_hit_timer = (self.actors[i].last_hit_timer - TICK).max(0.0);
@@ -1195,6 +1198,8 @@ mod siege_mode_tests {
         assert_eq!(w.actors[0].weapon, 10);
         assert_eq!(WEAPONS[10].0, "MP5K");
         assert_eq!(WEAPONS[11].0, "Carabina M4 CQB");
+        assert_eq!(WEAPONS[7].2, 12, "il Folgoratore deve essere stato ridotto");
+        assert_eq!(WEAPONS[8].2, 10, "la Ray-Gun deve partire da 10 danni");
         assert!(weapon_allowed(Mode::Siege, 9));
         assert!(weapon_allowed(Mode::Siege, 10));
         assert!(weapon_allowed(Mode::Siege, 11));
