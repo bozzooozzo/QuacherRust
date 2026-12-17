@@ -171,6 +171,9 @@ async fn main() {
     let mut end_vote_opened = false;
     let mut vote_submitted = false;
     let mut damage_flash = 0.0f32;
+    let mut damage_direction: Option<f32> = None;
+    let mut damage_direction_timer = 0.0f32;
+    let mut footstep_timer = 0.0f32;
     let mut render_debug = false;
     let mut last_handicap_seen: Option<usize> = None;
     let mut handicap_banner_until = 0.0f64;
@@ -282,7 +285,7 @@ async fn main() {
                     if ui::button(&format!("Tempo: {t}"), col(offset + 1), y, w) { minutes = (minutes + 5) % 25; }
                 }
                 let list = maps::all();
-                let categories = ["Arena", "Competitiva", "Surf", "Sandbox", "CQB", "Personalizzate"];
+                let categories: &[&str] = if mode == Mode::Siege { &["CQB"] } else { &["Arena", "Competitiva", "Surf", "Sandbox", "CQB", "Personalizzate"] };
                 if let Some(category) = map_category.as_deref() {
                     draw_text(category, 30.0, 105.0, 30.0, GOLD);
                     let filtered: Vec<_> = list.iter().filter(|m| maps::category(&m.0) == category).collect();
@@ -313,7 +316,7 @@ async fn main() {
                         picking = None;
                         map_category = None;
                     }
-                    if ui::button("Categorie", screen_width() - 210.0, 40.0, 180.0) { map_category = None; }
+                    if mode != Mode::Siege && ui::button("Categorie", screen_width() - 210.0, 40.0, 180.0) { map_category = None; }
                 } else {
                     if let Some(i) = ui::grid(&categories.iter().map(|s| s.to_string()).collect::<Vec<_>>(), 145.0) {
                         map_category = Some(categories[i].to_string());
@@ -357,7 +360,7 @@ async fn main() {
                 Some(10) => { weapon_loadout = vec![6, 3, 8]; weapon_slot = 0; weapon = 6; picking = Some(Mode::Deathmatch); },
                 Some(11) => { weapon_loadout = vec![6, 3, 8]; weapon_slot = 0; weapon = 6; picking = Some(Mode::HandicapRoulette); },
                 Some(12) => { weapon_loadout = vec![game::GUN_GAME_WEAPONS[0]]; weapon_slot = 0; weapon = game::GUN_GAME_WEAPONS[0]; picking = Some(Mode::GunGame); },
-                Some(13) => { weapon_loadout = vec![1, 10, 11]; weapon_slot = 0; weapon = 1; picking = Some(Mode::Siege); },
+                Some(13) => { weapon_loadout = vec![10, 11, 9]; weapon_slot = 0; weapon = 10; map_category = Some("CQB".to_string()); picking = Some(Mode::Siege); },
                 Some(20) => { weapon_loadout = vec![6, 3, 8]; weapon_slot = 0; weapon = 6; picking = Some(Mode::Host); },
                 Some(21) => match {
                     let code = ip.trim().to_string();
@@ -383,6 +386,8 @@ async fn main() {
 
         stats.seconds += get_frame_time() as f64;
         damage_flash = (damage_flash - get_frame_time() * 2.2).max(0.0);
+        damage_direction_timer = (damage_direction_timer - get_frame_time()).max(0.0);
+        footstep_timer = (footstep_timer - get_frame_time()).max(0.0);
         if get_time() - last_stats_save > 4.0 { stats.save(); last_stats_save = get_time(); }
         if is_key_pressed(KeyCode::Escape) || pad_start_edge {
             grabbed = !grabbed;
@@ -699,7 +704,23 @@ async fn main() {
                     notice = (get_time(), "HEADSHOT".to_string());
                 }
             }
-            if e.on == my_id { heard[fx::HURT] = true; damage_flash = 1.0; }
+            if e.on == my_id {
+                heard[fx::HURT] = true;
+                damage_flash = 1.0;
+                if let (Some(victim), Some(attacker)) = (
+                    s.world.actors.iter().find(|a| a.id == my_id),
+                    s.world.actors.iter().find(|a| a.id == e.by),
+                ) {
+                    let delta = attacker.body.pos - victim.body.pos;
+                    let flat = vec3(delta.x, 0.0, delta.z);
+                    if flat.length_squared() > 1.0 {
+                        let forward = vec3(yaw.cos(), 0.0, yaw.sin());
+                        let right = vec3(-yaw.sin(), 0.0, yaw.cos());
+                        damage_direction = Some(flat.dot(right).atan2(flat.dot(forward)));
+                        damage_direction_timer = 2.0;
+                    }
+                }
+            }
         }
         last_seq = s.world.events.iter().map(|e| e.seq).fold(last_seq, u32::max);
         for (i, on) in heard.iter().enumerate() {
@@ -739,6 +760,20 @@ async fn main() {
             draw_rectangle(x - size.width / 2.0 - 6.0, y - 17.0, size.width + 12.0, 23.0, Color::new(0.0, 0.0, 0.0, 0.55));
             draw_text(&name, x - size.width / 2.0, y, 20.0, if a.bot { LIGHTGRAY } else { WHITE });
         }
+        // Indicatore direzionale: la punta indica il lato da cui è arrivato il colpo.
+        if damage_direction_timer > 0.0 {
+            if let Some(angle) = damage_direction {
+                let (cx, cy) = (screen_width() * 0.5, screen_height() * 0.5);
+                let dir = vec2(angle.sin(), -angle.cos());
+                let perp = vec2(-dir.y, dir.x);
+                let radius = screen_height().min(screen_width()) * 0.39;
+                let tip = vec2(cx, cy) + dir * radius;
+                let fade = (damage_direction_timer / 2.0).clamp(0.0, 1.0);
+                let col = Color::new(1.0, 0.12, 0.08, fade * 0.95);
+                draw_triangle(tip + dir * 13.0, tip - dir * 12.0 + perp * 11.0, tip - dir * 12.0 - perp * 11.0, col);
+                draw_circle(tip, 4.0, Color::new(1.0, 0.45, 0.2, fade));
+            }
+        }
         // Vignettatura rossa periferica, breve e discreta quando subisci danno.
         if damage_flash > 0.0 {
             for i in 0..9 {
@@ -763,6 +798,13 @@ async fn main() {
                 fx::play(&audio, fx::JUMP, set.volume * 0.6);
             }
             airborne = air;
+            let horizontal_speed = a.body.vel.x.hypot(a.body.vel.z);
+            if a.body.on_ground && horizontal_speed > 75.0 && footstep_timer <= 0.0 {
+                fx::play(&audio, fx::FOOTSTEP, set.volume * (0.25 + (horizontal_speed / 600.0).clamp(0.0, 0.35)));
+                footstep_timer = (0.48 - horizontal_speed / 1800.0).clamp(0.24, 0.46);
+            } else if !a.body.on_ground || horizontal_speed <= 75.0 {
+                footstep_timer = footstep_timer.min(0.12);
+            }
         }
         if online {
         }
@@ -913,17 +955,27 @@ async fn main() {
             ranking.sort_by(|a, b| b.0.cmp(&a.0));
             let won = ranking.first().is_some_and(|r| r.1 == my_id);
             let title = if won { "VITTORIA!" } else { "SCONFITTA" };
-            let size = measure_text(title, None, 80, 1.0);
-            draw_text(title, (w - size.width) / 2.0, 110.0, 80.0, if won { GOLD } else { RED });
-            ui::panel(w / 2.0 - 200.0, 140.0, 400.0, ranking.len().min(12) as f32 * 32.0 + 20.0);
+            let intro = ((get_time() - since) / 0.72).clamp(0.0, 1.0) as f32;
+            let eased = 1.0 - (1.0 - intro).powi(3);
+            let pulse = if intro < 1.0 { 1.0 + (1.0 - intro) * 0.12 } else { 1.0 + (get_time() as f32 * 3.0).sin().abs() * 0.012 };
+            let title_size = (56.0 + 24.0 * eased) * pulse;
+            let font_size = title_size as u16;
+            let size = measure_text(title, None, font_size, 1.0);
+            let title_color = if won { Color::new(1.0, 0.72, 0.18, (0.35 + eased * 0.65).clamp(0.0, 1.0)) } else { Color::new(1.0, 0.18, 0.16, (0.35 + eased * 0.65).clamp(0.0, 1.0)) };
+            let title_y = 110.0 + (1.0 - eased) * 34.0;
+            draw_text(title, (w - size.width) / 2.0, title_y, font_size as f32, title_color);
+            let sweep_w = w * eased;
+            draw_rectangle((w - sweep_w) * 0.5, title_y + 15.0, sweep_w, 3.0, title_color);
+            let panel_y = 140.0 + (1.0 - eased) * 65.0;
+            ui::panel(w / 2.0 - 200.0, panel_y, 400.0, ranking.len().min(12) as f32 * 32.0 + 20.0);
             for (i, (frags, id, bot)) in ranking.iter().take(12).enumerate() {
                 let who = if *id == my_id { profile.name.clone() } else { player_name(s, *id, *bot) };
-                let y = 172.0 + i as f32 * 32.0;
+                let y = panel_y + 32.0 + i as f32 * 32.0;
                 draw_text(&format!("{}. {who}", i + 1), w / 2.0 - 180.0, y, 28.0, if *id == my_id { GOLD } else { WHITE });
                 draw_text(&format!("{frags}"), w / 2.0 + 150.0, y, 28.0, WHITE);
             }
             let left = (5.0 - (get_time() - since)).max(0.0).ceil();
-            text(&format!("Nuova partita tra {left}"), w / 2.0 - 130.0, screen_height() - 90.0);
+            text(&format!("VOTAZIONE MAPPA TRA {left}"), w / 2.0 - 170.0, screen_height() - 90.0);
         } else {
             ended = None;
         }
@@ -1027,15 +1079,21 @@ async fn main() {
                 let card_w = (panel_w - 80.0 - card_gap * 2.0) / 3.0;
                 let card_h = ((footer_y - grid_y - 22.0) / 4.0).clamp(34.0, 76.0);
                 let mut weapon_rects = Vec::new();
-                for (id, info) in WEAPONS.iter().enumerate() {
-                    let col = id % 3;
-                    let row = id / 3;
+                for id in 0..WEAPONS.len() {
+                    if s.world.mode == Mode::Siege && ![9, 10, 11].contains(&id) {
+                        weapon_rects.push(Rect::new(-10000.0, -10000.0, 0.0, 0.0));
+                        continue;
+                    }
+                    let info = &WEAPONS[id];
+                    let display_index = if s.world.mode == Mode::Siege { id - 9 } else { id };
+                    let col = display_index % 3;
+                    let row = display_index / 3;
                     let x = panel_x + 30.0 + col as f32 * (card_w + card_gap);
                     let y = grid_y + row as f32 * (card_h + 9.0);
                     let rect = Rect::new(x, y, card_w, card_h);
                     weapon_rects.push(rect);
                     let equipped = weapon_loadout.contains(&id);
-                    let allowed = s.world.mode != Mode::Siege || [1, 2, 9, 10, 11].contains(&id);
+                    let allowed = game::weapon_allowed(s.world.mode, id);
                     let active = equipped && weapon_loadout.get(weapon_slot) == Some(&id);
                     let hovered = rect.contains(vec2(mx, my));
                     let fill = if !allowed { Color::new(0.025, 0.035, 0.05, 0.98) }
@@ -1177,7 +1235,7 @@ async fn main() {
                 ui::backdrop();
                 text("Vota la prossima mappa", 30.0, 60.0);
                 let list = maps::all();
-                let categories = ["Arena", "Competitiva", "Surf", "Sandbox", "CQB", "Personalizzate"];
+                let categories: &[&str] = if s.world.mode == Mode::Siege { &["CQB"] } else { &["Arena", "Competitiva", "Surf", "Sandbox", "CQB", "Personalizzate"] };
                 if vote_submitted {
                     ui::panel(screen_width() / 2.0 - 250.0, screen_height() / 2.0 - 65.0, 500.0, 130.0);
                     text("VOTO REGISTRATO", screen_width() / 2.0 - 160.0, screen_height() / 2.0 - 8.0);
