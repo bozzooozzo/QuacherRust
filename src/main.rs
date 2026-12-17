@@ -1080,7 +1080,7 @@ async fn main() {
                 let card_h = ((footer_y - grid_y - 22.0) / 4.0).clamp(34.0, 76.0);
                 let mut weapon_rects = Vec::new();
                 for id in 0..WEAPONS.len() {
-                    if s.world.mode == Mode::Siege && ![9, 10, 11].contains(&id) {
+                    if !game::weapon_allowed(s.world.mode, id) {
                         weapon_rects.push(Rect::new(-10000.0, -10000.0, 0.0, 0.0));
                         continue;
                     }
