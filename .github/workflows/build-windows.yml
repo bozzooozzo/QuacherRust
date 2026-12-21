@@ -1,5 +1,5 @@
 name: Pubblica Quacher
-# Rebuild installer artifact after desktop gameplay fixes.
+# Build and publish the Windows game executable and installer.
 
 on:
   workflow_dispatch:
@@ -33,6 +33,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           $h = (Get-FileHash target\release\quacher.exe -Algorithm SHA256).Hash.ToLower()
           Set-Content target\release\quacher.exe.sha256 $h
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Quacher-Game-EXE
+          path: |
+            target/release/quacher.exe
+            target/release/quacher.exe.sha256
       - uses: actions/upload-artifact@v4
         with:
           name: Quacher-Setup
