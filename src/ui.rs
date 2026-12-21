@@ -1,5 +1,8 @@
 use macroquad::prelude::*;
 use std::cell::Cell;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::mpsc::{self, Receiver};
 
 thread_local! {
     static NAV_INDEX: Cell<usize> = const { Cell::new(0) };
@@ -349,52 +352,75 @@ pub struct Editor {
     start: Option<(i32, i32)>,
     prefab: usize,
     status: String,
+    publish_rx: Option<Receiver<Result<String, String>>>,
 }
 
 impl Editor {
     pub fn open(slot: usize) -> Self {
         let t = std::fs::read_to_string(format!("maps/custom{slot}.map")).unwrap_or_default();
         let items = t.split(';').filter(|s| !s.is_empty()).map(String::from).collect();
-        Editor { items, slot, tool: 0, base: 0, height: 4, material: 0, start: None, prefab: 0, status: String::new() }
+        Editor { items, slot, tool: 0, base: 0, height: 4, material: 0, start: None, prefab: 0, status: String::new(), publish_rx: None }
     }
 
-    fn save(&self) {
-        let _ = std::fs::create_dir_all("maps");
-        let _ = std::fs::write(format!("maps/custom{}.map", self.slot), self.items.join(";"));
+    fn save(&self) -> std::io::Result<PathBuf> {
+        std::fs::create_dir_all("maps")?;
+        let path = std::env::current_dir()?.join(format!("maps/custom{}.map", self.slot));
+        std::fs::write(&path, self.items.join(";"))?;
+        Ok(path)
     }
 
-    /// Pubblica soltanto la mappa custom selezionata sul branch Git corrente.
-    /// Non include mai modifiche ad altri file del repository.
-    fn publish_to_github(&self) -> Result<String, String> {
-        use std::process::Command;
-        let output = Command::new("git").args(["rev-parse", "--show-toplevel"]).output()
+    /// Pubblica in background soltanto la mappa salvata sul branch Git corrente.
+    fn publish_to_github(map_path: PathBuf, slot: usize) -> Result<String, String> {
+        let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
+        let root_output = Command::new("git").current_dir(&cwd)
+            .args(["rev-parse", "--show-toplevel"])
+            .stdin(Stdio::null()).env("GIT_TERMINAL_PROMPT", "0").output()
             .map_err(|e| format!("Git non disponibile: {e}"))?;
-        if !output.status.success() { return Err("Quacher non si trova in un repository Git.".into()); }
-        let root = std::path::PathBuf::from(String::from_utf8_lossy(&output.stdout).trim());
-        let branch = Command::new("git").current_dir(&root).args(["branch", "--show-current"]).output()
-            .map_err(|e| e.to_string())?;
-        if !branch.status.success() { return Err("Impossibile leggere il branch Git.".into()); }
-        let branch = String::from_utf8_lossy(&branch.stdout).trim().to_string();
+        if !root_output.status.success() {
+            return Err("Quacher non si trova in un repository Git.".into());
+        }
+        let root = PathBuf::from(String::from_utf8_lossy(&root_output.stdout).trim());
+        let branch_output = Command::new("git").current_dir(&root)
+            .args(["branch", "--show-current"]).stdin(Stdio::null())
+            .env("GIT_TERMINAL_PROMPT", "0").output().map_err(|e| e.to_string())?;
+        if !branch_output.status.success() {
+            return Err(String::from_utf8_lossy(&branch_output.stderr).to_string());
+        }
+        let branch = String::from_utf8_lossy(&branch_output.stdout).trim().to_string();
         if branch.is_empty() || branch == "main" || branch == "master" {
             return Err("Pubblicazione bloccata su main/master: passa a un branch di sviluppo.".into());
         }
-        let relative = format!("maps/custom{}.map", self.slot);
-        let add = Command::new("git").current_dir(&root).args(["add", "--", &relative]).output()
-            .map_err(|e| e.to_string())?;
-        if !add.status.success() { return Err(String::from_utf8_lossy(&add.stderr).to_string()); }
+        let relative = map_path.strip_prefix(&root)
+            .map_err(|_| "La mappa salvata non si trova dentro il repository Git.".to_string())?;
+        let relative = relative.to_string_lossy().to_string();
+        let run_git = |args: &[&str]| {
+            Command::new("git").current_dir(&root).args(args).stdin(Stdio::null())
+                .env("GIT_TERMINAL_PROMPT", "0").env("GCM_INTERACTIVE", "never")
+                .output()
+        };
+        let add = run_git(&["add", "--", &relative]).map_err(|e| e.to_string())?;
+        if !add.status.success() {
+            return Err(String::from_utf8_lossy(&add.stderr).to_string());
+        }
         let changed = Command::new("git").current_dir(&root)
-            .args(["diff", "--cached", "--quiet", "--", &relative]).status().map_err(|e| e.to_string())?;
-        if changed.success() { return Ok("La mappa non contiene modifiche da pubblicare.".into()); }
-        let message = format!("Editor: aggiorna Custom {}", self.slot);
-        let commit = Command::new("git").current_dir(&root)
-            .args(["commit", "--only", "-m", &message, "--", &relative]).output().map_err(|e| e.to_string())?;
-        if !commit.status.success() { return Err(String::from_utf8_lossy(&commit.stderr).to_string()); }
-        let push = Command::new("git").current_dir(&root).args(["push", "origin", "HEAD"])
-            .output().map_err(|e| format!("Commit locale creato, push fallito: {e}"))?;
+            .args(["diff", "--cached", "--quiet", "--", &relative])
+            .stdin(Stdio::null()).output().map_err(|e| e.to_string())?;
+        match changed.status.code() {
+            Some(0) => return Ok("La mappa non contiene modifiche da pubblicare.".into()),
+            Some(1) => {}
+            _ => return Err(format!("git diff ha restituito un errore: {}", String::from_utf8_lossy(&changed.stderr))),
+        }
+        let message = format!("Editor: aggiorna Custom {slot}");
+        let commit = run_git(&["commit", "--only", "-m", &message, "--", &relative])
+            .map_err(|e| e.to_string())?;
+        if !commit.status.success() {
+            return Err(String::from_utf8_lossy(&commit.stderr).to_string());
+        }
+        let push = run_git(&["push", "origin", "HEAD"]).map_err(|e| format!("Commit locale creato, push fallito: {e}"))?;
         if !push.status.success() {
             return Err(format!("Commit locale creato; push fallito: {}", String::from_utf8_lossy(&push.stderr)));
         }
-        Ok(format!("Custom {} pubblicata su GitHub · {branch}", self.slot))
+        Ok(format!("Custom {slot} pubblicata su GitHub · {branch}"))
     }
 
     fn place_prefab(&mut self, x: i32, z: i32) {
@@ -402,7 +428,7 @@ impl Editor {
         let m = self.material + 1;
         let h = self.height.max(1);
         let blocks = match self.prefab {
-            0 => vec![b(x, self.base, z, 2, h, 2, m), b(x + 2, self.base, z, 2, h, 2, m),
+            0 => vec![b(x, self.base, z, 1, h, 2, m), b(x + 3, self.base, z, 1, h, 2, m),
                       b(x, self.base + h, z, 4, 1, 2, m)],
             1 => vec![b(x, self.base, z, 4, 1, 2, m), b(x, self.base + h - 1, z, 4, 1, 2, m),
                       b(x, self.base, z, 1, h, 2, m), b(x + 3, self.base, z, 1, h, 2, m)],
@@ -414,6 +440,10 @@ impl Editor {
 
     /// Vista dall'alto. 0 = resta, 1 = esci, 2 = prova la mappa.
     pub fn frame(&mut self) -> u8 {
+        if let Some(result) = self.publish_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            self.publish_rx = None;
+            self.status = match result { Ok(message) => message, Err(error) => format!("GitHub: {error}") };
+        }
         clear_background(Color::new(0.08, 0.09, 0.12, 1.0));
         let cell = (screen_height() - 20.0) / 112.0;
         let (ox, oy) = (300.0 + cell * 56.0, 10.0 + cell * 56.0);
@@ -494,11 +524,31 @@ impl Editor {
         if self.tool == 4 { draw_rectangle_lines(22.0, 200.0, 256.0, 48.0, 3.0, GOLD); }
         if button(&format!("Materiale: {material}"), 22.0, 256.0, 256.0) { self.material = (self.material + 1) % 9; }
         if button("Cambia slot", 22.0, 310.0, 256.0) { *self = Self::open(self.slot % 4 + 1); }
-        if button("Salva sul PC", 22.0, 364.0, 256.0) { self.save(); self.status = format!("Mappa salvata: Custom {}", self.slot); }
-        if button("Salva e avvia Quacher", 22.0, 418.0, 256.0) { self.save(); return 2; }
-        if button("Pubblica mappa su GitHub", 22.0, 472.0, 256.0) {
-            self.save();
-            self.status = match self.publish_to_github() { Ok(s) => s, Err(e) => format!("GitHub: {e}") };
+        if button("Salva sul PC", 22.0, 364.0, 256.0) {
+            self.status = match self.save() {
+                Ok(_) => format!("Mappa salvata: Custom {}", self.slot),
+                Err(e) => format!("Errore salvataggio: {e}"),
+            };
+        }
+        if button("Salva e avvia Quacher", 22.0, 418.0, 256.0) {
+            match self.save() {
+                Ok(_) => return 2,
+                Err(e) => self.status = format!("Errore salvataggio: {e}"),
+            }
+        }
+        if button(if self.publish_rx.is_some() { "Pubblicazione in corso..." } else { "Pubblica mappa su GitHub" }, 22.0, 472.0, 256.0) && self.publish_rx.is_none() {
+            match self.save() {
+                Ok(map_path) => {
+                    let slot = self.slot;
+                    let (tx, rx) = mpsc::channel();
+                    self.publish_rx = Some(rx);
+                    self.status = "Pubblicazione GitHub in corso...".into();
+                    std::thread::spawn(move || {
+                        let _ = tx.send(Self::publish_to_github(map_path, slot));
+                    });
+                }
+                Err(e) => self.status = format!("Errore salvataggio: {e}"),
+            }
         }
         if !self.status.is_empty() { draw_text(&self.status, 22.0, 536.0, 15.0, if self.status.contains("pubblicata") { GREEN } else { GOLD }); }
         for (i, line) in ["Trascina per disegnare", "P: seleziona prefab", "Su/Giù: altezza · M: materiale", "Destro: cancella · Z: annulla"].iter().enumerate() {
