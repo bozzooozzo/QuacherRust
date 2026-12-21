@@ -3,7 +3,10 @@ name: Pubblica Quacher
 on:
   workflow_dispatch:
   push:
+    branches: [main]
     tags: ['v*']
+    paths:
+      - '.github/workflows/build-windows.yml'
 
 permissions:
   contents: write
@@ -19,7 +22,7 @@ jobs:
         shell: pwsh
         run: |
           choco install innosetup -y --no-progress
-          $v = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { 'v0.0.0' }
+          $v = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { 'v0.2.7' }
           Set-Content -NoNewline version.txt $v
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$($v.TrimStart('v'))" installer\quacher.iss
           if ($LASTEXITCODE -ne 0) { exit 1 }
