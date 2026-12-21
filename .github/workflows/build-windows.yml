@@ -12,6 +12,7 @@ on:
       - 'Cargo.lock'
       - 'installer/**'
       - 'src/**'
+      - 'assets/**'
 
 permissions:
   contents: write
@@ -39,6 +40,7 @@ jobs:
           path: |
             target/release/quacher.exe
             target/release/quacher.exe.sha256
+            assets/**
       - uses: actions/upload-artifact@v4
         with:
           name: Quacher-Setup
