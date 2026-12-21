@@ -127,6 +127,7 @@ async fn main() {
     let mut weapon_slot = 0usize;
     let mut weapon = 6usize;
     let mut loadout_open = false;
+    let mut drag_weapon: Option<(usize, bool)> = None;
 
     let mut set = ui::Settings::load();
     #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
@@ -783,25 +784,103 @@ async fn main() {
             if loadout_open {
                 ui::backdrop();
                 ui::panel(70.0, 55.0, screen_width() - 140.0, screen_height() - 110.0);
-                text("ARSENALE · massimo 3 armi", 100.0, 100.0);
-                for (i, info) in WEAPONS.iter().enumerate() {
-                    let x = 100.0 + (i % 3) as f32 * 330.0;
-                    let y = 135.0 + (i / 3) as f32 * 78.0;
-                    let selected = weapon_loadout.contains(&i);
-                    if ui::button(&format!("{}{}", if selected { "✓  " } else { "＋  " }, info.0), x, y, 300.0) {
-                        if let Some(slot) = weapon_loadout.iter().position(|&v| v == i) { weapon_slot = slot; weapon = i; }
-                        else if weapon_loadout.len() < 3 { weapon_loadout.push(i); weapon_slot = weapon_loadout.len() - 1; weapon = i; }
+                text("WEAPON LOADOUT · DRAG WEAPONS INTO SLOTS", 100.0, 100.0);
+                let sw = screen_width();
+                let sh = screen_height();
+                let mx = mouse_position().0;
+                let my = mouse_position().1;
+                let slot_y = 132.0;
+                let slot_w = ((sw - 260.0) / 3.0).min(300.0);
+                let slot_gap = 18.0;
+                let slot_x = |i: usize| (sw - (slot_w * 3.0 + slot_gap * 2.0)) * 0.5 + i as f32 * (slot_w + slot_gap);
+                let card_y = 260.0;
+                let card_w = slot_w;
+                let card_h = 58.0;
+                let card_gap_y = 12.0;
+                let card_x = |i: usize| slot_x(i % 3);
+                let card_top = |i: usize| card_y + (i / 3) as f32 * (card_h + card_gap_y);
+                // Three persistent weapon slots.
+                for slot in 0..3 {
+                    let x = slot_x(slot);
+                    let exists = slot < weapon_loadout.len();
+                    let selected = exists && slot == weapon_slot;
+                    draw_rectangle(x, slot_y, slot_w, 82.0, if selected { Color::new(0.20, 0.27, 0.34, 0.98) } else { Color::new(0.10, 0.12, 0.16, 0.96) });
+                    draw_rectangle_lines(x, slot_y, slot_w, 82.0, 2.0, if selected { GOLD } else { GRAY });
+                    draw_text(&format!("SLOT {}", slot + 1), x + 12.0, slot_y + 20.0, 16.0, GOLD);
+                    if exists {
+                        let name = WEAPONS[weapon_loadout[slot]].0;
+                        draw_text(name, x + 12.0, slot_y + 55.0, 25.0, WHITE);
+                    } else {
+                        draw_text("DROP WEAPON HERE", x + 12.0, slot_y + 55.0, 20.0, LIGHTGRAY);
+                    }
+                    if is_mouse_button_pressed(MouseButton::Left) && mx >= x && mx <= x + slot_w && my >= slot_y && my <= slot_y + 82.0 && exists {
+                        drag_weapon = Some((weapon_loadout[slot], true));
                     }
                 }
-                if ui::button("Rimuovi arma attiva", 100.0, screen_height() - 105.0, 250.0) && weapon_loadout.len() > 1 {
+                // Weapon cards: drag any card onto a slot to add or replace it.
+                draw_text("AVAILABLE WEAPONS", 100.0, 242.0, 18.0, GOLD);
+                for (i, info) in WEAPONS.iter().enumerate() {
+                    let x = card_x(i);
+                    let y = card_top(i);
+                    let selected = weapon_loadout.contains(&i);
+                    let hovering = mx >= x && mx <= x + card_w && my >= y && my <= y + card_h;
+                    draw_rectangle(x, y, card_w, card_h, if hovering { Color::new(0.22, 0.25, 0.30, 0.98) } else { Color::new(0.08, 0.10, 0.13, 0.96) });
+                    draw_rectangle_lines(x, y, card_w, card_h, 1.5, if selected { GOLD } else { DARKGRAY });
+                    draw_text(if selected { "IN LOADOUT" } else { "DRAG TO SLOT" }, x + card_w - 126.0, y + 20.0, 13.0, if selected { GOLD } else { LIGHTGRAY });
+                    draw_text(info.0, x + 12.0, y + 37.0, 21.0, WHITE);
+                    if is_mouse_button_pressed(MouseButton::Left) && hovering {
+                        drag_weapon = Some((i, false));
+                    }
+                }
+                if is_mouse_button_released(MouseButton::Left) {
+                    if let Some((dragged, from_slot)) = drag_weapon.take() {
+                        let target = (0..3).find(|&slot| {
+                            let x = slot_x(slot);
+                            mx >= x && mx <= x + slot_w && my >= slot_y && my <= slot_y + 82.0
+                        });
+                        if let Some(target) = target {
+                            if from_slot {
+                                if let Some(source) = weapon_loadout.iter().position(|&v| v == dragged) {
+                                    if target < weapon_loadout.len() { weapon_loadout.swap(source, target); }
+                                }
+                            } else if target < weapon_loadout.len() {
+                                if let Some(existing) = weapon_loadout.iter().position(|&v| v == dragged) {
+                                    weapon_loadout.swap(existing, target);
+                                } else {
+                                    weapon_loadout[target] = dragged;
+                                }
+                            } else if weapon_loadout.len() < 3 {
+                                weapon_loadout.push(dragged);
+                            }
+                            weapon_slot = target.min(weapon_loadout.len() - 1);
+                            weapon = weapon_loadout[weapon_slot];
+                        } else if !from_slot && weapon_loadout.contains(&dragged) {
+                            if let Some(slot) = weapon_loadout.iter().position(|&v| v == dragged) {
+                                weapon_slot = slot;
+                                weapon = dragged;
+                            }
+                        } else if !from_slot && weapon_loadout.len() < 3 {
+                            weapon_loadout.push(dragged);
+                            weapon_slot = weapon_loadout.len() - 1;
+                            weapon = dragged;
+                        }
+                    }
+                }
+                if let Some((dragged, _)) = drag_weapon {
+                    draw_rectangle(mx - 90.0, my - 18.0, 180.0, 36.0, Color::new(0.15, 0.18, 0.22, 0.95));
+                    draw_rectangle_lines(mx - 90.0, my - 18.0, 180.0, 36.0, 2.0, GOLD);
+                    draw_text(WEAPONS[dragged].0, mx - 80.0, my + 7.0, 18.0, WHITE);
+                }
+                if ui::button("REMOVE ACTIVE SLOT", 100.0, sh - 105.0, 250.0) && weapon_loadout.len() > 1 {
                     weapon_loadout.remove(weapon_slot.min(weapon_loadout.len() - 1));
                     weapon_slot = weapon_slot.min(weapon_loadout.len() - 1);
                     weapon = weapon_loadout[weapon_slot];
                 }
-                if ui::button("Conferma e torna al gioco", screen_width() - 410.0, screen_height() - 105.0, 300.0) {
+                if ui::button("CONFIRM AND RESUME", sw - 410.0, sh - 105.0, 300.0) {
+                    drag_weapon = None;
                     loadout_open = false; grabbed = true; grab(true);
                 }
-                draw_text(&format!("Selezionate: {} / 3 · Tasti 1, 2, 3 per cambiare", weapon_loadout.len()), 100.0, screen_height() - 35.0, 20.0, LIGHTGRAY);
+                draw_text(&format!("{} / 3 slots filled · Drag to reorder or replace · Keys 1, 2, 3 to switch", weapon_loadout.len()), 100.0, sh - 35.0, 18.0, LIGHTGRAY);
             } else if pause_settings && profile.open {
                 profile.menu();
             } else if pause_settings {
