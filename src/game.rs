@@ -710,7 +710,8 @@ mod tests {
         assert!(p.pos.y > 180.0, "scale: {}", p.pos);
 
         // Surf sulla stessa geometria inclinata usata dalle mappe integrate.
-        let surf_text = crate::maps::BUILTIN.iter().find(|m| m.0 == "Scivolo (surf)").unwrap().1;
+        let map_assets = crate::maps::all();
+        let surf_text = map_assets.iter().find(|m| m.0 == "Slide Surf").unwrap().1.as_str();
         let (surf_map, _, _) = crate::maps::parse(surf_text);
         let mut p = Player { pos: vec3(0.0, 481.0, -640.0), vel: vec3(500.0, 0.0, 0.0), ..Default::default() };
         let i = Input { forward: 1.0, yaw: 0.0, ..Default::default() };
@@ -904,7 +905,8 @@ mod map_tests {
     #[test]
     fn booster_porta_a_destinazione() {
         let mut w = World::new(Mode::Host);
-        let text = crate::maps::BUILTIN.iter().find(|m| m.0.starts_with("Isole")).unwrap().1;
+        let map_assets = crate::maps::all();
+        let text = map_assets.iter().find(|m| m.0 == "Islands Sandbox").unwrap().1.as_str();
         w.load(text);
         w.start = 0.0;
         assert_eq!(w.items.iter().filter(|item| !item.ammo).count(), 4, "health/armor pickups should remain unchanged");
