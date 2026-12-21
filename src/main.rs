@@ -63,6 +63,11 @@ fn player_name(s: &Session, id: u32, bot: bool) -> String {
 }
 
 fn draw_brush(b: &Brush, color: Color) {
+    if b.mesh.len() == 3 {
+        let vertices = b.mesh.iter().map(|&v| Vertex::new2(v, Vec2::ZERO, color)).collect();
+        draw_mesh(&Mesh { vertices, indices: vec![0, 1, 2], texture: None });
+        return;
+    }
     let (a, c) = (b.min, b.max);
     if !b.ramp {
         let texture = if b.material > 0 { (b.material - 1).min(8) } else if a.y < 0.0 { 0 } else if c.y - a.y >= 512.0 { 1 } else if c.y <= 96.0 { 2 } else { 3 };
