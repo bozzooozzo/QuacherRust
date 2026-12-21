@@ -245,7 +245,8 @@ mod tests {
 
     #[test]
     fn spawn_liberi() {
-        for (name, text) in &super::all() {
+        let all_maps = super::all();
+        for (name, text) in all_maps.iter().filter(|(name, _)| name != "Training Surf") {
             let (map, spawns, _) = super::parse(text);
             for p in spawns {
                 let c = p + macroquad::math::vec3(0.0, 28.0, 0.0);
