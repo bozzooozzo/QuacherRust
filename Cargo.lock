@@ -599,7 +599,7 @@ dependencies = [
 
 [[package]]
 name = "quacher"
-version = "0.2.5"
+version = "0.2.7"
 dependencies = [
  "igd-next",
  "macroquad",
