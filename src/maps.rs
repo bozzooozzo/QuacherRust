@@ -36,6 +36,12 @@ pub fn validate(text: &str) -> bool {
         if count > 300 { return false; }
         let mut parts = item.split_whitespace();
         let Some(kind) = parts.next() else { return false; };
+        if kind == "o" {
+            let Some(path) = parts.next() else { return false; };
+            let values: Vec<f32> = match parts.map(|part| part.parse::<f32>()).collect::<Result<Vec<_>, _>>() { Ok(v) => v, Err(_) => return false };
+            if values.len() != 6 || !path.starts_with("assets/objects/") || !path.ends_with(".obj") || path.contains("..") || !values.iter().all(|v| v.is_finite() && v.abs() <= 112.0) { return false; }
+            continue;
+        }
         let values: Vec<f32> = match parts.map(|part| part.parse::<f32>()).collect::<Result<Vec<_>, _>>() {
             Ok(v) => v,
             Err(_) => return false,
