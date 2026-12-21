@@ -793,6 +793,21 @@ mod gameplay_regression_tests {
     }
 
     #[test]
+    fn pickup_munizioni_ricarica_anche_le_armi_non_selezionate() {
+        let mut w = World::new(Mode::Host);
+        let item_pos = w.items.iter().find(|item| item.ammo).expect("pickup ammo mancante").pos;
+        let a = &mut w.actors[0];
+        a.body.pos = item_pos;
+        a.weapon = 6;
+        a.ammo = [999, 0, 0, 0, 0, 0, 64, 0, 0];
+        w.pickups();
+        assert_eq!(w.actors[0].ammo[1], 16);
+        assert_eq!(w.actors[0].ammo[2], 14);
+        assert_eq!(w.actors[0].ammo[6], 64);
+        assert_eq!(w.actors[0].ammo[8], 25);
+    }
+
+    #[test]
     fn le_munizioni_vengono_consumate_e_bloccano_il_fuoco_a_zero() {
         let mut w = World::new(Mode::Host);
         w.actors[0].weapon = 3;
