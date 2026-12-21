@@ -53,26 +53,9 @@ const SPAWNS: [(f32, f32); 6] = [(-900.0, -900.0), (900.0, 700.0), (-900.0, 700.
 const COVERS: [(f32, f32); 6] = [(-500.0, -400.0), (500.0, -400.0), (0.0, 0.0), (-500.0, 400.0), (500.0, 400.0), (0.0, -700.0)];
 
 pub fn map() -> Vec<Brush> {
-    let b = |x: f32, y: f32, z: f32, w: f32, h: f32, d: f32| Brush::block(vec3(x, y, z), vec3(x + w, y + h, z + d));
-    let mut m = vec![
-        b(-1200.0, -32.0, -1200.0, 2400.0, 32.0, 2800.0),
-        b(-1232.0, 0.0, -1200.0, 32.0, 600.0, 2800.0),
-        b(1200.0, 0.0, -1200.0, 32.0, 600.0, 2800.0),
-        b(-1200.0, 0.0, -1232.0, 2400.0, 600.0, 32.0),
-        b(-1200.0, 0.0, 1600.0, 2400.0, 600.0, 32.0),
-        b(-1200.0, 0.0, 900.0, 200.0, 192.0, 600.0), // piattaforma di lancio
-    ];
-    for (x, z) in COVERS {
-        m.push(b(x - 80.0, 0.0, z - 24.0, 160.0, 96.0, 48.0));
-    }
-    for i in 0..12 {
-        let n = i as f32;
-        m.push(b(-1200.0 + n * 8.0, 0.0, 516.0 + n * 32.0, 200.0 - n * 8.0, 16.0 * (n + 1.0), 32.0));
-    }
-    for z in [1000.0, 1300.0] {
-        m.push(Brush::ramp(vec3(-900.0, 0.0, z - 110.0), vec3(900.0, 220.0, z + 110.0)));
-    }
-    m
+    let data = std::fs::read_to_string("assets/maps/arena_default.map")
+        .unwrap_or_else(|_| include_str!("../assets/maps/arena_default.map").to_string());
+    crate::maps::parse(&data).0
 }
 
 /// Booster: lancia chi ci cammina sopra.
@@ -109,6 +92,7 @@ pub const LEVELS: [(&str, f32, f32, f32, f32); 5] = [("Semplice", 1.5, 0.02, 0.1
 pub struct Item {
     pub pos: Vec3,
     pub shield: bool,
+    pub ammo: bool,
     pub wait: f32, // 0 = disponibile
 }
 
@@ -179,10 +163,47 @@ impl World {
             let found = spots.iter().filter_map(|&(x, z)| {
                 let top = vec3(x * 32.0, 600.0, z * 32.0);
                 let (f, _) = trace(top, top - vec3(0.0, 700.0, 0.0), vec3(16.0, 0.0, 16.0), &self.map);
-                (f < 1.0).then(|| Item { pos: top - vec3(0.0, 700.0 * f, 0.0), shield, wait: 0.0 })
+                (f < 1.0).then(|| Item { pos: top - vec3(0.0, 700.0 * f, 0.0), shield, ammo: false, wait: 0.0 })
             });
             self.items.extend(found.take(2));
         }
+
+        // Le casse munizioni vengono cercate sulla geometria effettiva della mappa:
+        // prima vicino agli spawn, poi su una griglia interna all'arena. Così
+        // funzionano anche sulle mappe piccole o sospese, senza coordinate fisse esterne.
+        let mut candidates = Vec::new();
+        for spawn in &self.spawns {
+            for (dx, dz) in [(96.0, 0.0), (-96.0, 0.0), (0.0, 96.0), (0.0, -96.0),
+                (160.0, 0.0), (-160.0, 0.0), (0.0, 160.0), (0.0, -160.0)] {
+                candidates.push((spawn.x + dx, spawn.z + dz));
+            }
+        }
+        let extent = (self.half * 0.7).max(128.0);
+        for ix in -3..=3 {
+            for iz in -3..=3 {
+                candidates.push((ix as f32 * extent / 3.0, iz as f32 * extent / 3.0));
+            }
+        }
+        let mut ammo_items = Vec::new();
+        for (x, z) in candidates {
+            if ammo_items.iter().any(|item: &Item| {
+                (item.pos.x - x).hypot(item.pos.z - z) < 120.0
+            }) {
+                continue;
+            }
+            let top = vec3(x, 600.0, z);
+            let (f, _) = trace(top, top - vec3(0.0, 700.0, 0.0), vec3(16.0, 0.0, 16.0), &self.map);
+            if f < 1.0 {
+                ammo_items.push(Item {
+                    pos: top - vec3(0.0, 700.0 * f, 0.0),
+                    shield: false,
+                    ammo: true,
+                    wait: 0.0,
+                });
+                if ammo_items.len() == 2 { break; }
+            }
+        }
+        self.items.extend(ammo_items);
     }
 
     fn pickups(&mut self) {
@@ -191,9 +212,16 @@ impl World {
             if item.wait > 0.0 {
                 continue;
             }
-            let near = |a: &&mut Actor| a.hp > 0 && a.body.pos.distance(item.pos) < 40.0 && if item.shield { a.armor < 100 } else { a.hp < 100 };
+            let near = |a: &&mut Actor| a.hp > 0 && a.body.pos.distance(item.pos) < 40.0 && if item.ammo { const MAX: [i32; 9] = [999, 32, 28, 120, 100, 12, 12, 100, 100]; a.ammo.iter().enumerate().skip(1).any(|(i, &n)| n < MAX[i]) } else if item.shield { a.armor < 100 } else { a.hp < 100 };
             if let Some(a) = self.actors.iter_mut().find(near) {
-                if item.shield {
+                if item.ammo {
+                    // Cassa munizioni: ricarica il 50% della capacità standard di ogni arma.
+                    const AMMO_MAX: [i32; 9] = [999, 32, 28, 120, 100, 12, 12, 100, 100];
+                    for (i, ammo) in a.ammo.iter_mut().enumerate().skip(1) {
+                        *ammo = (*ammo + AMMO_MAX[i] / 2).min(AMMO_MAX[i]);
+                    }
+                    item.wait = 30.0;
+                } else if item.shield {
                     a.armor = (a.armor + 50).min(100);
                     item.wait = 25.0;
                 } else {
@@ -839,7 +867,7 @@ mod map_tests {
         let text = crate::maps::BUILTIN.iter().find(|m| m.0.starts_with("Isole")).unwrap().1;
         w.load(text);
         w.start = 0.0;
-        assert_eq!(w.items.len(), 4);
+        assert_eq!(w.items.iter().filter(|item| !item.ammo).count(), 4, "pickup salute e armatura");
         w.actors[0].body.pos = vec3(768.0, 1.0, 768.0); // sul booster di un'isola
         for _ in 0..200 {
             w.tick(&Input::default());

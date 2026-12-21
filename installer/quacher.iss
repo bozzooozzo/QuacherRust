@@ -35,6 +35,7 @@ Name: "desktopicon"; Description: "Crea un collegamento sul desktop"; GroupDescr
 [Files]
 Source: "..\target\release\launcher.exe"; DestDir: "{app}"; DestName: "QuacherLauncher.exe"; Flags: ignoreversion
 Source: "..\assets\models\LEGGIMI.txt"; DestDir: "{app}\assets\models"; Flags: ignoreversion
+Source: "..\assets\maps\*"; DestDir: "{app}\assets\maps"; Flags: recursesubdirs createallsubdirs ignoreversion
 
 [Dirs]
 Name: "{app}\maps"

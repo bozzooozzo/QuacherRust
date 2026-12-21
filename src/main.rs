@@ -570,7 +570,12 @@ async fn main() {
         }
         for item in s.world.items.iter().filter(|i| i.wait <= 0.0) {
             let m = Mat4::from_translation(item.pos + vec3(0.0, 22.0, 0.0)) * spin;
-            if item.shield {
+            if item.ammo {
+                // Cassa munizioni gialla, distinguibile da salute e armatura.
+                draw::cuboid(m, Vec3::ZERO, vec3(24.0, 16.0, 18.0), GOLD);
+                draw::cuboid(m, Vec3::ZERO, vec3(8.0, 18.0, 20.0), DARKGRAY);
+                draw::cuboid(m, Vec3::ZERO, vec3(20.0, 4.0, 22.0), ORANGE);
+            } else if item.shield {
                 draw::cuboid(m, Vec3::ZERO, vec3(18.0, 22.0, 6.0), BLUE);
                 draw::cuboid(m, Vec3::ZERO, vec3(8.0, 10.0, 9.0), GOLD);
             } else {
