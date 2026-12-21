@@ -59,6 +59,37 @@ pub fn half(text: &str) -> f32 {
     text.split(';').find_map(|i| i.trim().strip_prefix("z ").and_then(|v| v.trim().parse::<f32>().ok())).map_or(56.0, |v| v.clamp(12.0, 56.0))
 }
 
+fn add_obj(path: &str, origin: Vec3, scale: Vec3, map: &mut Vec<Brush>) {
+    if !path.starts_with("assets/objects/") || !path.ends_with(".obj") || path.contains("..") { return; }
+    let Ok(source) = std::fs::read_to_string(path) else { return; };
+    if source.len() > 2_000_000 { return; }
+    let mut vertices = Vec::<Vec3>::new();
+    let mut faces = Vec::<Vec<usize>>::new();
+    for line in source.lines().take(100_000) {
+        let mut fields = line.split_whitespace();
+        match fields.next() {
+            Some("v") => {
+                let v: Vec<f32> = fields.take(3).filter_map(|x| x.parse().ok()).collect();
+                if v.len() == 3 && v.iter().all(|x| x.is_finite() && x.abs() < 100_000.0) && vertices.len() < 50_000 {
+                    vertices.push(origin + vec3(v[0] * scale.x, v[1] * scale.y, v[2] * scale.z) * 32.0);
+                }
+            }
+            Some("f") => {
+                let ids: Vec<usize> = fields.filter_map(|x| x.split('/').next()?.parse::<usize>().ok()).filter(|x| *x > 0 && *x <= vertices.len()).map(|x| x - 1).collect();
+                if ids.len() >= 3 && faces.len() < 20_000 { faces.push(ids); }
+            }
+            _ => {}
+        }
+    }
+    for face in faces {
+        for j in 1..face.len()-1 {
+            let points = vec![vertices[face[0]], vertices[face[j]], vertices[face[j+1]]];
+            let min = vec3(points.iter().map(|v| v.x).fold(f32::INFINITY, f32::min), points.iter().map(|v| v.y).fold(f32::INFINITY, f32::min), points.iter().map(|v| v.z).fold(f32::INFINITY, f32::min)) - vec3(0.5, 0.5, 0.5);
+            let max = vec3(points.iter().map(|v| v.x).fold(f32::NEG_INFINITY, f32::max), points.iter().map(|v| v.y).fold(f32::NEG_INFINITY, f32::max), points.iter().map(|v| v.z).fold(f32::NEG_INFINITY, f32::max)) + vec3(0.5, 0.5, 0.5);
+            let mut brush = Brush::block(min, max); brush.mesh = points; map.push(brush);
+        }
+    }
+}
 pub fn parse(text: &str) -> (Vec<Brush>, Vec<Vec3>, Vec<(Vec3, Vec3)>) {
     let mut pads = vec![];
     let block = |x: f32, y: f32, z: f32, w: f32, h: f32, d: f32| Brush::block(vec3(x, y, z) * 32.0, vec3(x + w, y + h, z + d) * 32.0);
@@ -102,6 +133,14 @@ pub fn parse(text: &str) -> (Vec<Brush>, Vec<Vec3>, Vec<(Vec3, Vec3)>) {
             (Some("s"), &[x, z]) => spawns.push(vec3(x.clamp(-56.0, 56.0) * 32.0, 1.0, z.clamp(-56.0, 56.0) * 32.0)),
             (Some("s"), &[x, y, z]) => spawns.push(vec3(x.clamp(-56.0, 56.0) * 32.0, y.clamp(-56.0, 56.0) * 32.0 + 1.0, z.clamp(-56.0, 56.0) * 32.0)),
             // booster: x y z del punto di partenza, x y z di arrivo
+            (Some("o"), _) => {
+                let mut fields = item.split_whitespace(); let _ = fields.next();
+                if let (Some(path), Some(x), Some(y), Some(z), Some(sx), Some(sy), Some(sz)) = (fields.next(), fields.next(), fields.next(), fields.next(), fields.next(), fields.next(), fields.next()) {
+                    if let (Ok(x), Ok(y), Ok(z), Ok(sx), Ok(sy), Ok(sz)) = (x.parse::<f32>(), y.parse::<f32>(), z.parse::<f32>(), sx.parse::<f32>(), sy.parse::<f32>(), sz.parse::<f32>()) {
+                        add_obj(path, vec3(x, y, z) * 32.0, vec3(sx, sy, sz), &mut map);
+                    }
+                }
+            }
             (Some("j"), &[x, y, z, tx, ty, tz]) => {
                 let (from, to) = (
                     vec3(x.clamp(-56.0, 56.0), y.clamp(-56.0, 56.0), z.clamp(-56.0, 56.0)) * 32.0,
