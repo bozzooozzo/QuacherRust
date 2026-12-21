@@ -159,15 +159,51 @@ impl World {
         let health = [(0.0, -16.0), (0.0, 16.0), (0.0, -4.0), (0.0, 4.0)];
         let shields = [(-16.0, 0.0), (16.0, 0.0), (-4.0, 0.0), (4.0, 0.0)];
         self.items.clear();
-        for (spots, shield, ammo) in [(health, false, false), (shields, true, false),
-            ([(24.0, 0.0), (-24.0, 0.0), (0.0, 24.0), (0.0, -24.0)], false, true)] {
+        for (spots, shield) in [(health, false), (shields, true)] {
             let found = spots.iter().filter_map(|&(x, z)| {
                 let top = vec3(x * 32.0, 600.0, z * 32.0);
                 let (f, _) = trace(top, top - vec3(0.0, 700.0, 0.0), vec3(16.0, 0.0, 16.0), &self.map);
-                (f < 1.0).then(|| Item { pos: top - vec3(0.0, 700.0 * f, 0.0), shield, ammo, wait: 0.0 })
+                (f < 1.0).then(|| Item { pos: top - vec3(0.0, 700.0 * f, 0.0), shield, ammo: false, wait: 0.0 })
             });
             self.items.extend(found.take(2));
         }
+
+        // Le casse munizioni vengono cercate sulla geometria effettiva della mappa:
+        // prima vicino agli spawn, poi su una griglia interna all'arena. Così
+        // funzionano anche sulle mappe piccole o sospese, senza coordinate fisse esterne.
+        let mut candidates = Vec::new();
+        for spawn in &self.spawns {
+            for (dx, dz) in [(96.0, 0.0), (-96.0, 0.0), (0.0, 96.0), (0.0, -96.0),
+                (160.0, 0.0), (-160.0, 0.0), (0.0, 160.0), (0.0, -160.0)] {
+                candidates.push((spawn.x + dx, spawn.z + dz));
+            }
+        }
+        let extent = (self.half * 0.7).max(128.0);
+        for ix in -3..=3 {
+            for iz in -3..=3 {
+                candidates.push((ix as f32 * extent / 3.0, iz as f32 * extent / 3.0));
+            }
+        }
+        let mut ammo_items = Vec::new();
+        for (x, z) in candidates {
+            if ammo_items.iter().any(|item: &Item| {
+                (item.pos.x - x).hypot(item.pos.z - z) < 120.0
+            }) {
+                continue;
+            }
+            let top = vec3(x, 600.0, z);
+            let (f, _) = trace(top, top - vec3(0.0, 700.0, 0.0), vec3(16.0, 0.0, 16.0), &self.map);
+            if f < 1.0 {
+                ammo_items.push(Item {
+                    pos: top - vec3(0.0, 700.0 * f, 0.0),
+                    shield: false,
+                    ammo: true,
+                    wait: 0.0,
+                });
+                if ammo_items.len() == 2 { break; }
+            }
+        }
+        self.items.extend(ammo_items);
     }
 
     fn pickups(&mut self) {
