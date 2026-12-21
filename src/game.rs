@@ -176,7 +176,7 @@ impl World {
             if item.wait > 0.0 {
                 continue;
             }
-            let near = |a: &&mut Actor| a.hp > 0 && a.body.pos.distance(item.pos) < 40.0 && if item.ammo { a.ammo.iter().skip(1).any(|&n| n < 999) } else if item.shield { a.armor < 100 } else { a.hp < 100 };
+            let near = |a: &&mut Actor| a.hp > 0 && a.body.pos.distance(item.pos) < 40.0 && if item.ammo { const MAX: [i32; 9] = [999, 32, 28, 120, 100, 12, 12, 100, 100]; a.ammo.iter().enumerate().skip(1).any(|(i, &n)| n < MAX[i]) } else if item.shield { a.armor < 100 } else { a.hp < 100 };
             if let Some(a) = self.actors.iter_mut().find(near) {
                 if item.ammo {
                     // Cassa munizioni: ricarica il 50% della capacità standard di ogni arma.
