@@ -11,6 +11,7 @@ on:
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'installer/**'
+      - 'src/**'
 
 permissions:
   contents: write
