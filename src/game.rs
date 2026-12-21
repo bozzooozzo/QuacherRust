@@ -109,6 +109,7 @@ pub const LEVELS: [(&str, f32, f32, f32, f32); 5] = [("Semplice", 1.5, 0.02, 0.1
 pub struct Item {
     pub pos: Vec3,
     pub shield: bool,
+    pub ammo: bool,
     pub wait: f32, // 0 = disponibile
 }
 
@@ -179,10 +180,18 @@ impl World {
             let found = spots.iter().filter_map(|&(x, z)| {
                 let top = vec3(x * 32.0, 600.0, z * 32.0);
                 let (f, _) = trace(top, top - vec3(0.0, 700.0, 0.0), vec3(16.0, 0.0, 16.0), &self.map);
-                (f < 1.0).then(|| Item { pos: top - vec3(0.0, 700.0 * f, 0.0), shield, wait: 0.0 })
+                (f < 1.0).then(|| Item { pos: top - vec3(0.0, 700.0 * f, 0.0), shield, ammo: false, wait: 0.0 })
             });
             self.items.extend(found.take(2));
         }
+        // Ammo pickups: placed on valid floor positions, separate from health and armor.
+        let ammo_spots = [(-12.0, -12.0), (12.0, 12.0), (-12.0, 12.0), (12.0, -12.0)];
+        let ammo_items = ammo_spots.iter().filter_map(|&(x, z)| {
+            let top = vec3(x * 32.0, 600.0, z * 32.0);
+            let (f, _) = trace(top, top - vec3(0.0, 700.0, 0.0), vec3(12.0, 0.0, 12.0), &self.map);
+            (f < 1.0).then(|| Item { pos: top - vec3(0.0, 700.0 * f, 0.0), shield: false, ammo: true, wait: 0.0 })
+        });
+        self.items.extend(ammo_items.take(3));
     }
 
     fn pickups(&mut self) {
@@ -191,9 +200,22 @@ impl World {
             if item.wait > 0.0 {
                 continue;
             }
-            let near = |a: &&mut Actor| a.hp > 0 && a.body.pos.distance(item.pos) < 40.0 && if item.shield { a.armor < 100 } else { a.hp < 100 };
+            let near = |a: &&mut Actor| {
+                if a.hp <= 0 || a.body.pos.distance(item.pos) >= 40.0 { return false; }
+                if item.ammo {
+                    let weapon = a.weapon.min(8);
+                    let max_ammo = [999, 64, 56, 240, 200, 24, 24, 200, 200][weapon];
+                    weapon > 0 && a.ammo[weapon] < max_ammo
+                } else if item.shield { a.armor < 100 } else { a.hp < 100 }
+            };
             if let Some(a) = self.actors.iter_mut().find(near) {
-                if item.shield {
+                if item.ammo {
+                    let weapon = a.weapon.min(8);
+                    let refill = [0, 16, 14, 30, 25, 4, 4, 25, 25][weapon];
+                    let max_ammo = [999, 64, 56, 240, 200, 24, 24, 200, 200][weapon];
+                    a.ammo[weapon] = (a.ammo[weapon] + refill).min(max_ammo);
+                    item.wait = 20.0;
+                } else if item.shield {
                     a.armor = (a.armor + 50).min(100);
                     item.wait = 25.0;
                 } else {
