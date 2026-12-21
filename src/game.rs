@@ -867,7 +867,7 @@ mod map_tests {
         let text = crate::maps::BUILTIN.iter().find(|m| m.0.starts_with("Isole")).unwrap().1;
         w.load(text);
         w.start = 0.0;
-        assert_eq!(w.items.len(), 4);
+        assert_eq!(w.items.iter().filter(|item| !item.ammo).count(), 4, "pickup salute e armatura");
         w.actors[0].body.pos = vec3(768.0, 1.0, 768.0); // sul booster di un'isola
         for _ in 0..200 {
             w.tick(&Input::default());
