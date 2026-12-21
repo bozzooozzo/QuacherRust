@@ -841,7 +841,12 @@ async fn main() {
                         if let Some(target) = target {
                             if from_slot {
                                 if let Some(source) = weapon_loadout.iter().position(|&v| v == dragged) {
-                                    if target < weapon_loadout.len() { weapon_loadout.swap(source, target); }
+                                    if target < weapon_loadout.len() {
+                                        weapon_loadout.swap(source, target);
+                                    } else if weapon_loadout.len() < 3 {
+                                        let moved = weapon_loadout.remove(source);
+                                        weapon_loadout.push(moved);
+                                    }
                                 }
                             } else if target < weapon_loadout.len() {
                                 if let Some(existing) = weapon_loadout.iter().position(|&v| v == dragged) {
