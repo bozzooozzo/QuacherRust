@@ -184,14 +184,44 @@ impl World {
             });
             self.items.extend(found.take(2));
         }
-        // Ammo pickups: placed on valid floor positions, separate from health and armor.
-        let ammo_spots = [(-12.0, -12.0), (12.0, 12.0), (-12.0, 12.0), (12.0, -12.0)];
-        let ammo_items = ammo_spots.iter().filter_map(|&(x, z)| {
-            let top = vec3(x * 32.0, 600.0, z * 32.0);
-            let (f, _) = trace(top, top - vec3(0.0, 700.0, 0.0), vec3(12.0, 0.0, 12.0), &self.map);
-            (f < 1.0).then(|| Item { pos: top - vec3(0.0, 700.0 * f, 0.0), shield: false, ammo: true, wait: 0.0 })
+        // Place ammo on actual walkable brush tops instead of assuming fixed
+        // coordinates: custom maps can have completely different dimensions.
+        let mut ammo_positions: Vec<Vec3> = self.map.iter().filter_map(|brush| {
+            let top = brush.planes.iter().find_map(|(normal, distance)| {
+                (normal.y > 0.999 && normal.x.abs() < 0.001 && normal.z.abs() < 0.001)
+                    .then_some(*distance)
+            })?;
+            let size = brush.max - brush.min;
+            if size.x < 48.0 || size.z < 48.0 || size.y > 320.0 {
+                return None;
+            }
+            let center = vec3((brush.min.x + brush.max.x) * 0.5, top, (brush.min.z + brush.max.z) * 0.5);
+            let (fraction, _) = trace(center + vec3(0.0, 96.0, 0.0),
+                center - vec3(0.0, 96.0, 0.0), vec3(12.0, 0.0, 12.0), &self.map);
+            (fraction < 1.0).then_some(center)
+        }).collect();
+        ammo_positions.sort_by(|a, b| {
+            a.x.total_cmp(&b.x).then(a.z.total_cmp(&b.z)).then(a.y.total_cmp(&b.y))
         });
-        self.items.extend(ammo_items.take(3));
+        ammo_positions.dedup_by(|a, b| a.distance(*b) < 64.0);
+        // Avoid stacking ammo on health/armor pickups; fall back to the old
+        // central positions only if a map has no suitable brush top.
+        ammo_positions.retain(|p| self.items.iter().all(|item| item.pos.distance(*p) > 96.0));
+        if ammo_positions.is_empty() {
+            for (x, z) in [(-12.0, -12.0), (12.0, 12.0), (-12.0, 12.0), (12.0, -12.0)] {
+                let top = vec3(x * 32.0, 600.0, z * 32.0);
+                let (fraction, _) = trace(top, top - vec3(0.0, 700.0, 0.0), vec3(12.0, 0.0, 12.0), &self.map);
+                if fraction < 1.0 {
+                    let pos = top - vec3(0.0, 700.0 * fraction, 0.0);
+                    if self.items.iter().all(|item| item.pos.distance(pos) > 96.0) {
+                        ammo_positions.push(pos);
+                    }
+                }
+            }
+        }
+        self.items.extend(ammo_positions.into_iter().take(3).map(|pos|
+            Item { pos, shield: false, ammo: true, wait: 0.0 }
+        ));
     }
 
     fn pickups(&mut self) {
