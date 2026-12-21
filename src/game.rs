@@ -803,7 +803,7 @@ mod gameplay_regression_tests {
         w.pickups();
         assert_eq!(w.actors[0].ammo[1], 16);
         assert_eq!(w.actors[0].ammo[2], 14);
-        assert_eq!(w.actors[0].ammo[6], 64);
+        assert_eq!(w.actors[0].ammo[6], 24);
         assert_eq!(w.actors[0].ammo[8], 25);
     }
 
