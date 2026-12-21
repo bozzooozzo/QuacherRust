@@ -1,4 +1,5 @@
 name: Pubblica Quacher
+# Rebuild installer artifact after desktop gameplay fixes.
 
 on:
   workflow_dispatch:
