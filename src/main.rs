@@ -950,25 +950,29 @@ async fn main() {
             } else {
                 draw_rectangle(0.0, 0.0, screen_width(), screen_height(), Color::new(0.0, 0.0, 0.0, 0.5));
                 let x = screen_width() / 2.0 - 150.0;
-                ui::panel(x - 24.0, 130.0, 348.0, 420.0);
-                text("PAUSA", x, 168.0);
-                if ui::button("Gioca / Riprendi", x, 184.0, 300.0) {
+                ui::panel(x - 24.0, 90.0, 348.0, 510.0);
+                text("PAUSE", x, 128.0);
+                if ui::button("RESUME", x, 144.0, 300.0) {
                     grabbed = true;
                     grab(true);
                 }
-                if online && ui::button("Vota mappa", x, 244.0, 300.0) {
+                if ui::button("WEAPON LOADOUT", x, 204.0, 300.0) {
+                    loadout_open = true;
+                    drag_weapon = None;
+                }
+                if online && ui::button("VOTE MAP", x, 264.0, 300.0) {
                     voting = true;
                 }
-                if s.server.is_some() && ui::button("Copia codice stanza", x, 304.0, 300.0) {
+                if s.server.is_some() && ui::button("COPY ROOM CODE", x, 324.0, 300.0) {
                     macroquad::miniquad::window::clipboard_set(&room_code);
                 }
-                if ui::button("Impostazioni", x, 364.0, 300.0) {
+                if ui::button("SETTINGS", x, 384.0, 300.0) {
                     pause_settings = true;
                 }
-                if ui::button("Menu principale", x, 424.0, 300.0) {
+                if ui::button("MAIN MENU", x, 444.0, 300.0) {
                     session = None;
                     while get_char_pressed().is_some() {}
-                } else if ui::button("Esci dal gioco", x, 484.0, 300.0) {
+                } else if ui::button("QUIT GAME", x, 504.0, 300.0) {
                     break;
                 }
             }
