@@ -167,6 +167,7 @@ pub fn all() -> Vec<(String, String)> {
             .filter_map(Result::ok)
             .map(|entry| entry.path())
             .filter(|path| path.extension().is_some_and(|ext| ext == "map"))
+            .filter(|path| !path.file_stem().and_then(|value| value.to_str()).is_some_and(|stem| stem.starts_with("_")))
             .collect();
         paths.sort();
         for path in paths {
