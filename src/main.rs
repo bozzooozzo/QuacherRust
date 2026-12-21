@@ -244,7 +244,7 @@ async fn main() {
                     if ui::button(&format!("Tempo: {t}"), col(3), y, w) { minutes = (minutes + 5) % 25; }
                 }
                 let list = maps::all();
-                let categories = ["Arena", "Competitiva", "Surf", "Sandbox", "Personalizzate"];
+                let categories = ["Arena", "Competitive", "Surf", "Sandbox", "Custom"];
                 if let Some(category) = map_category.as_deref() {
                     draw_text(category, 30.0, 105.0, 30.0, GOLD);
                     let filtered: Vec<_> = list.iter().filter(|m| maps::category(&m.0) == category).collect();
@@ -451,7 +451,9 @@ async fn main() {
             c.receive(&mut s.world);
             if c.id != u32::MAX && !draft_sent {
                 let personal = std::fs::read_to_string("maps/custom1.map").unwrap_or_default();
-                let submission = if personal.trim().is_empty() { maps::BUILTIN[0].1 } else { &personal };
+                let available_maps = maps::all();
+                let fallback = available_maps.first().map(|map| map.1.as_str()).unwrap_or("");
+                let submission = if personal.trim().is_empty() { fallback } else { &personal };
                 c.send_map_submission(submission);
                 draft_sent = true;
             }
@@ -935,7 +937,7 @@ async fn main() {
                 ui::backdrop();
                 text("Vota la prossima mappa", 30.0, 60.0);
                 let list = maps::all();
-                let categories = ["Arena", "Competitiva", "Surf", "Sandbox", "Personalizzate"];
+                let categories = ["Arena", "Competitive", "Surf", "Sandbox", "Custom"];
                 let pick = if let Some(category) = voting_category.as_deref() {
                     let filtered: Vec<_> = list.iter().enumerate().filter(|(_, m)| maps::category(&m.0) == category).collect();
                     let names: Vec<String> = filtered.iter().map(|(_, m)| m.0.clone()).collect();
