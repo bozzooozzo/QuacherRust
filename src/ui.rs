@@ -392,7 +392,7 @@ impl Editor {
         }
         let relative = map_path.strip_prefix(&root)
             .map_err(|_| "La mappa salvata non si trova dentro il repository Git.".to_string())?;
-        let relative = relative.to_string_lossy().to_string();
+        let relative = relative.to_string_lossy().replace('\\', "/");
         let run_git = |args: &[&str]| {
             Command::new("git").current_dir(&root).args(args).stdin(Stdio::null())
                 .env("GIT_TERMINAL_PROMPT", "0").env("GCM_INTERACTIVE", "never")
