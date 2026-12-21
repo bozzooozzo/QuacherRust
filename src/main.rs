@@ -452,7 +452,8 @@ async fn main() {
             if c.id != u32::MAX && !draft_sent {
                 let personal = std::fs::read_to_string("maps/custom1.map").unwrap_or_default();
                 let available_maps = maps::all();
-                let fallback = available_maps.first().map(|map| map.1.as_str()).unwrap_or("");
+                let fallback = available_maps.iter().find(|map| map.0 == "Training Surf")
+                    .map(|map| map.1.as_str()).unwrap_or("");
                 let submission = if personal.trim().is_empty() { fallback } else { &personal };
                 c.send_map_submission(submission);
                 draft_sent = true;
