@@ -3,26 +3,26 @@ use crate::physics::Brush;
 use macroquad::prelude::*;
 
 pub const BUILTIN: [(&str, &str); 20] = [
-    ("Palestra (surf)", include_str!("../maps/builtin/palestra-surf.map").trim()),
-    ("Bastione", include_str!("../maps/builtin/bastione.map").trim()),
-    ("Anello", include_str!("../maps/builtin/anello.map").trim()),
-    ("Quattro Torri", include_str!("../maps/builtin/quattro-torri.map").trim()),
-    ("Trincee", include_str!("../maps/builtin/trincee.map").trim()),
-    ("Fonderia", include_str!("../maps/builtin/fonderia.map").trim()),
-    ("Acquedotto", include_str!("../maps/builtin/acquedotto.map").trim()),
-    ("Bazar", include_str!("../maps/builtin/bazar.map").trim()),
-    ("Cantiere", include_str!("../maps/builtin/cantiere.map").trim()),
-    ("Ghiacciaia", include_str!("../maps/builtin/ghiacciaia.map").trim()),
-    ("Dogana", include_str!("../maps/builtin/dogana.map").trim()),
-    ("Osservatorio", include_str!("../maps/builtin/osservatorio.map").trim()),
-    ("Cisterna", include_str!("../maps/builtin/cisterna.map").trim()),
-    ("Scalo Merci", include_str!("../maps/builtin/scalo-merci.map").trim()),
-    ("Monastero", include_str!("../maps/builtin/monastero.map").trim()),
-    ("Isole (vuoto)", include_str!("../maps/builtin/isole-vuoto.map").trim()),
-    ("Ponte Rotto (vuoto)", include_str!("../maps/builtin/ponte-rotto-vuoto.map").trim()),
-    ("Scivolo (surf)", include_str!("../maps/builtin/scivolo-surf.map").trim()),
-    ("Distretto (competitiva)", include_str!("../maps/builtin/distretto-competitiva.map").trim()),
-    ("Terminale (competitiva)", include_str!("../maps/builtin/terminale-competitiva.map").trim()),
+    ("Palestra (surf)", include_str!("../maps/builtin/palestra-surf.map")),
+    ("Bastione", include_str!("../maps/builtin/bastione.map")),
+    ("Anello", include_str!("../maps/builtin/anello.map")),
+    ("Quattro Torri", include_str!("../maps/builtin/quattro-torri.map")),
+    ("Trincee", include_str!("../maps/builtin/trincee.map")),
+    ("Fonderia", include_str!("../maps/builtin/fonderia.map")),
+    ("Acquedotto", include_str!("../maps/builtin/acquedotto.map")),
+    ("Bazar", include_str!("../maps/builtin/bazar.map")),
+    ("Cantiere", include_str!("../maps/builtin/cantiere.map")),
+    ("Ghiacciaia", include_str!("../maps/builtin/ghiacciaia.map")),
+    ("Dogana", include_str!("../maps/builtin/dogana.map")),
+    ("Osservatorio", include_str!("../maps/builtin/osservatorio.map")),
+    ("Cisterna", include_str!("../maps/builtin/cisterna.map")),
+    ("Scalo Merci", include_str!("../maps/builtin/scalo-merci.map")),
+    ("Monastero", include_str!("../maps/builtin/monastero.map")),
+    ("Isole (vuoto)", include_str!("../maps/builtin/isole-vuoto.map")),
+    ("Ponte Rotto (vuoto)", include_str!("../maps/builtin/ponte-rotto-vuoto.map")),
+    ("Scivolo (surf)", include_str!("../maps/builtin/scivolo-surf.map")),
+    ("Distretto (competitiva)", include_str!("../maps/builtin/distretto-competitiva.map")),
+    ("Terminale (competitiva)", include_str!("../maps/builtin/terminale-competitiva.map")),
 ];
 
 /// Valida una mappa ricevuta dalla rete prima di passarla al parser.
@@ -128,9 +128,21 @@ pub fn category(name: &str) -> &'static str {
     else { "Arena" }
 }
 
-/// Mappe integrate più quelle salvate dall'editor.
+/// Nome file stabile per le mappe integrate.
+fn builtin_slug(name: &str) -> String {
+    name.to_ascii_lowercase().chars().map(|c| {
+        if c.is_ascii_alphanumeric() { c } else { '-' }
+    }).collect::<String>().split('-').filter(|s| !s.is_empty()).collect::<Vec<_>>().join("-")
+}
+
+/// Mappe integrate caricate da file modificabili; include_str! mantiene un fallback
+/// funzionante quando la cartella dati non è presente (es. prima installazione).
 pub fn all() -> Vec<(String, String)> {
-    let mut v: Vec<_> = BUILTIN.iter().map(|(n, t)| (n.to_string(), t.to_string())).collect();
+    let mut v: Vec<_> = BUILTIN.iter().map(|(name, embedded)| {
+        let path = format!("maps/builtin/{}.map", builtin_slug(name));
+        let data = std::fs::read_to_string(path).unwrap_or_else(|_| (*embedded).to_string());
+        (name.to_string(), data)
+    }).collect();
     for i in 1..=4 {
         if let Ok(t) = std::fs::read_to_string(format!("maps/custom{i}.map")) {
             v.push((format!("Custom {i}"), t));

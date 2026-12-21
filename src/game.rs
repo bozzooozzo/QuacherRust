@@ -53,7 +53,9 @@ const SPAWNS: [(f32, f32); 6] = [(-900.0, -900.0), (900.0, 700.0), (-900.0, 700.
 const COVERS: [(f32, f32); 6] = [(-500.0, -400.0), (500.0, -400.0), (0.0, 0.0), (-500.0, 400.0), (500.0, 400.0), (0.0, -700.0)];
 
 pub fn map() -> Vec<Brush> {
-    crate::maps::parse(include_str!("../maps/arena_default.map")).0
+    let data = std::fs::read_to_string("maps/arena_default.map")
+        .unwrap_or_else(|_| include_str!("../maps/arena_default.map").to_string());
+    crate::maps::parse(&data).0
 }
 
 /// Booster: lancia chi ci cammina sopra.
