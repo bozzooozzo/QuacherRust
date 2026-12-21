@@ -525,7 +525,7 @@ pub fn menu(ip: &str, error: &str, player_name: &str, multiplayer: &mut bool) ->
     }
     // in basso a destra: impostazioni ed editor; in basso a sinistra: uscita e versione
     if ui::ghost("Impostazioni", w - 400.0, h - 62.0, 180.0) { chosen = Some(5); }
-    if ui::ghost("Editor mappe", w - 210.0, h - 62.0, 180.0) { chosen = Some(4); }
+    if ui::ghost("QUACHER EDITOR", w - 210.0, h - 62.0, 180.0) { chosen = Some(4); }
     if ui::ghost("Esci", 48.0, h - 62.0, 110.0) { chosen = Some(6); }
     draw_text(&format!("v{}", env!("CARGO_PKG_VERSION")), 176.0, h - 32.0, 20.0, GRAY);
     draw_rectangle(w - 262.0, 26.0, 236.0, 36.0, Color::new(0.0, 0.0, 0.0, 0.5));
