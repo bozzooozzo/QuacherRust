@@ -92,6 +92,7 @@ pub const LEVELS: [(&str, f32, f32, f32, f32); 5] = [("Semplice", 1.5, 0.02, 0.1
 pub struct Item {
     pub pos: Vec3,
     pub shield: bool,
+    pub ammo: bool,
     pub wait: f32, // 0 = disponibile
 }
 
@@ -158,11 +159,12 @@ impl World {
         let health = [(0.0, -16.0), (0.0, 16.0), (0.0, -4.0), (0.0, 4.0)];
         let shields = [(-16.0, 0.0), (16.0, 0.0), (-4.0, 0.0), (4.0, 0.0)];
         self.items.clear();
-        for (spots, shield) in [(health, false), (shields, true)] {
+        for (spots, shield, ammo) in [(health, false, false), (shields, true, false),
+            ([(24.0, 0.0), (-24.0, 0.0), (0.0, 24.0), (0.0, -24.0)], false, true)] {
             let found = spots.iter().filter_map(|&(x, z)| {
                 let top = vec3(x * 32.0, 600.0, z * 32.0);
                 let (f, _) = trace(top, top - vec3(0.0, 700.0, 0.0), vec3(16.0, 0.0, 16.0), &self.map);
-                (f < 1.0).then(|| Item { pos: top - vec3(0.0, 700.0 * f, 0.0), shield, wait: 0.0 })
+                (f < 1.0).then(|| Item { pos: top - vec3(0.0, 700.0 * f, 0.0), shield, ammo, wait: 0.0 })
             });
             self.items.extend(found.take(2));
         }
@@ -174,9 +176,16 @@ impl World {
             if item.wait > 0.0 {
                 continue;
             }
-            let near = |a: &&mut Actor| a.hp > 0 && a.body.pos.distance(item.pos) < 40.0 && if item.shield { a.armor < 100 } else { a.hp < 100 };
+            let near = |a: &&mut Actor| a.hp > 0 && a.body.pos.distance(item.pos) < 40.0 && if item.ammo { a.ammo.iter().skip(1).any(|&n| n < 999) } else if item.shield { a.armor < 100 } else { a.hp < 100 };
             if let Some(a) = self.actors.iter_mut().find(near) {
-                if item.shield {
+                if item.ammo {
+                    // Cassa munizioni: ricarica il 50% della capacità standard di ogni arma.
+                    const AMMO_MAX: [i32; 9] = [999, 32, 28, 120, 100, 12, 12, 100, 100];
+                    for (i, ammo) in a.ammo.iter_mut().enumerate().skip(1) {
+                        *ammo = (*ammo + AMMO_MAX[i] / 2).min(AMMO_MAX[i]);
+                    }
+                    item.wait = 30.0;
+                } else if item.shield {
                     a.armor = (a.armor + 50).min(100);
                     item.wait = 25.0;
                 } else {
