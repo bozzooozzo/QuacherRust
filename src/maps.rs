@@ -87,15 +87,22 @@ fn add_obj(path: &str, origin: Vec3, scale: Vec3, map: &mut Vec<Brush>) {
             _ => {}
         }
     }
+    let mut mesh = Vec::<Vec3>::new();
     for face in faces {
         for j in 1..face.len()-1 {
-            let points = vec![vertices[face[0]], vertices[face[j]], vertices[face[j+1]]];
-            let min = vec3(points.iter().map(|v| v.x).fold(f32::INFINITY, f32::min), points.iter().map(|v| v.y).fold(f32::INFINITY, f32::min), points.iter().map(|v| v.z).fold(f32::INFINITY, f32::min)) - vec3(0.5, 0.5, 0.5);
-            let max = vec3(points.iter().map(|v| v.x).fold(f32::NEG_INFINITY, f32::max), points.iter().map(|v| v.y).fold(f32::NEG_INFINITY, f32::max), points.iter().map(|v| v.z).fold(f32::NEG_INFINITY, f32::max)) + vec3(0.5, 0.5, 0.5);
-            let mut brush = Brush::block(min, max); brush.mesh = points; map.push(brush);
+            if mesh.len() + 3 > 30_000 { break; }
+            mesh.extend([vertices[face[0]], vertices[face[j]], vertices[face[j+1]]]);
         }
+        if mesh.len() + 3 > 30_000 { break; }
     }
+    if mesh.is_empty() { return; }
+    let min = vec3(mesh.iter().map(|v| v.x).fold(f32::INFINITY, f32::min), mesh.iter().map(|v| v.y).fold(f32::INFINITY, f32::min), mesh.iter().map(|v| v.z).fold(f32::INFINITY, f32::min)) - vec3(0.5, 0.5, 0.5);
+    let max = vec3(mesh.iter().map(|v| v.x).fold(f32::NEG_INFINITY, f32::max), mesh.iter().map(|v| v.y).fold(f32::NEG_INFINITY, f32::max), mesh.iter().map(|v| v.z).fold(f32::NEG_INFINITY, f32::max)) + vec3(0.5, 0.5, 0.5);
+    let mut brush = Brush::block(min, max);
+    brush.mesh = mesh;
+    map.push(brush);
 }
+
 pub fn parse(text: &str) -> (Vec<Brush>, Vec<Vec3>, Vec<(Vec3, Vec3)>) {
     let mut pads = vec![];
     let block = |x: f32, y: f32, z: f32, w: f32, h: f32, d: f32| Brush::block(vec3(x, y, z) * 32.0, vec3(x + w, y + h, z + d) * 32.0);
