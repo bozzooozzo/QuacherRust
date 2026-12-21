@@ -52,27 +52,11 @@ pub struct Actor {
 const SPAWNS: [(f32, f32); 6] = [(-900.0, -900.0), (900.0, 700.0), (-900.0, 700.0), (900.0, -900.0), (0.0, -950.0), (-1000.0, 0.0)];
 const COVERS: [(f32, f32); 6] = [(-500.0, -400.0), (500.0, -400.0), (0.0, 0.0), (-500.0, 400.0), (500.0, 400.0), (0.0, -700.0)];
 
+/// Loads the default practice arena from the same external map format as every other map.
 pub fn map() -> Vec<Brush> {
-    let b = |x: f32, y: f32, z: f32, w: f32, h: f32, d: f32| Brush::block(vec3(x, y, z), vec3(x + w, y + h, z + d));
-    let mut m = vec![
-        b(-1200.0, -32.0, -1200.0, 2400.0, 32.0, 2800.0),
-        b(-1232.0, 0.0, -1200.0, 32.0, 600.0, 2800.0),
-        b(1200.0, 0.0, -1200.0, 32.0, 600.0, 2800.0),
-        b(-1200.0, 0.0, -1232.0, 2400.0, 600.0, 32.0),
-        b(-1200.0, 0.0, 1600.0, 2400.0, 600.0, 32.0),
-        b(-1200.0, 0.0, 900.0, 200.0, 192.0, 600.0), // piattaforma di lancio
-    ];
-    for (x, z) in COVERS {
-        m.push(b(x - 80.0, 0.0, z - 24.0, 160.0, 96.0, 48.0));
-    }
-    for i in 0..12 {
-        let n = i as f32;
-        m.push(b(-1200.0 + n * 8.0, 0.0, 516.0 + n * 32.0, 200.0 - n * 8.0, 16.0 * (n + 1.0), 32.0));
-    }
-    for z in [1000.0, 1300.0] {
-        m.push(Brush::ramp(vec3(-900.0, 0.0, z - 110.0), vec3(900.0, 220.0, z + 110.0)));
-    }
-    m
+    let source = std::fs::read_to_string("assets/maps/_default_practice.map")
+        .expect("missing required asset: assets/maps/_default_practice.map");
+    crate::maps::parse(&source).0
 }
 
 /// Booster: lancia chi ci cammina sopra.
