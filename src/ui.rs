@@ -347,18 +347,69 @@ pub struct Editor {
     height: i32,
     material: usize,
     start: Option<(i32, i32)>,
+    prefab: usize,
+    status: String,
 }
 
 impl Editor {
     pub fn open(slot: usize) -> Self {
         let t = std::fs::read_to_string(format!("maps/custom{slot}.map")).unwrap_or_default();
         let items = t.split(';').filter(|s| !s.is_empty()).map(String::from).collect();
-        Editor { items, slot, tool: 0, base: 0, height: 4, material: 0, start: None }
+        Editor { items, slot, tool: 0, base: 0, height: 4, material: 0, start: None, prefab: 0, status: String::new() }
     }
 
     fn save(&self) {
         let _ = std::fs::create_dir_all("maps");
         let _ = std::fs::write(format!("maps/custom{}.map", self.slot), self.items.join(";"));
+    }
+
+    /// Pubblica soltanto la mappa custom selezionata sul branch Git corrente.
+    /// Non include mai modifiche ad altri file del repository.
+    fn publish_to_github(&self) -> Result<String, String> {
+        use std::process::Command;
+        let output = Command::new("git").args(["rev-parse", "--show-toplevel"]).output()
+            .map_err(|e| format!("Git non disponibile: {e}"))?;
+        if !output.status.success() { return Err("Quacher non si trova in un repository Git.".into()); }
+        let root = std::path::PathBuf::from(String::from_utf8_lossy(&output.stdout).trim());
+        let branch = Command::new("git").current_dir(&root).args(["branch", "--show-current"]).output()
+            .map_err(|e| e.to_string())?;
+        if !branch.status.success() { return Err("Impossibile leggere il branch Git.".into()); }
+        let branch = String::from_utf8_lossy(&branch.stdout).trim().to_string();
+        if branch.is_empty() || branch == "main" || branch == "master" {
+            return Err("Pubblicazione bloccata su main/master: passa a un branch di sviluppo.".into());
+        }
+        let relative = format!("maps/custom{}.map", self.slot);
+        let add = Command::new("git").current_dir(&root).args(["add", "--", &relative]).output()
+            .map_err(|e| e.to_string())?;
+        if !add.status.success() { return Err(String::from_utf8_lossy(&add.stderr).to_string()); }
+        let changed = Command::new("git").current_dir(&root)
+            .args(["diff", "--cached", "--quiet", "--", &relative]).status().map_err(|e| e.to_string())?;
+        if changed.success() { return Ok("La mappa non contiene modifiche da pubblicare.".into()); }
+        let message = format!("Editor: aggiorna Custom {}", self.slot);
+        let commit = Command::new("git").current_dir(&root)
+            .args(["commit", "--only", "-m", &message, "--", &relative]).output().map_err(|e| e.to_string())?;
+        if !commit.status.success() { return Err(String::from_utf8_lossy(&commit.stderr).to_string()); }
+        let push = Command::new("git").current_dir(&root).args(["push", "origin", "HEAD"])
+            .output().map_err(|e| format!("Commit locale creato, push fallito: {e}"))?;
+        if !push.status.success() {
+            return Err(format!("Commit locale creato; push fallito: {}", String::from_utf8_lossy(&push.stderr)));
+        }
+        Ok(format!("Custom {} pubblicata su GitHub · {branch}", self.slot))
+    }
+
+    fn place_prefab(&mut self, x: i32, z: i32) {
+        let b = |x, y, z, w, h, d, m| format!("b {x} {y} {z} {w} {h} {d} {m}");
+        let m = self.material + 1;
+        let h = self.height.max(1);
+        let blocks = match self.prefab {
+            0 => vec![b(x, self.base, z, 2, h, 2, m), b(x + 2, self.base, z, 2, h, 2, m),
+                      b(x, self.base + h, z, 4, 1, 2, m)],
+            1 => vec![b(x, self.base, z, 4, 1, 2, m), b(x, self.base + h - 1, z, 4, 1, 2, m),
+                      b(x, self.base, z, 1, h, 2, m), b(x + 3, self.base, z, 1, h, 2, m)],
+            2 => (0..4).map(|i| b(x + i * 2, self.base + i * (h / 4).max(1), z, 2, (h / 4).max(1), 3, m)).collect(),
+            _ => vec![b(x, self.base, z, 4, h.max(2), 3, m)],
+        };
+        self.items.extend(blocks);
     }
 
     /// Vista dall'alto. 0 = resta, 1 = esci, 2 = prova la mappa.
@@ -389,11 +440,14 @@ impl Editor {
             if k(key) { self.tool = i; }
         }
         if k(KeyCode::M) { self.material = (self.material + 1) % 9; }
+        if k(KeyCode::P) { self.prefab = (self.prefab + 1) % 4; self.tool = 4; }
         self.height = (self.height + k(KeyCode::Up) as i32 - k(KeyCode::Down) as i32).clamp(1, 16);
         self.base = (self.base + k(KeyCode::PageUp) as i32 - k(KeyCode::PageDown) as i32).clamp(0, 12);
         if inside && is_mouse_button_pressed(MouseButton::Left) {
             if self.tool == 2 {
                 self.items.push(format!("s {} {}", at.0, at.1));
+            } else if self.tool == 4 {
+                self.place_prefab(at.0, at.1);
             } else {
                 self.start = Some(at);
             }
@@ -434,12 +488,21 @@ impl Editor {
             if button(name, x, y, 124.0) { self.tool = i; }
             if self.tool == i { draw_rectangle_lines(x, y, 124.0, 48.0, 4.0, GOLD); }
         }
-        if button(&format!("Materiale: {material}"), 22.0, 200.0, 256.0) { self.material = (self.material + 1) % 9; }
-        if button("Cambia slot", 22.0, 270.0, 256.0) { *self = Self::open(self.slot % 4 + 1); }
-        if button("Salva", 22.0, 324.0, 256.0) { self.save(); }
-        if button("Salva e prova", 22.0, 378.0, 256.0) { self.save(); return 2; }
-        for (i, line) in ["Trascina per disegnare", "Tasti 1-4: strumento", "Su/Giù: altezza", "PagSu/PagGiù: base", "M: materiale", "Destro: cancella", "Z: annulla"].iter().enumerate() {
-            draw_text(line, 22.0, 470.0 + i as f32 * 24.0, 19.0, LIGHTGRAY);
+        if button(&format!("Prefab: {}", ["Porta", "Finestra", "Scala", "Copertura"][self.prefab]), 22.0, 200.0, 256.0) {
+            self.prefab = (self.prefab + 1) % 4; self.tool = 4;
+        }
+        if self.tool == 4 { draw_rectangle_lines(22.0, 200.0, 256.0, 48.0, 3.0, GOLD); }
+        if button(&format!("Materiale: {material}"), 22.0, 256.0, 256.0) { self.material = (self.material + 1) % 9; }
+        if button("Cambia slot", 22.0, 310.0, 256.0) { *self = Self::open(self.slot % 4 + 1); }
+        if button("Salva sul PC", 22.0, 364.0, 256.0) { self.save(); self.status = format!("Mappa salvata: Custom {}", self.slot); }
+        if button("Salva e avvia Quacher", 22.0, 418.0, 256.0) { self.save(); return 2; }
+        if button("Pubblica mappa su GitHub", 22.0, 472.0, 256.0) {
+            self.save();
+            self.status = match self.publish_to_github() { Ok(s) => s, Err(e) => format!("GitHub: {e}") };
+        }
+        if !self.status.is_empty() { draw_text(&self.status, 22.0, 536.0, 15.0, if self.status.contains("pubblicata") { GREEN } else { GOLD }); }
+        for (i, line) in ["Trascina per disegnare", "P: seleziona prefab", "Su/Giù: altezza · M: materiale", "Destro: cancella · Z: annulla"].iter().enumerate() {
+            draw_text(line, 22.0, 570.0 + i as f32 * 24.0, 17.0, LIGHTGRAY);
         }
         button("Esci", 22.0, screen_height() - 68.0, 256.0) as u8
     }
