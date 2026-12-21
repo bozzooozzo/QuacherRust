@@ -799,7 +799,7 @@ mod gameplay_regression_tests {
         let a = &mut w.actors[0];
         a.body.pos = item_pos;
         a.weapon = 6;
-        a.ammo = [999, 0, 0, 0, 0, 0, 64, 0, 0];
+        a.ammo = [999, 0, 0, 0, 0, 0, 24, 0, 0];
         w.pickups();
         assert_eq!(w.actors[0].ammo[1], 16);
         assert_eq!(w.actors[0].ammo[2], 14);
