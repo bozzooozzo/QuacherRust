@@ -200,20 +200,21 @@ impl World {
             if item.wait > 0.0 {
                 continue;
             }
+            const MAX_AMMO: [i32; 9] = [999, 64, 56, 240, 200, 24, 24, 200, 200];
+            const AMMO_REFILL: [i32; 9] = [0, 16, 14, 30, 25, 4, 4, 25, 25];
             let near = |a: &&mut Actor| {
-                if a.hp <= 0 || a.body.pos.distance(item.pos) >= 40.0 { return false; }
+                if a.hp <= 0 || a.body.pos.distance(item.pos) >= 48.0 { return false; }
                 if item.ammo {
-                    let weapon = a.weapon.min(8);
-                    let max_ammo = [999, 64, 56, 240, 200, 24, 24, 200, 200][weapon];
-                    weapon > 0 && a.ammo[weapon] < max_ammo
+                    (1..9).any(|weapon| a.ammo[weapon] < MAX_AMMO[weapon])
                 } else if item.shield { a.armor < 100 } else { a.hp < 100 }
             };
             if let Some(a) = self.actors.iter_mut().find(near) {
                 if item.ammo {
-                    let weapon = a.weapon.min(8);
-                    let refill = [0, 16, 14, 30, 25, 4, 4, 25, 25][weapon];
-                    let max_ammo = [999, 64, 56, 240, 200, 24, 24, 200, 200][weapon];
-                    a.ammo[weapon] = (a.ammo[weapon] + refill).min(max_ammo);
+                    // A pack replenishes every weapon reserve, not only the weapon in hand.
+                    // This prevents a full current weapon from blocking pickup of useful ammo.
+                    for weapon in 1..9 {
+                        a.ammo[weapon] = (a.ammo[weapon] + AMMO_REFILL[weapon]).min(MAX_AMMO[weapon]);
+                    }
                     item.wait = 20.0;
                 } else if item.shield {
                     a.armor = (a.armor + 50).min(100);
