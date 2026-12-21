@@ -197,6 +197,20 @@ pub fn all() -> Vec<(String, String)> {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn tutte_le_mappe_integrate_vengono_caricate_da_assets() {
+        let maps = super::all();
+        let builtins: Vec<_> = maps.iter().filter(|(name, _)| !name.starts_with("Custom ")).collect();
+        assert_eq!(builtins.len(), 20, "expected all 20 external map files to load");
+        for (name, contents) in builtins {
+            assert!(super::validate(contents), "invalid external map: {name}");
+            assert!(!contents.is_empty(), "empty external map: {name}");
+        }
+        assert_eq!(super::category("District Competitive"), "Competitive");
+        assert_eq!(super::category("Islands Sandbox"), "Sandbox");
+        assert_eq!(super::category("Training Surf"), "Surf");
+    }
+
+    #[test]
     fn validazione_mappa_rifiuta_input_malformati() {
         assert!(super::validate("v;b -54 0 -54 108 1 108;s 0 0"));
         assert!(!super::validate("b NaN 0 0 1 1 1"));
