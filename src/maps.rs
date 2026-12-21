@@ -196,6 +196,13 @@ mod tests {
     }
 
     #[test]
+    fn obj_records_require_safe_relative_assets_and_six_transforms() {
+        assert!(super::validate("v;o assets/objects/crate.obj 0 0 0 1 1 1"));
+        assert!(!super::validate("v;o ../crate.obj 0 0 0 1 1 1"));
+        assert!(!super::validate("v;o assets/objects/crate.obj 0 0 0 1 1"));
+    }
+
+    #[test]
     fn dimensioni_grandi_non_vengono_troncate() {
         let (map, _, _) = super::parse("v;b -54 0 -54 108 1 108");
         assert_eq!(map[0].max.x - map[0].min.x, 108.0 * 32.0);
