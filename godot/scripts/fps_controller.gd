@@ -15,7 +15,7 @@ class_name QuacherFpsController
 @export var jump_speed: float = 270.0
 @export var gravity_strength: float = 800.0
 @export var surf_air_cap: float = 115.0
-@export var auto_hop: bool = false
+@export var auto_hop: bool = true
 
 @onready var camera: Camera3D = $Camera3D
 var yaw: float = 0.0
