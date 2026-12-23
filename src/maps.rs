@@ -43,9 +43,21 @@ pub fn half(text: &str) -> f32 {
 }
 
 fn add_obj(path: &str, origin: Vec3, scale: Vec3, map: &mut Vec<Brush>) {
-    if !path.starts_with("assets/objects/") || !path.ends_with(".obj") || path.contains("..") { return; }
-    let Ok(source) = std::fs::read_to_string(path) else { return; };
-    if source.len() > 2_000_000 { return; }
+    let relative = std::path::Path::new(path);
+    if relative.is_absolute()
+        || relative.components().any(|part| !matches!(part, std::path::Component::Normal(_)))
+        || relative.extension().is_none_or(|ext| ext != "obj")
+        || relative.components().next().is_none_or(|part| part.as_os_str() != "assets")
+        || relative.components().nth(1).is_none_or(|part| part.as_os_str() != "objects")
+        || relative.components().count() != 3
+    { return; }
+    let root = std::path::Path::new("assets/objects");
+    let Ok(root) = std::fs::canonicalize(root) else { return; };
+    let Ok(file) = std::fs::canonicalize(relative) else { return; };
+    if !file.starts_with(&root) || !file.is_file() { return; }
+    let Ok(metadata) = std::fs::metadata(&file) else { return; };
+    if metadata.len() > 2_000_000 { return; }
+    let Ok(source) = std::fs::read_to_string(&file) else { return; };
     let mut vertices = Vec::<Vec3>::new();
     let mut faces = Vec::<Vec<usize>>::new();
     for line in source.lines().take(100_000) {
@@ -172,6 +184,8 @@ pub fn all() -> Vec<(String, String)> {
         paths.sort();
         for path in paths {
             let Some(stem) = path.file_stem().and_then(|value| value.to_str()) else { continue; };
+            let Ok(metadata) = std::fs::metadata(&path) else { continue; };
+            if !metadata.is_file() || metadata.len() > 15_000 { continue; }
             let Ok(contents) = std::fs::read_to_string(&path) else { continue; };
             if !validate(&contents) { continue; }
             let name = stem.split('_').map(|part| {
@@ -186,10 +200,13 @@ pub fn all() -> Vec<(String, String)> {
     }
     // Preserve the existing editor's local custom-map slots during migration.
     for slot in 1..=4 {
-        if let Ok(contents) = std::fs::read_to_string(format!("maps/custom{slot}.map")) {
+        let path = format!("maps/custom{slot}.map");
+        if std::fs::metadata(&path).is_ok_and(|m| m.is_file() && m.len() <= 15_000) {
+          if let Ok(contents) = std::fs::read_to_string(&path) {
             if validate(&contents) {
                 maps.push((format!("Custom {slot}"), contents));
             }
+          }
         }
     }
     maps
