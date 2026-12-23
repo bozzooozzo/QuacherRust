@@ -45,7 +45,7 @@ position = Vector3(0, -8, 0)
 shape = SubResource("FloorShape")
 
 [node name="Player" parent="." instance=ExtResource("1")]
-position = Vector3(0, 2, 520)
+position = Vector3(0, 2, 490)
 
 [node name="MovementDebugHUD" type="CanvasLayer" parent="."]
 script = ExtResource("2")
