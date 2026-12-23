@@ -9,6 +9,7 @@ on:
       - "Cargo.toml"
       - "Cargo.lock"
       - "src/**"
+      - "assets/**"
       - ".github/workflows/desktop.yml"
 
 jobs:

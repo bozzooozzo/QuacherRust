@@ -52,27 +52,11 @@ pub struct Actor {
 const SPAWNS: [(f32, f32); 6] = [(-900.0, -900.0), (900.0, 700.0), (-900.0, 700.0), (900.0, -900.0), (0.0, -950.0), (-1000.0, 0.0)];
 const COVERS: [(f32, f32); 6] = [(-500.0, -400.0), (500.0, -400.0), (0.0, 0.0), (-500.0, 400.0), (500.0, 400.0), (0.0, -700.0)];
 
+/// Loads the default practice arena from the same external map format as every other map.
 pub fn map() -> Vec<Brush> {
-    let b = |x: f32, y: f32, z: f32, w: f32, h: f32, d: f32| Brush::block(vec3(x, y, z), vec3(x + w, y + h, z + d));
-    let mut m = vec![
-        b(-1200.0, -32.0, -1200.0, 2400.0, 32.0, 2800.0),
-        b(-1232.0, 0.0, -1200.0, 32.0, 600.0, 2800.0),
-        b(1200.0, 0.0, -1200.0, 32.0, 600.0, 2800.0),
-        b(-1200.0, 0.0, -1232.0, 2400.0, 600.0, 32.0),
-        b(-1200.0, 0.0, 1600.0, 2400.0, 600.0, 32.0),
-        b(-1200.0, 0.0, 900.0, 200.0, 192.0, 600.0), // piattaforma di lancio
-    ];
-    for (x, z) in COVERS {
-        m.push(b(x - 80.0, 0.0, z - 24.0, 160.0, 96.0, 48.0));
-    }
-    for i in 0..12 {
-        let n = i as f32;
-        m.push(b(-1200.0 + n * 8.0, 0.0, 516.0 + n * 32.0, 200.0 - n * 8.0, 16.0 * (n + 1.0), 32.0));
-    }
-    for z in [1000.0, 1300.0] {
-        m.push(Brush::ramp(vec3(-900.0, 0.0, z - 110.0), vec3(900.0, 220.0, z + 110.0)));
-    }
-    m
+    let source = std::fs::read_to_string("assets/maps/_default_practice.map")
+        .expect("missing required asset: assets/maps/_default_practice.map");
+    crate::maps::parse(&source).0
 }
 
 /// Booster: lancia chi ci cammina sopra.
@@ -710,7 +694,8 @@ mod tests {
         assert!(p.pos.y > 180.0, "scale: {}", p.pos);
 
         // Surf sulla stessa geometria inclinata usata dalle mappe integrate.
-        let surf_text = crate::maps::BUILTIN.iter().find(|m| m.0 == "Scivolo (surf)").unwrap().1;
+        let map_assets = crate::maps::all();
+        let surf_text = map_assets.iter().find(|m| m.0 == "Slide Surf").unwrap().1.as_str();
         let (surf_map, _, _) = crate::maps::parse(surf_text);
         let mut p = Player { pos: vec3(0.0, 481.0, -640.0), vel: vec3(500.0, 0.0, 0.0), ..Default::default() };
         let i = Input { forward: 1.0, yaw: 0.0, ..Default::default() };
@@ -904,7 +889,8 @@ mod map_tests {
     #[test]
     fn booster_porta_a_destinazione() {
         let mut w = World::new(Mode::Host);
-        let text = crate::maps::BUILTIN.iter().find(|m| m.0.starts_with("Isole")).unwrap().1;
+        let map_assets = crate::maps::all();
+        let text = map_assets.iter().find(|m| m.0 == "Islands Sandbox").unwrap().1.as_str();
         w.load(text);
         w.start = 0.0;
         assert_eq!(w.items.iter().filter(|item| !item.ammo).count(), 4, "health/armor pickups should remain unchanged");
