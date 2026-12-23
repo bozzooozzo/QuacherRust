@@ -1,0 +1,35 @@
+name: Godot validation
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "godot/**"
+      - ".github/workflows/godot.yml"
+  push:
+    branches: [godot-migration]
+    paths:
+      - "godot/**"
+      - ".github/workflows/godot.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  godot-headless:
+    name: Godot 4 headless validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Godot 4.4.1
+        uses: chickensoft-games/setup-godot@v2
+        with:
+          version: 4.4.1
+          use-dotnet: false
+          include-templates: false
+      - name: Verify Godot version
+        run: godot --version
+      - name: Import project
+        run: godot --headless --editor --path godot --quit
+      - name: Start main scene
+        run: godot --headless --path godot --quit-after 5
