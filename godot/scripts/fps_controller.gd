@@ -52,13 +52,15 @@ func _physics_process(delta: float) -> void:
     var jump_held := Input.is_key_pressed(KEY_SPACE)
     var wants_jump := jump_held and (auto_hop or not jump_was_held)
 
-    if is_on_floor() and wants_jump:
+    var jumped := is_on_floor() and wants_jump
+    if jumped:
         velocity.y = jump_speed
     elif not is_on_floor():
         velocity.y -= gravity_strength * delta
 
     if is_on_floor():
-        _apply_friction(delta)
+        if not jumped:
+            _apply_friction(delta)
         _accelerate(wish_dir, max_speed, max_speed, ground_acceleration, delta)
     else:
         var cap := surf_air_cap if surfing else air_speed_cap
@@ -69,7 +71,7 @@ func _physics_process(delta: float) -> void:
     move_and_slide()
 
     if not is_on_floor():
-        for index in get_slide_collision_count():
+        for index in range(get_slide_collision_count()):
             var collision := get_slide_collision(index)
             var normal := collision.get_normal()
             if normal.y > -0.15 and normal.y < 0.65 and velocity.dot(normal) < 0.0:
