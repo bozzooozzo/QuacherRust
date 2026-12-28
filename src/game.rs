@@ -1,4 +1,4 @@
-use crate::physics::{trace, Brush, Input, Player, TICK};
+use crate::physics::{self, trace, Brush, Input, Player, TICK};
 use macroquad::math::{vec3, Vec3};
 use macroquad::rand::gen_range;
 
@@ -17,6 +17,8 @@ pub const HANDICAP_DURATION: f32 = 30.0;
 #[derive(Default)]
 pub struct Actor {
     pub id: u32,
+    /// Armi che il giocatore possiede (None = nessuna restrizione, per bot e modalità speciali).
+    pub owned: Option<[usize; 3]>,
     pub body: Player,
     pub yaw: f32,
     pub pitch: f32,
@@ -62,27 +64,10 @@ pub struct Actor {
 const SPAWNS: [(f32, f32); 6] = [(-900.0, -900.0), (900.0, 700.0), (-900.0, 700.0), (900.0, -900.0), (0.0, -950.0), (-1000.0, 0.0)];
 const COVERS: [(f32, f32); 6] = [(-500.0, -400.0), (500.0, -400.0), (0.0, 0.0), (-500.0, 400.0), (500.0, 400.0), (0.0, -700.0)];
 
+/// Loads the default practice arena from the same external map format as every other map.
 pub fn map() -> Vec<Brush> {
-    let b = |x: f32, y: f32, z: f32, w: f32, h: f32, d: f32| Brush::block(vec3(x, y, z), vec3(x + w, y + h, z + d));
-    let mut m = vec![
-        b(-1200.0, -32.0, -1200.0, 2400.0, 32.0, 2800.0),
-        b(-1232.0, 0.0, -1200.0, 32.0, 600.0, 2800.0),
-        b(1200.0, 0.0, -1200.0, 32.0, 600.0, 2800.0),
-        b(-1200.0, 0.0, -1232.0, 2400.0, 600.0, 32.0),
-        b(-1200.0, 0.0, 1600.0, 2400.0, 600.0, 32.0),
-        b(-1200.0, 0.0, 900.0, 200.0, 192.0, 600.0), // piattaforma di lancio
-    ];
-    for (x, z) in COVERS {
-        m.push(b(x - 80.0, 0.0, z - 24.0, 160.0, 96.0, 48.0));
-    }
-    for i in 0..12 {
-        let n = i as f32;
-        m.push(b(-1200.0 + n * 8.0, 0.0, 516.0 + n * 32.0, 200.0 - n * 8.0, 16.0 * (n + 1.0), 32.0));
-    }
-    for z in [1000.0, 1300.0] {
-        m.push(Brush::ramp(vec3(-900.0, 0.0, z - 110.0), vec3(900.0, 220.0, z + 110.0)));
-    }
-    m
+    let source = crate::maps::load("_default_practice").unwrap_or_else(|| crate::maps::PRACTICE.trim().to_string());
+    crate::maps::parse(&source).0
 }
 
 /// Booster: lancia chi ci cammina sopra.
@@ -116,7 +101,22 @@ pub const WEAPONS: [(&str, f32, i32, u32, f32, f32); 12] = [
 ];
 pub const BOOST: usize = 12;
 
-/// In Siege CQB sono disponibili solo le due armi dedicate e il cecchino condiviso.
+/// In CQB sono disponibili solo le due armi dedicate e il cecchino condiviso.
+/// Modalità in cui si combatte con le armi scelte nell'arsenale (3 slot).
+pub fn uses_loadout(mode: Mode) -> bool {
+    matches!(mode, Mode::Practice | Mode::Deathmatch | Mode::Siege | Mode::Host)
+}
+
+/// Arsenale iniziale della modalità, usato finché il giocatore non ne comunica uno valido.
+pub fn default_loadout(mode: Mode) -> [usize; 3] {
+    if mode == Mode::Siege { [10, 11, 9] } else { [6, 3, 8] }
+}
+
+/// Un arsenale è valido se ogni arma esiste ed è consentita nella modalità.
+pub fn loadout_valid(mode: Mode, loadout: &[usize; 3]) -> bool {
+    loadout.iter().all(|&w| w < WEAPONS.len() && weapon_allowed(mode, w))
+}
+
 pub fn weapon_allowed(mode: Mode, weapon: usize) -> bool {
     if mode == Mode::Siege { [9, 10, 11].contains(&weapon) } else { ![10, 11].contains(&weapon) }
 }
@@ -139,11 +139,16 @@ pub struct Shot {
     pub life: f32,
 }
 
+pub const AIRSHOT: u8 = 1;
+pub const NOSCOPE: u8 = 2;
+
 /// kind: 0 esplosione, 1 colpo a segno, 2 alla testa, 3 uccisione, 4 uccisione alla testa
 #[derive(Clone, Copy)]
 pub struct Event {
     pub seq: u32,
     pub kind: u8,
+    /// Come e' avvenuta l'uccisione: AIRSHOT, NOSCOPE.
+    pub flags: u8,
     pub by: u32,
     pub on: u32,
     pub pos: Vec3,
@@ -151,6 +156,7 @@ pub struct Event {
 }
 
 pub struct World {
+    pub half: f32, // mezza larghezza dell'arena in unità di gioco
     pub lobby: bool, // in attesa che l'host avvii la partita
     pub items: Vec<Item>,
     pub pads: Vec<(Vec3, Vec3)>,
@@ -160,6 +166,7 @@ pub struct World {
     pub level: usize,
     pub start: f32, // conto alla rovescia
     pub events: Vec<Event>,
+    noscope: bool, // vero solo mentre si risolve un colpo di cecchino senza mirino
     seq: u32,
     over: f32,
     roulette_timer: f32,
@@ -174,7 +181,7 @@ pub struct World {
 
 impl World {
     pub fn new(mode: Mode) -> Self {
-        let mut w = World { lobby: false, items: vec![], pads: vec![], limit: if mode == Mode::GunGame { GUN_GAME_WEAPONS.len() as i32 } else { 20 }, time_left: -1.0, minutes: 0.0, level: 2, mode, map: map(), start: if mode == Mode::Practice { 0.0 } else { 3.0 }, events: vec![], seq: 0, over: 0.0, roulette_timer: 0.0, actors: vec![], next_id: 0, shots: vec![], text: String::new(), spawns: vec![] };
+        let mut w = World { half: 1792.0, lobby: false, items: vec![], pads: vec![], limit: if mode == Mode::GunGame { GUN_GAME_WEAPONS.len() as i32 } else { 20 }, time_left: -1.0, minutes: 0.0, level: 2, mode, map: map(), start: if mode == Mode::Practice { 0.0 } else { 3.0 }, events: vec![], noscope: false, seq: 0, over: 0.0, roulette_timer: 0.0, actors: vec![], next_id: 0, shots: vec![], text: String::new(), spawns: vec![] };
         w.add(false);
         let bots = match mode { Mode::Practice => 4, Mode::Deathmatch | Mode::HandicapRoulette | Mode::Siege | Mode::GunGame => 5, Mode::Host => 0 };
         for _ in 0..bots {
@@ -210,7 +217,7 @@ impl World {
         // Distribuisce munizioni sulle superfici realmente presenti nella mappa,
         // non su coordinate assolute che funzionano solo con alcune arene.
         let mut ammo_spots = Vec::new();
-        if let (Some(first), Some(_)) = (self.map.first(), self.map.last()) {
+        if let (Some(_), Some(_)) = (self.map.first(), self.map.last()) {
             let mut min_x = f32::INFINITY;
             let mut max_x = f32::NEG_INFINITY;
             let mut min_z = f32::INFINITY;
@@ -229,7 +236,7 @@ impl World {
             // dell'arena e il raycast li appoggia al pavimento o alle piattaforme.
             let fractions: [f32; 5] = [0.12, 0.31, 0.50, 0.69, 0.88];
             for (row, &fz) in fractions.iter().enumerate() {
-                for (col, &fx) in fractions.iter().enumerate() {
+                for (_col, &fx) in fractions.iter().enumerate() {
                     if ammo_spots.len() >= 12 { break; }
                     let offset = if row % 2 == 0 { 0.0 } else { 0.045 };
                     let x = min_x + (max_x - min_x) * (fx + offset).min(0.94);
@@ -308,6 +315,7 @@ impl World {
         self.text = text.into();
         self.over = 0.0;
         (self.map, self.spawns, self.pads) = if text.is_empty() { (map(), vec![], vec![]) } else { crate::maps::parse(text) };
+        self.half = if text.is_empty() { 1280.0 } else { crate::maps::half(text) * 32.0 };
         self.place_items();
         self.time_left = if self.minutes > 0.0 { self.minutes * 60.0 } else { -1.0 };
         self.shots.clear();
@@ -401,6 +409,7 @@ impl World {
             return Input { side: if out { a.goal.x } else { 0.0 }, yaw: a.yaw, ..Default::default() };
         }
         let level = LEVELS[self.level];
+        let half = (self.half - 140.0).max(200.0);
         let target = self.actors.iter().enumerate()
             .filter(|(j, o)| *j != i && o.hp > 0 && self.visible(me, eye(o)))
             .map(|(_, o)| eye(o))
@@ -409,7 +418,7 @@ impl World {
         a.timer -= TICK;
         if a.timer <= 0.0 {
             a.timer = gen_range(1.0, 3.0);
-            a.goal = vec3(gen_range(-1100.0, 1100.0), 0.0, gen_range(-1100.0, 1100.0));
+            a.goal = vec3(gen_range(-half, half), 0.0, gen_range(-half, half));
         }
         let to = a.goal - a.body.pos;
         let move_yaw = to.z.atan2(to.x);
@@ -462,8 +471,12 @@ impl World {
     }
 
     fn emit(&mut self, kind: u8, by: u32, on: u32, pos: Vec3) {
+        self.emit_flags(kind, 0, by, on, pos);
+    }
+
+    fn emit_flags(&mut self, kind: u8, flags: u8, by: u32, on: u32, pos: Vec3) {
         self.seq += 1;
-        self.events.push(Event { seq: self.seq, kind, by, on, pos, life: 0.5 });
+        self.events.push(Event { seq: self.seq, kind, flags, by, on, pos, life: 0.5 });
     }
 
     /// `at`: punto d'impatto (None per le esplosioni).
@@ -492,6 +505,9 @@ impl World {
             return;
         }
         let head = at.is_some_and(|p| p.y - self.actors[j].body.pos.y >= 44.0);
+        // Va controllato prima della spinta del colpo.
+        let mut flags = if physics::airborne(self.actors[j].body.pos, &self.map) { AIRSHOT } else { 0 };
+        if self.noscope { flags |= NOSCOPE; }
         if head { damage *= 1.5; }
         let me = self.actors[j].id == owner;
         if me {
@@ -524,7 +540,7 @@ impl World {
         a.hp -= damage as i32 - absorbed;
         let (dead, on, pos) = (a.hp <= 0, a.id, at.unwrap_or(a.body.pos + vec3(0.0, 30.0, 0.0)));
         if !me {
-            self.emit((if dead { 3 } else { 1 }) + head as u8, owner, on, pos);
+            self.emit_flags((if dead { 3 } else { 1 }) + head as u8, flags, owner, on, pos);
         }
         let a = &mut self.actors[j];
         if dead {
@@ -593,7 +609,11 @@ impl World {
             self.shots.push(Shot { pos: from, vel, kind: w, owner, life: if w == 5 { 2.5 } else { 5.0 } });
             return;
         }
+        // Armi CQB mirate (tasto destro): rosata molto più stretta.
+        let spread = if (w == 10 || w == 11) && self.actors[i].alt { spread * 0.35 } else { spread };
         let range = match w { 0 => 72.0, 7 => 600.0, _ => 4000.0 };
+        // Cecchino senza mirino (i bot non usano il mirino, quindi non contano).
+        self.noscope = w == 9 && !self.actors[i].alt && !self.actors[i].bot;
         for _ in 0..count {
             let dir = look(yaw + gen_range(-spread, spread), pitch + gen_range(-spread, spread) * 0.6);
             if let (f, Some(j), _) = self.ray(from, from + dir * range, owner) {
@@ -612,6 +632,7 @@ impl World {
                 }
             }
         }
+        self.noscope = false;
     }
 
     fn explode(&mut self, pos: Vec3, owner: u32, damage: f32) {
@@ -818,6 +839,13 @@ impl World {
                 }
                 apply_pads(&self.pads, &mut self.actors[0].body);
             }
+            // Si può sparare solo con le armi scelte nell'arsenale.
+            if let Some(owned) = self.actors[i].owned {
+                if !owned.contains(&self.actors[i].weapon) {
+                    self.actors[i].fire = false;
+                    self.actors[i].alt = false;
+                }
+            }
             let a = &mut self.actors[i];
             if a.shield && (a.fire || a.alt || a.body.pos.distance(a.home) > 8.0) {
                 a.shield = false;
@@ -862,7 +890,8 @@ mod tests {
         assert!(p.pos.y > 180.0, "scale: {}", p.pos);
 
         // Surf sulla stessa geometria inclinata usata dalle mappe integrate.
-        let surf_text = crate::maps::BUILTIN.iter().find(|m| m.0 == "Scivolo (surf)").unwrap().1;
+        let map_assets = crate::maps::all();
+        let surf_text = map_assets.iter().find(|m| m.0 == "Scivolo (surf)").unwrap().1.as_str();
         let (surf_map, _, _) = crate::maps::parse(surf_text);
         let mut p = Player { pos: vec3(0.0, 481.0, -640.0), vel: vec3(500.0, 0.0, 0.0), ..Default::default() };
         let i = Input { forward: 1.0, yaw: 0.0, ..Default::default() };
@@ -975,6 +1004,21 @@ mod gameplay_regression_tests {
     }
 
     #[test]
+    fn pickup_munizioni_ricarica_anche_le_armi_non_selezionate() {
+        let mut w = World::new(Mode::Host);
+        let item_pos = w.items.iter().find(|item| item.ammo).expect("pickup ammo mancante").pos;
+        let a = &mut w.actors[0];
+        a.body.pos = item_pos;
+        a.weapon = 6;
+        a.ammo = [999, 0, 0, 0, 0, 0, 24, 0, 0, 0, 0, 0];
+        w.pickups();
+        assert_eq!(w.actors[0].ammo[1], 16);
+        assert_eq!(w.actors[0].ammo[2], 14);
+        assert_eq!(w.actors[0].ammo[6], 24);
+        assert_eq!(w.actors[0].ammo[8], 50);
+    }
+
+    #[test]
     fn le_munizioni_vengono_consumate_e_bloccano_il_fuoco_a_zero() {
         let mut w = World::new(Mode::Host);
         w.actors[0].weapon = 3;
@@ -1055,9 +1099,9 @@ mod map_tests {
 
     #[test]
     fn tutte_le_mappe_builtin_hanno_pickup_munizioni() {
-        for (name, text) in crate::maps::BUILTIN {
+        for (name, text) in crate::maps::all() {
             let mut w = World::new(Mode::Host);
-            w.load(text);
+            w.load(&text);
             let count = w.items.iter().filter(|item| item.ammo).count();
             assert!(count >= 4, "mappa {name}: solo {count} pickup munizioni");
             assert!(w.items.iter().filter(|item| item.ammo).all(|item| item.wait == 0.0),
@@ -1068,7 +1112,8 @@ mod map_tests {
     #[test]
     fn booster_porta_a_destinazione() {
         let mut w = World::new(Mode::Host);
-        let text = crate::maps::BUILTIN.iter().find(|m| m.0.starts_with("Isole")).unwrap().1;
+        let map_assets = crate::maps::all();
+        let text = map_assets.iter().find(|m| m.0 == "Isole (vuoto)").unwrap().1.as_str();
         w.load(text);
         w.start = 0.0;
         assert_eq!(w.items.iter().filter(|item| !item.ammo).count(), 4);
@@ -1214,3 +1259,63 @@ mod siege_mode_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod possesso_armi_tests {
+    use super::*;
+
+    #[test]
+    fn non_si_spara_con_armi_non_possedute() {
+        let mut w = World::new(Mode::Host);
+        w.start = 0.0;
+        w.lobby = false;
+        let id = w.add(false);
+        let i = w.actors.iter().position(|a| a.id == id).unwrap();
+        w.actors[i].owned = Some([6, 3, 8]);
+        w.actors[i].shield = false;
+        w.actors[i].weapon = 1; // schioppo: non nell'arsenale
+        w.items.clear(); // niente munizioni sotto i piedi: renderebbero il test casuale
+        w.actors[i].fire = true;
+        let before = w.actors[i].ammo[1];
+        w.tick(&Input::default());
+        assert_eq!(w.actors[i].ammo[1], before, "ha sparato con un'arma non posseduta");
+        w.actors[i].weapon = 3; // sparachiodi: posseduta
+        let before = w.actors[i].ammo[3];
+        w.actors[i].fire = true;
+        w.tick(&Input::default());
+        assert!(w.actors[i].ammo[3] < before, "con un'arma posseduta deve sparare");
+    }
+
+    #[test]
+    fn arsenali_validi_per_modalita() {
+        assert!(loadout_valid(Mode::Siege, &[10, 11, 9]));
+        assert!(!loadout_valid(Mode::Siege, &[6, 3, 8]), "armi standard vietate in Siege");
+        assert!(loadout_valid(Mode::Deathmatch, &[6, 3, 8]));
+        assert!(!loadout_valid(Mode::Deathmatch, &[10, 3, 8]), "armi CQB vietate fuori da Siege");
+        assert!(!loadout_valid(Mode::Deathmatch, &[6, 3, 99]));
+        assert!(uses_loadout(Mode::Host) && !uses_loadout(Mode::GunGame) && !uses_loadout(Mode::HandicapRoulette));
+    }
+
+    #[test]
+    fn il_killfeed_distingue_noscope_e_vittima_in_volo() {
+        for (aiming, height, expected) in [(false, 0.0, NOSCOPE), (true, 0.0, 0), (true, 200.0, AIRSHOT)] {
+            let mut w = World::new(Mode::Deathmatch);
+            w.load("z 30;s 0 0");
+            w.actors.truncate(1);
+            w.add(true);
+            let (me, foe) = (0, 1);
+            w.actors[me].body.pos = vec3(0.0, 0.0, 0.0);
+            w.actors[me].weapon = 9;
+            w.actors[me].ammo[9] = 5;
+            (w.actors[me].yaw, w.actors[me].pitch) = (0.0, (height / 200.0f32).atan());
+            w.actors[me].alt = aiming;
+            w.actors[foe].body.pos = vec3(200.0, height, 0.0);
+            (w.actors[foe].hp, w.actors[foe].shield) = (10, false);
+            w.shoot(me);
+            let kill = w.events.iter().find(|e| e.kind >= 3).expect("nessuna uccisione");
+            assert_eq!(kill.flags, expected, "mirino {aiming}, altezza {height}");
+        }
+    }
+
+}
+

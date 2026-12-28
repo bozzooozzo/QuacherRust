@@ -75,23 +75,23 @@ fn pack(v: &[f32]) -> Vec<u8> {
     v.iter().flat_map(|f| f.to_le_bytes()).collect()
 }
 
-fn recv(s: &UdpSocket, nat: &mut Nat, drafts: &mut Vec<(SocketAddr, String)>) -> Option<(Vec<f32>, SocketAddr)> {
+fn recv(s: &UdpSocket, nat: &mut Nat, messages: &mut Vec<(SocketAddr, String)>) -> Option<(Vec<f32>, SocketAddr)> {
     let mut buf = [0u8; MAX_DATAGRAM + 1];
     for _ in 0..MAX_PACKETS_PER_TICK {
         let (n, from) = s.recv_from(&mut buf).ok()?;
         if n == 0 || n > MAX_DATAGRAM { continue; }
         if nat.reply(&buf[..n]) { continue; }
-        if buf[..n].starts_with(b"MAPDRAFT!") {
-            if n > 9 && n - 9 <= MAX_MAP_BYTES && drafts.len() < 32 {
-                if let Ok(map) = std::str::from_utf8(&buf[9..n]) {
-                    if crate::maps::validate(map) { drafts.push((from, map.to_owned())); }
-                }
-            }
+        if buf[..n].starts_with(b"LOADOUT!") && n == 11 {
+            messages.push((from, format!("\\0LOAD:{},{},{}", buf[8], buf[9], buf[10])));
+            continue;
+        }
+        if buf[..n].starts_with(b"CHAT!") && (6..=125).contains(&n) {
+            if let Ok(text) = std::str::from_utf8(&buf[5..n]) { messages.push((from, format!("\\0CHAT:{text}"))); }
             continue;
         }
         if buf[..n].starts_with(b"PLAYERNAME!") && (16..=95).contains(&n) {
             if let Ok(name) = std::str::from_utf8(&buf[15..n]) {
-                drafts.push((from, format!("\\0NAME:{name}")));
+                messages.push((from, format!("\\0NAME:{name}")));
             }
             continue;
         }
@@ -108,14 +108,11 @@ pub struct Server {
     pub nat: Nat,
     pub friends: Vec<SocketAddr>,
     pub names: std::collections::HashMap<u32, String>,
+    /// Messaggi di chat in arrivo (id, testo), da mostrare e svuotare.
+    pub chat: Vec<(u32, String)>,
+    chat_last: std::collections::HashMap<u32, Instant>,
     pub votes: std::collections::HashMap<u32, usize>,
     pub bot_count: usize,
-    pub draft_mode: bool,
-    draft_submissions: std::collections::HashMap<u32, String>,
-    draft_order: Vec<String>,
-    draft_index: usize,
-    draft_ready: bool,
-    draft_end: Option<Instant>,
     frame: u32,
 }
 
@@ -123,14 +120,14 @@ impl Server {
     pub fn new() -> std::io::Result<Self> {
         let socket = UdpSocket::bind(("0.0.0.0", PORT))?;
         socket.set_nonblocking(true)?;
-        Ok(Server { socket, clients: vec![], nat: Nat::new(), friends: vec![], names: Default::default(), votes: Default::default(), bot_count: 3, draft_mode: false, draft_submissions: Default::default(), draft_order: vec![], draft_index: 0, draft_ready: false, draft_end: None, frame: 0 })
+        Ok(Server { socket, clients: vec![], nat: Nat::new(), friends: vec![], names: Default::default(), chat: vec![], chat_last: Default::default(), votes: Default::default(), bot_count: 3, frame: 0 })
     }
 
     pub fn receive(&mut self, w: &mut World) {
-        let mut incoming_drafts = Vec::new();
+        let mut incoming = Vec::new();
         let mut processed = 0usize;
         while processed < MAX_PACKETS_PER_TICK {
-            let Some((v, from)) = recv(&self.socket, &mut self.nat, &mut incoming_drafts) else { break; };
+            let Some((v, from)) = recv(&self.socket, &mut self.nat, &mut incoming) else { break; };
             processed += 1;
             let now = Instant::now();
             let known_index = self.clients.iter().position(|c| c.0 == from);
@@ -144,6 +141,11 @@ impl Server {
                 None if self.clients.len() < 7 && (self.friends.iter().any(|f| f.ip() == from.ip())
                     || matches!(from.ip(), std::net::IpAddr::V4(ip) if ip.is_private() || ip.is_loopback())) => {
                     let id = w.add(false);
+                    // Finché non comunica un arsenale valido usa quello predefinito della modalità.
+                    if crate::game::uses_loadout(w.mode) {
+                        let default = crate::game::default_loadout(w.mode);
+                        if let Some(a) = w.actors.iter_mut().find(|a| a.id == id) { a.owned = Some(default); }
+                    }
                     self.clients.push((from, id, Instant::now()));
                     id
                 }
@@ -171,56 +173,28 @@ impl Server {
             }
             alive
         });
-        for (from, payload) in incoming_drafts {
+        for (from, payload) in incoming {
             if let Some((_, id, _)) = self.clients.iter().find(|c| c.0 == from) {
-                if let Some(name) = payload.strip_prefix("\\0NAME:") {
+                if let Some(list) = payload.strip_prefix("\\0LOAD:") {
+                    let parts: Vec<usize> = list.split(',').filter_map(|p| p.parse().ok()).collect();
+                    if let [a, b, c] = parts[..] {
+                        let loadout = [a, b, c];
+                        if crate::game::uses_loadout(w.mode) && crate::game::loadout_valid(w.mode, &loadout) {
+                            if let Some(actor) = w.actors.iter_mut().find(|x| x.id == *id) { actor.owned = Some(loadout); }
+                        }
+                    }
+                } else if let Some(text) = payload.strip_prefix("\\0CHAT:") {
+                    // massimo un messaggio ogni mezzo secondo per giocatore
+                    let ok = self.chat_last.get(id).is_none_or(|t| t.elapsed().as_secs_f32() >= 0.5);
+                    if ok { self.chat_last.insert(*id, Instant::now()); let id = *id; self.say(id, text); }
+                } else if let Some(name) = payload.strip_prefix("\\0NAME:") {
                     let clean: String = name.chars().filter(|c| !c.is_control()).take(20).collect();
                     if !clean.trim().is_empty() { self.names.insert(*id, clean); }
-                } else if !payload.trim().is_empty() && payload.len() <= MAX_MAP_BYTES && crate::maps::validate(&payload) {
-                    self.draft_submissions.insert(*id, payload);
                 }
             }
         }
         let active: std::collections::HashSet<u32> = self.clients.iter().map(|c| c.1).collect();
-        self.draft_submissions.retain(|id, _| *id == 0 || active.contains(id));
         self.names.retain(|id, _| *id == 0 || active.contains(id));
-        // In modalità Map Draft ogni partecipante invia la propria Custom 1.
-        // Si attende la fine del countdown per raccogliere le mappe di chi è entrato.
-        if self.draft_mode && !self.draft_ready && w.start <= 0.0 {
-            let all_submitted = self.clients.iter().all(|c| self.draft_submissions.contains_key(&c.1));
-            if !all_submitted { w.start = 0.1; }
-            else {
-            let mut maps: Vec<String> = self.draft_submissions.values().filter(|m| !m.trim().is_empty()).cloned().collect();
-            if maps.is_empty() { maps.push(w.text.clone()); }
-            for i in (1..maps.len()).rev() {
-                let j = macroquad::rand::gen_range(0, i + 1);
-                maps.swap(i, j);
-            }
-            self.draft_order = maps;
-            self.draft_index = 0;
-            self.draft_ready = true;
-            w.actors.iter_mut().for_each(|a| a.frags = 0);
-            let first = self.draft_order[0].clone();
-            w.load(&first);
-            }
-        }
-        if self.draft_mode && self.draft_ready && w.over() {
-            let since = self.draft_end.get_or_insert_with(Instant::now);
-            if since.elapsed().as_secs_f32() >= 5.0 {
-                self.draft_index += 1;
-                self.draft_end = None;
-                w.actors.iter_mut().for_each(|a| a.frags = 0);
-                if let Some(next) = self.draft_order.get(self.draft_index).cloned() {
-                    w.load(&next);
-                } else {
-                    self.draft_mode = false;
-                    let current = w.text.clone();
-                    w.load(&current);
-                }
-            }
-        } else if !w.over() {
-            self.draft_end = None;
-        }
         // Riempie automaticamente i posti liberi con bot, fino a quattro partecipanti.
         let desired = self.bot_count.min(6).min(7usize.saturating_sub(self.clients.len() + 1));
         let current = w.actors.iter().filter(|a| a.bot).count();
@@ -237,10 +211,6 @@ impl Server {
     pub fn set_host_name(&mut self, name: &str) {
         let clean: String = name.chars().filter(|c| !c.is_control()).take(20).collect();
         if !clean.trim().is_empty() { self.names.insert(0, clean); }
-    }
-
-    pub fn set_host_draft(&mut self, map: &str) {
-        if !map.trim().is_empty() && map.len() <= MAX_MAP_BYTES && crate::maps::validate(map) { self.draft_submissions.insert(0, map.to_string()); }
     }
 
     /// Mappa scelta dalla maggioranza dei giocatori umani, se c'è.
@@ -263,6 +233,19 @@ impl Server {
         };
         if win.is_some() { self.votes.clear(); }
         win
+    }
+
+    /// Registra un messaggio di chat e lo inoltra a tutti i giocatori collegati.
+    pub fn say(&mut self, id: u32, text: &str) {
+        let clean: String = text.chars().filter(|c| !c.is_control()).take(100).collect();
+        if clean.trim().is_empty() { return; }
+        let mut packet = b"CHATM".to_vec();
+        packet.extend(id.to_le_bytes());
+        packet.extend(clean.as_bytes());
+        for &(addr, _, _) in &self.clients {
+            let _ = self.socket.send_to(&packet, addr);
+        }
+        self.chat.push((id, clean));
     }
 
     pub fn send(&mut self, w: &World) {
@@ -303,7 +286,7 @@ impl Server {
                 v.extend([s.kind as f32, s.pos.x, s.pos.y, s.pos.z, s.vel.x, s.vel.y, s.vel.z]);
             }
             for e in &w.events {
-                v.extend([e.seq as f32, e.kind as f32, e.by as f32, e.on as f32, e.pos.x, e.pos.y, e.pos.z]);
+                v.extend([e.seq as f32, (e.kind + 8 * e.flags) as f32, e.by as f32, e.on as f32, e.pos.x, e.pos.y, e.pos.z]);
             }
             let _ = self.socket.send_to(&pack(&v), addr);
         }
@@ -345,6 +328,8 @@ pub struct Client {
     pub vote: f32,
     pub ping_ms: u32,
     pub names: std::collections::HashMap<u32, String>,
+    /// Messaggi di chat ricevuti (id, testo), da mostrare e svuotare.
+    pub chat: Vec<(u32, String)>,
     name_sent: Instant,
     ping_mark: Instant,
     ping_waiting: bool,
@@ -363,18 +348,26 @@ impl Client {
             .find(SocketAddr::is_ipv4)
             .ok_or_else(|| std::io::Error::other("indirizzo IPv4 non trovato"))?;
         socket.set_nonblocking(true)?;
-        Ok(Client { socket, server: addr, nat: Nat::new(), last: Instant::now(), id: u32::MAX, spawn: 0, vote: 0.0, ping_ms: 0, names: Default::default(), name_sent: Instant::now() - std::time::Duration::from_secs(2), ping_mark: Instant::now(), ping_waiting: false })
+        Ok(Client { socket, server: addr, nat: Nat::new(), last: Instant::now(), id: u32::MAX, spawn: 0, vote: 0.0, ping_ms: 0, chat: vec![], names: Default::default(), name_sent: Instant::now() - std::time::Duration::from_secs(2), ping_mark: Instant::now(), ping_waiting: false })
     }
 
     pub fn connect(&mut self, addr: SocketAddr) {
         self.server = addr;
     }
 
-    pub fn send_map_submission(&self, map: &str) {
-        if map.len() > MAX_MAP_BYTES || !crate::maps::validate(map) { return; }
-        let mut packet = b"MAPDRAFT!".to_vec();
-        packet.extend(map.as_bytes());
-        for _ in 0..3 { let _ = self.socket.send_to(&packet, self.server); }
+    /// Comunica al server le 3 armi scelte (il server le convalida).
+    pub fn send_loadout(&mut self, loadout: [usize; 3]) {
+        let mut packet = b"LOADOUT!".to_vec();
+        packet.extend(loadout.iter().map(|&w| w.min(255) as u8));
+        let _ = self.socket.send_to(&packet, self.server);
+    }
+
+    pub fn send_chat(&mut self, text: &str) {
+        let clean: String = text.chars().filter(|c| !c.is_control()).take(100).collect();
+        if clean.trim().is_empty() { return; }
+        let mut packet = b"CHAT!".to_vec();
+        packet.extend(clean.as_bytes());
+        let _ = self.socket.send_to(&packet, self.server);
     }
 
     pub fn send_name(&mut self, name: &str) {
@@ -405,6 +398,12 @@ impl Client {
         let mut buf = [0u8; MAX_DATAGRAM + 1];
         while let Ok((len, from)) = self.socket.recv_from(&mut buf) {
             if self.nat.reply(&buf[..len]) || from != self.server {
+                continue;
+            }
+            if buf[..len].starts_with(b"CHATM") && len > 9 {
+                let id = u32::from_le_bytes(buf[5..9].try_into().unwrap());
+                let text: String = String::from_utf8_lossy(&buf[9..len]).chars().filter(|c| !c.is_control()).take(100).collect();
+                if !text.trim().is_empty() && self.chat.len() < 64 { self.chat.push((id, text)); }
                 continue;
             }
             if buf[..len].starts_with(b"PLAYERNAME!") && len > 15 {
@@ -450,7 +449,7 @@ impl Client {
             let end = 8 + v[2] as usize * 32;
             let shots_end = end + v[3] as usize * 7;
             w.shots = v[end..shots_end].chunks_exact(7).map(|c| Shot { pos: vec3(c[1], c[2], c[3]), vel: vec3(c[4], c[5], c[6]), kind: (c[0] as usize).min(12), owner: 0, life: 0.1 }).collect();
-            w.events = v[shots_end..].chunks_exact(7).map(|c| Event { seq: c[0] as u32, kind: c[1] as u8, by: c[2] as u32, on: c[3] as u32, pos: vec3(c[4], c[5], c[6]), life: 0.5 }).collect();
+            w.events = v[shots_end..].chunks_exact(7).map(|c| Event { seq: c[0] as u32, kind: c[1] as u8 % 8, flags: c[1] as u8 / 8, by: c[2] as u32, on: c[3] as u32, pos: vec3(c[4], c[5], c[6]), life: 0.5 }).collect();
             for c in v[8..end].chunks_exact(32) {
                 let id = c[0] as u32;
                 let mut a = match old.iter().position(|a| a.id == id) {
@@ -532,5 +531,34 @@ mod loopback {
         assert!(remote.lobby);
         assert_eq!(c.names.get(&0).map(String::as_str), Some("Simone"));
         assert_eq!(s.names.get(&c.id).map(String::as_str), Some("Niccolò"));
+        // Chat globale: dal giocatore al server, poi dal server a tutti.
+        c.send_chat("ciao a tutti");
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        s.receive(&mut host);
+        assert_eq!(s.chat.last().map(|m| m.1.as_str()), Some("ciao a tutti"));
+        s.chat.clear();
+        s.say(0, "pronti?");
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        c.receive(&mut remote);
+        assert!(c.chat.iter().any(|m| m.0 == 0 && m.1 == "pronti?"), "il giocatore deve ricevere i messaggi dell'host");
+        assert!(c.chat.iter().any(|m| m.1 == "ciao a tutti"), "il messaggio deve tornare anche a chi lo ha scritto");
+        // Antispam: un secondo messaggio immediato viene scartato.
+        c.send_chat("uno");
+        c.send_chat("due");
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        s.receive(&mut host);
+        assert!(s.chat.iter().filter(|m| m.1 == "uno" || m.1 == "due").count() <= 1);
+        // Arsenale: un nuovo giocatore parte con quello predefinito, uno valido lo sostituisce,
+        // uno non consentito nella modalità viene rifiutato.
+        let owned = |w: &World, id: u32| w.actors.iter().find(|a| a.id == id).and_then(|a| a.owned);
+        assert_eq!(owned(&host, c.id), Some(crate::game::default_loadout(host.mode)));
+        c.send_loadout([3, 4, 6]);
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        s.receive(&mut host);
+        assert_eq!(owned(&host, c.id), Some([3, 4, 6]));
+        c.send_loadout([10, 11, 9]);
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        s.receive(&mut host);
+        assert_eq!(owned(&host, c.id), Some([3, 4, 6]), "armi CQB rifiutate fuori da Siege");
     }
 }

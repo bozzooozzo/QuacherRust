@@ -1,15 +1,31 @@
 [package]
 name = "quacher"
-version = "0.2.3"
+version = "0.3.3"
 edition = "2024"
 default-run = "quacher"
 
+[features]
+# Convertitori di mappe: solo per lo sviluppo privato.
+# Le build pubbliche non attivano questa feature, quindi non vengono nemmeno compilati.
+workshop = []
+
+[[bin]]
+name = "vpk2quacher"
+path = "src/bin/vpk2quacher.rs"
+required-features = ["workshop"]
+
+[[bin]]
+name = "vpk2quacher-gui"
+path = "src/bin/vpk2quacher-gui.rs"
+required-features = ["workshop"]
+
 [dependencies]
-macroquad = { version = "0.4.16", features = ["audio"] }
+macroquad = "0.4.16"
 # Separate desktop renderer prototype; pinned until the Bevy migration is validated.
 bevy = { version = "=0.20.1", default-features = false, features = ["default_app", "3d_bevy_render", "bevy_winit", "std", "multi_threaded", "x11", "wayland", "default_font"] }
 igd-next = "0.15"
 sha2 = "0.10"
+kira = { version = "0.12", default-features = false, features = ["cpal", "wav", "pcm", "ogg", "vorbis"] }
 
 [package.metadata.android]
 package_name = "com.audie.quacher"

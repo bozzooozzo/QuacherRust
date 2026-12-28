@@ -3,3 +3,14 @@ version.txt
 installer/output/
 quacher.cfg
 *.zip
+
+# Solo in locale
+*.patch
+quacher.profile
+quacher.stats
+/maps/
+prova.bat
+pubblica.bat
+/originali/
+*.errore.txt
+assets/audio/errori.txt

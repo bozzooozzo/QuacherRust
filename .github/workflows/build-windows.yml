@@ -14,23 +14,53 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo build --release --bins
+      - name: Versione dal tag
+        shell: pwsh
+        run: |
+          $ver = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME.TrimStart('v') } else { '0.0.0' }
+          if ($ver -notmatch '^\d+\.\d+\.\d+$') { throw "Versione non valida: $ver" }
+          "VERSION=$ver" | Out-File -FilePath $env:GITHUB_ENV -Append
+          # Il numero mostrato nel gioco segue il tag.
+          (Get-Content Cargo.toml) -replace '(?m)^version = ".*"', "version = `"$ver`"" | Set-Content Cargo.toml
+          Set-Content -NoNewline version.txt "v$ver"
+      - name: Test
+        run: cargo test --all-targets --features workshop
+      - name: Compila solo il gioco pubblico
+        run: cargo build --release --bin quacher --bin launcher
+      - name: Verifica che gli strumenti privati non siano presenti
+        shell: pwsh
+        run: |
+          foreach ($tool in 'quacher-dev.exe', 'vpk2quacher.exe', 'vpk2quacher-gui.exe', 'quacher_bevy.exe') {
+            if (Test-Path "target/release/$tool") { throw "Strumento privato nella build pubblica: $tool" }
+          }
       - name: Crea il setup
         shell: pwsh
         run: |
           choco install innosetup -y --no-progress
-          $v = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { 'v0.0.0' }
-          Set-Content -NoNewline version.txt $v
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$($v.TrimStart('v'))" installer\quacher.iss
-          if ($LASTEXITCODE -ne 0) { exit 1 }
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$env:VERSION" installer\quacher.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC non riuscito" }
+          $setup = "installer/output/Quacher-Setup-$env:VERSION.exe"
+          if (-not (Test-Path $setup)) { throw "Setup non generato: $setup" }
           $h = (Get-FileHash target\release\quacher.exe -Algorithm SHA256).Hash.ToLower()
           Set-Content target\release\quacher.exe.sha256 $h
       - uses: actions/upload-artifact@v4
         with:
-          name: Quacher-Setup
-          path: installer/output/Quacher-Setup-x64.exe
+          name: Quacher-Setup-${{ env.VERSION }}
+          path: installer/output/Quacher-Setup-${{ env.VERSION }}.exe
+          if-no-files-found: error
       - name: Pubblica la release
         if: github.ref_type == 'tag'
+        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create $env:GITHUB_REF_NAME installer/output/Quacher-Setup-x64.exe target/release/quacher.exe target/release/quacher.exe.sha256 --generate-notes --latest
+        run: |
+          # Download per gli utenti: solo il setup. quacher.exe e il suo .sha256 sono il payload
+          # che il launcher gia' installato scarica per aggiornarsi: il nome e' fisso e non va cambiato.
+          $files = @("installer/output/Quacher-Setup-$env:VERSION.exe", 'target/release/quacher.exe', 'target/release/quacher.exe.sha256')
+          gh release view $env:GITHUB_REF_NAME *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $env:GITHUB_REF_NAME @files --clobber
+          } else {
+            gh release create $env:GITHUB_REF_NAME @files --generate-notes --latest
+          }
+          if ($LASTEXITCODE -ne 0) { exit 1 }

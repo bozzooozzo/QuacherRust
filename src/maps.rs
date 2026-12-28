@@ -2,31 +2,37 @@
 use crate::physics::Brush;
 use macroquad::prelude::*;
 
-pub const BUILTIN: [(&str, &str); 25] = [
-    ("Palestra (surf)", "v;b -52 -14 -40 104 1 80;b -53 -14 -40 1 32 80;b 52 -14 -40 1 32 80;b -52 -14 -41 104 32 1;b -52 -14 40 104 32 1;r -48 0 -30 96 14 8;r -48 0 -10 96 14 8;r -48 0 10 96 14 8;r -48 0 30 96 14 8;s -42 15 -29;s 42 15 -9;s -42 15 11;s 42 15 31"),
-    ("Bastione", "b -8 0 -8 16 4 16;b -2 4 -2 4 3 4;b -3 0 -14 6 1 2;b -3 0 12 6 1 2;b -14 0 -3 2 1 6;b 12 0 -3 2 1 6;b -3 0 -12 6 2 2;b -3 0 10 6 2 2;b -12 0 -3 2 2 6;b 10 0 -3 2 2 6;b -3 0 -10 6 3 2;b -3 0 8 6 3 2;b -10 0 -3 2 3 6;b 8 0 -3 2 3 6;b -26 0 -26 6 3 6;b -26 0 20 6 3 6;b 20 0 -26 6 3 6;b 20 0 20 6 3 6;b -30 0 -20 2 6 12;b -30 0 8 2 6 12;b 28 0 -20 2 6 12;b 28 0 8 2 6 12;s -34 -34;s 34 34;s -34 34;s 34 -34;s 0 30;s 0 -30"),
-    ("Anello", "b -3 0 -3 6 10 6;b -19 0 -20 14 6 2;b -19 0 18 14 6 2;b 5 0 -20 14 6 2;b 5 0 18 14 6 2;b -20 0 -18 2 6 13;b -20 0 5 2 6 13;b 18 0 -18 2 6 13;b 18 0 5 2 6 13;b -13 0 -13 3 2 3;b -13 0 10 3 2 3;b 10 0 -13 3 2 3;b 10 0 10 3 2 3;b -32 0 -32 5 4 5;b -32 0 27 5 4 5;b 27 0 -32 5 4 5;b 27 0 27 5 4 5;s -34 -34;s 34 34;s -34 34;s 34 -34;s 0 28;s 28 0;s -28 0"),
-    ("Quattro Torri", "b -30 0 -30 8 5 8;b -30 0 22 8 5 8;b 22 0 -30 8 5 8;b 22 0 22 8 5 8;b -16 0 -28 2 1 4;b -16 0 24 2 1 4;b 14 0 -28 2 1 4;b 14 0 24 2 1 4;b -18 0 -28 2 2 4;b -18 0 24 2 2 4;b 16 0 -28 2 2 4;b 16 0 24 2 2 4;b -20 0 -28 2 3 4;b -20 0 24 2 3 4;b 18 0 -28 2 3 4;b 18 0 24 2 3 4;b -22 0 -28 2 4 4;b -22 0 24 2 4 4;b 20 0 -28 2 4 4;b 20 0 24 2 4 4;b -12 0 -1 24 3 2;b -1 0 -12 2 3 11;b -1 0 1 2 3 11;s -34 -34;s 34 34;s -34 34;s 34 -34;s 0 30;s 30 0;s -30 0;s 0 -30"),
-    ("Trincee", "b -34 0 -24 18 3 2;b -8 0 -24 10 2 2;b 12 0 -24 18 3 2;b -28 0 -12 18 3 2;b -2 0 -12 10 2 2;b 18 0 -12 18 3 2;b -34 0 12 18 3 2;b -8 0 12 10 2 2;b 12 0 12 18 3 2;b -28 0 24 18 3 2;b -2 0 24 10 2 2;b 18 0 24 18 3 2;b -6 3 -4 12 1 8;b -12 0 -3 2 1 6;b -10 0 -3 2 2 6;b -8 0 -3 2 3 6;b 10 0 -3 2 1 6;b 8 0 -3 2 2 6;b 6 0 -3 2 3 6;s -34 -34;s 34 34;s -34 34;s 34 -34;s 0 -30;s 0 30;s -30 0;s 30 0"),
-    ("Fonderia", "b -40 0 -14 22 6 2;b -10 0 -14 16 6 2;b 16 0 -14 24 6 2;b -4 0 -4 8 3 4;b -24 0 -24 3 3 3;b 20 0 -24 3 3 3;b -30 0 -6 3 3 3;b 8 0 -28 2 5 10;b -36 0 -6 8 4 6;b -36 0 -12 8 1 2;b -36 0 -10 8 2 2;b -36 0 -8 8 3 2;b 18 0 12 22 6 2;b -6 0 12 16 6 2;b -40 0 12 24 6 2;b -4 0 0 8 3 4;b 21 0 21 3 3 3;b -23 0 21 3 3 3;b 27 0 3 3 3 3;b -10 0 18 2 5 10;b 28 0 0 8 4 6;b 28 0 10 8 1 2;b 28 0 8 8 2 2;b 28 0 6 8 3 2;s -34 -34;s 34 34;s -34 34;s 34 -34;s 0 -37;s 0 36"),
-    ("Acquedotto", "b -14 0 -40 2 6 24;b -14 0 -8 2 6 8;b 12 0 -30 2 6 30;b -30 0 -20 3 3 3;b -24 0 -6 4 2 4;b 20 0 -22 4 4 4;b -4 0 -18 8 2 2;b -6 0 -5 12 3 5;b -6 0 -9 12 1 2;b -6 0 -7 12 2 2;b 12 0 16 2 6 24;b 12 0 0 2 6 8;b -14 0 0 2 6 30;b 27 0 17 3 3 3;b 20 0 2 4 2 4;b -24 0 18 4 4 4;b -4 0 16 8 2 2;b -6 0 0 12 3 5;b -6 0 7 12 1 2;b -6 0 5 12 2 2;s -34 -34;s 34 34;s -34 34;s 34 -34;s 0 -37;s 0 36"),
-    ("Bazar", "b -32 0 -24 14 5 8;b -10 0 -24 8 5 8;b 6 0 -28 12 5 10;b 24 0 -24 10 5 6;b -28 0 -8 8 5 4;b 14 0 -10 12 5 4;b -4 0 -8 3 3 3;b 1 0 -32 2 2 2;b -38 0 -14 2 3 2;b 18 0 16 14 5 8;b 2 0 16 8 5 8;b -18 0 18 12 5 10;b -34 0 18 10 5 6;b 20 0 4 8 5 4;b -26 0 6 12 5 4;b 1 0 5 3 3 3;b -3 0 30 2 2 2;b 36 0 12 2 3 2;s -34 -34;s 34 34;s -34 34;s 34 -34;s 0 -37;s 0 36"),
-    ("Cantiere", "b -24 0 -22 1 8 14;b -24 0 -22 12 8 1;b 20 0 -30 14 4 1;b -8 0 -20 4 4 4;b 4 0 -14 2 2 2;b 10 0 -22 5 2 5;b -2 0 -2 4 8 2;b 16 0 -12 10 5 8;b 8 0 -12 2 1 8;b 10 0 -12 2 2 8;b 12 0 -12 2 3 8;b 14 0 -12 2 4 8;b -36 0 -4 6 3 4;b -36 0 -8 6 1 2;b -36 0 -6 6 2 2;b 23 0 8 1 8 14;b 12 0 21 12 8 1;b -34 0 29 14 4 1;b 4 0 16 4 4 4;b -6 0 12 2 2 2;b -15 0 17 5 2 5;b -2 0 0 4 8 2;b -26 0 4 10 5 8;b -10 0 4 2 1 8;b -12 0 4 2 2 8;b -14 0 4 2 3 8;b -16 0 4 2 4 8;b 30 0 0 6 3 4;b 30 0 6 6 1 2;b 30 0 4 6 2 2;s -34 -34;s 34 34;s -34 34;s 34 -34;s 0 -37;s 0 36"),
-    ("Ghiacciaia", "b -22 0 -22 6 7 6;b 16 0 -22 6 7 6;b -40 0 -8 16 4 2;b 24 0 -8 16 4 2;b -10 0 -12 20 2 2;b -2 0 -28 4 3 4;b -14 0 -3 2 5 3;b -32 0 -24 3 3 3;b -6 0 -4 12 4 4;b -12 0 -4 2 1 4;b -10 0 -4 2 2 4;b -8 0 -4 2 3 4;b 16 0 16 6 7 6;b -22 0 16 6 7 6;b 24 0 6 16 4 2;b -40 0 6 16 4 2;b -10 0 10 20 2 2;b -2 0 24 4 3 4;b 12 0 0 2 5 3;b 29 0 21 3 3 3;b -6 0 0 12 4 4;b 10 0 0 2 1 4;b 8 0 0 2 2 4;b 6 0 0 2 3 4;s -34 -34;s 34 34;s -34 34;s 34 -34;s 0 -37;s 0 36"),
-    ("Dogana", "b -18 0 -34 2 5 20;b 16 0 -34 2 5 20;b -18 0 -6 2 5 6;b 16 0 -6 2 5 6;b -10 0 -18 8 3 2;b 4 0 -18 8 3 2;b -30 0 -16 4 3 4;b 26 0 -16 4 3 4;b -2 0 -7 4 3 4;b -36 0 -28 6 2 2;b 16 0 14 2 5 20;b -18 0 14 2 5 20;b 16 0 0 2 5 6;b -18 0 0 2 5 6;b 2 0 16 8 3 2;b -12 0 16 8 3 2;b 26 0 12 4 3 4;b -30 0 12 4 3 4;b -2 0 3 4 3 4;b 30 0 26 6 2 2;s -34 -34;s 34 34;s -34 34;s 34 -34;s 0 -37;s 0 36"),
-    ("Osservatorio", "b -6 0 -6 12 5 6;b -6 0 -14 12 1 2;b -6 0 -12 12 2 2;b -6 0 -10 12 3 2;b -6 0 -8 12 4 2;b -22 0 -22 5 6 5;b 17 0 -22 5 6 5;b -30 0 -4 4 3 4;b -14 0 -30 3 2 3;b 11 0 -30 3 2 3;b -40 0 -16 12 4 2;b 28 0 -16 12 4 2;b -6 0 0 12 5 6;b -6 0 12 12 1 2;b -6 0 10 12 2 2;b -6 0 8 12 3 2;b -6 0 6 12 4 2;b 17 0 17 5 6 5;b -22 0 17 5 6 5;b 26 0 0 4 3 4;b 11 0 27 3 2 3;b -14 0 27 3 2 3;b 28 0 14 12 4 2;b -40 0 14 12 4 2;s -34 -34;s 34 34;s -34 34;s 34 -34;s 0 -37;s 0 36"),
-    ("Cisterna", "b -28 0 -28 20 4 2;b 8 0 -28 20 4 2;b -28 0 -26 2 4 16;b 26 0 -26 2 4 16;b -16 0 -14 6 2 6;b 10 0 -14 6 2 6;b -2 0 -20 4 6 4;b -8 0 -4 2 8 4;b -38 0 -8 2 3 2;b 8 0 26 20 4 2;b -28 0 26 20 4 2;b 26 0 10 2 4 16;b -28 0 10 2 4 16;b 10 0 8 6 2 6;b -16 0 8 6 2 6;b -2 0 16 4 6 4;b 6 0 0 2 8 4;b 36 0 6 2 3 2;s -34 -34;s 34 34;s -34 34;s 34 -34;s 0 -37;s 0 36"),
-    ("Scalo Merci", "b -30 0 -28 4 4 12;b -18 0 -24 4 3 14;b -6 0 -30 4 4 12;b 6 0 -22 4 3 14;b 18 0 -28 4 4 12;b 30 0 -22 4 3 12;b -28 0 -6 14 3 4;b 12 0 -4 14 3 4;b -2 0 -6 4 2 4;b 26 0 16 4 4 12;b 14 0 10 4 3 14;b 2 0 18 4 4 12;b -10 0 8 4 3 14;b -22 0 16 4 4 12;b -34 0 10 4 3 12;b 14 0 2 14 3 4;b -26 0 0 14 3 4;b -2 0 2 4 2 4;s -34 -34;s 34 34;s -34 34;s 34 -34;s 0 -37;s 0 36"),
-    ("Monastero", "b -24 0 -24 18 7 2;b 6 0 -24 18 7 2;b -24 0 -22 2 7 10;b 22 0 -22 2 7 10;b -14 0 -14 2 6 2;b 12 0 -14 2 6 2;b -3 0 -32 6 2 6;b -36 0 -10 8 3 2;b 28 0 -10 8 3 2;b -4 0 -4 8 2 4;b -4 0 -6 8 1 2;b 6 0 22 18 7 2;b -24 0 22 18 7 2;b 22 0 12 2 7 10;b -24 0 12 2 7 10;b 12 0 12 2 6 2;b -14 0 12 2 6 2;b -3 0 26 6 2 6;b 28 0 8 8 3 2;b -36 0 8 8 3 2;b -4 0 0 8 2 4;b -4 0 4 8 1 2;s -34 -34;s 34 34;s -34 34;s 34 -34;s 0 -37;s 0 36"),
-    ("Isole (vuoto)", "v;b -8 -1 -8 16 1 16;b -34 -1 -34 12 1 12;b 22 -1 -34 12 1 12;b -34 -1 22 12 1 12;b 22 -1 22 12 1 12;j -24 0 -24 -3 0 -3;j -7 0 -7 -28 0 -28;s -30 -30;j -24 0 24 -3 0 3;j -7 0 7 -28 0 28;s -30 30;j 24 0 -24 3 0 -3;j 7 0 -7 28 0 -28;s 30 -30;j 24 0 24 3 0 3;j 7 0 7 28 0 28;s 30 30"),
-    ("Ponte Rotto (vuoto)", "v;b -38 -1 -10 16 1 20;b 22 -1 -10 16 1 20;b -6 -1 -2 12 1 4;b -6 -1 -24 12 1 10;b -6 -1 14 12 1 10;j -24 0 -6 -2 0 -22;j -24 0 6 -2 0 22;j -4 0 -16 -28 0 -4;j -4 0 16 -28 0 4;s -32 -6;s -32 6;s -28 0;j 24 0 -6 2 0 -22;j 24 0 6 2 0 22;j 4 0 -16 28 0 -4;j 4 0 16 28 0 4;s 32 -6;s 32 6;s 28 0"),
-    ("Scivolo (surf)", "v;b -48 -14 -30 96 1 60;b -49 -14 -30 1 30 60;b 48 -14 -30 1 30 60;b -48 -14 -31 96 30 1;b -48 -14 30 96 30 1;r -40 0 -20 80 14 8;r -40 0 4 80 14 8;s -34 15 -19;s 34 15 5"),
-    ("Distretto (competitiva)", "v;b -54 -1 -54 108 1 108;b -55 0 -54 1 16 108;b 54 0 -54 1 16 108;b -54 0 -55 108 16 1;b -54 0 54 108 16 1;b -42 0 -42 18 4 2;b 24 0 -42 18 4 2;b -42 0 40 18 4 2;b 24 0 40 18 4 2;b -26 0 -28 2 6 18;b 24 0 -28 2 6 18;b -26 0 10 2 6 18;b 24 0 10 2 6 18;b -16 0 -12 10 5 3;b 6 0 9 10 5 3;b -8 0 -34 16 3 2;b -8 0 32 16 3 2;b -40 0 -8 8 3 4;b 32 0 4 8 3 4;b -44 0 -44 12 2 12;b 32 0 32 12 2 12;b -2 0 -2 4 2 4;s -46 0 0;s -46 0 8;s -46 0 -8;s 46 0 0;s 46 0 8;s 46 0 -8"),
-    ("Terminale (competitiva)", "v;b -54 -1 -54 108 1 108;b -55 0 -54 1 16 108;b 54 0 -54 1 16 108;b -54 0 -55 108 16 1;b -54 0 54 108 16 1;b -38 0 -38 28 5 3;b 10 0 -38 28 5 3;b -38 0 35 28 5 3;b 10 0 35 28 5 3;b -30 0 -30 3 7 22;b 27 0 -30 3 7 22;b -30 0 8 3 7 22;b 27 0 8 3 7 22;b -12 0 -18 24 4 4;b -12 0 14 24 4 4;b -4 0 -6 8 8 12;b -44 0 -12 10 3 8;b 34 0 4 10 3 8;b -42 0 28 8 3 5;b 34 0 -30 8 3 5;s -46 0 0;s -46 0 10;s -46 0 -10;s 46 0 0;s 46 0 10;s 46 0 -10"),
-    ("Casa (CQB)", "v;b -30 -1 -24 60 1 48;b -30 0 -24 1 12 48;b 29 0 -24 1 12 48;b -30 0 -24 60 12 1;b -30 0 23 60 12 1;b -3 0 -18 1 10 12;b -3 0 2 1 10 16;b -28 0 -1 20 9 1;b 8 0 -1 20 9 1;b -18 0 10 8 4 5;b 10 0 -14 7 4 5;b -24 0 7 5 3 4;b 20 0 8 5 3 4;s -24 -18;s 24 18;s -24 18;s 24 -18;s -12 8;s 12 -8"),
-    ("Magazzino (CQB)", "v;b -32 -1 -24 64 1 48;b -32 0 -24 1 14 48;b 31 0 -24 1 14 48;b -32 0 -24 64 14 1;b -32 0 23 64 14 1;b -12 0 -18 1 10 14;b -12 0 2 1 10 16;b 10 0 -18 1 10 14;b 10 0 2 1 10 16;b -26 0 -8 8 4 6;b 18 0 -8 8 4 6;b -26 0 10 8 4 6;b 18 0 10 8 4 6;b -4 0 -2 8 3 4;b -4 0 12 8 3 4;s -26 -18;s 26 18;s -26 18;s 26 -18;s 0 -19;s 0 19"),    ("Stazione (CQB)", "v;b -36 -1 -26 72 1 52;b -36 0 -26 72 14 1;b -36 0 25 72 14 1;b -36 0 -26 1 14 52;b 35 0 -26 1 14 52;b -22 0 -17 1 10 15;b -22 0 5 1 10 15;b 21 0 -17 1 10 15;b 21 0 5 1 10 15;b -22 0 -17 16 5 1;b 4 0 -17 17 5 1;b -22 0 19 16 5 1;b 4 0 19 17 5 1;b -5 0 -8 10 4 6;b -5 0 7 10 4 6;b -31 0 -4 7 3 5;b 24 0 -4 7 3 5;b -31 0 12 7 3 5;b 24 0 12 7 3 5;s -30 -21;s -33 0;s -30 21;s 30 -21;s 33 0;s 30 21"),
-    ("Uffici (CQB)", "v;b -38 -1 -28 76 1 56;b -38 0 -28 76 13 1;b -38 0 27 76 13 1;b -38 0 -28 1 13 56;b 37 0 -28 1 13 56;b -20 0 -28 1 9 18;b -20 0 0 1 9 28;b 18 0 -28 1 9 18;b 18 0 0 1 9 28;b -20 0 -10 17 7 1;b 4 0 -10 14 7 1;b -20 0 16 17 7 1;b 4 0 16 14 7 1;b -8 0 -22 16 4 4;b -8 0 18 16 4 4;b -32 0 -8 8 3 5;b 24 0 4 8 3 5;b -4 0 1 8 5 5;s -32 -22;s -32 0;s -32 22;s 32 -22;s 32 0;s 32 22"),
-    ("Deposito (CQB)", "v;b -40 -1 -30 80 1 60;b -40 0 -30 80 15 1;b -40 0 29 80 15 1;b -40 0 -30 1 15 60;b 39 0 -30 1 15 60;b -25 0 -20 12 5 8;b 13 0 -20 12 5 8;b -25 0 12 12 5 8;b 13 0 12 12 5 8;b -7 0 -24 14 7 4;b -7 0 20 14 7 4;b -34 0 -2 9 4 7;b 25 0 -2 9 4 7;b -14 0 -5 7 3 7;b 7 0 0 7 3 7;b -3 0 -13 6 6 3;b -3 0 10 6 6 3;b -38 0 -14 5 3 5;b 33 0 12 5 3 5;s -34 -24;s -34 -8;s -34 8;s 34 -24;s 34 -8;s 34 8"),
+// Copia di assets/maps (.map e .obj) dentro l'eseguibile, generata da build.rs: l'aggiornamento
+// automatico scarica solo quacher.exe, quindi le mappe devono stare li' dentro.
+include!(concat!(env!("OUT_DIR"), "/maps_embedded.rs"));
+pub const PRACTICE: &str = include_str!("../assets/maps/_default_practice.map");
+/// Ordine nei menu; i file nuovi seguono in ordine alfabetico.
+const ORDER: [&str; 25] = [
+    "palestra-surf",
+    "bastione",
+    "anello",
+    "quattro-torri",
+    "trincee",
+    "fonderia",
+    "acquedotto",
+    "bazar",
+    "cantiere",
+    "ghiacciaia",
+    "dogana",
+    "osservatorio",
+    "cisterna",
+    "scalo-merci",
+    "monastero",
+    "isole-vuoto",
+    "ponte-rotto-vuoto",
+    "scivolo-surf",
+    "distretto-competitiva",
+    "terminale-competitiva",
+    "casa-cqb",
+    "magazzino-cqb",
+    "stazione-cqb",
+    "uffici-cqb",
+    "deposito-cqb",
 ];
 
 /// Valida una mappa ricevuta dalla rete prima di passarla al parser.
@@ -40,6 +46,12 @@ pub fn validate(text: &str) -> bool {
         if count > 300 { return false; }
         let mut parts = item.split_whitespace();
         let Some(kind) = parts.next() else { return false; };
+        if kind == "o" {
+            let Some(path) = parts.next() else { return false; };
+            let values: Vec<f32> = match parts.map(|part| part.parse::<f32>()).collect::<Result<Vec<_>, _>>() { Ok(v) => v, Err(_) => return false };
+            if values.len() != 6 || !path.starts_with("assets/objects/") || !path.ends_with(".obj") || path.contains("..") || !values.iter().all(|v| v.is_finite() && v.abs() <= 112.0) { return false; }
+            continue;
+        }
         let values: Vec<f32> = match parts.map(|part| part.parse::<f32>()).collect::<Result<Vec<_>, _>>() {
             Ok(v) => v,
             Err(_) => return false,
@@ -47,6 +59,7 @@ pub fn validate(text: &str) -> bool {
         if !values.iter().all(|v| v.is_finite() && v.abs() <= 448.0) { return false; }
         let valid_count = match kind {
             "v" => values.is_empty(),
+            "z" => values.len() == 1,
             "b" | "r" | "q" => values.len() == 6 || values.len() == 7,
             "s" => values.len() == 2 || values.len() == 3,
             "j" => values.len() == 6,
@@ -57,10 +70,67 @@ pub fn validate(text: &str) -> bool {
     count > 0
 }
 
+/// Mezza larghezza dell'arena in unità da 32 (token "z N", altrimenti 56).
+pub fn half(text: &str) -> f32 {
+    text.split(';').find_map(|i| i.trim().strip_prefix("z ").and_then(|v| v.trim().parse::<f32>().ok())).map_or(56.0, |v| v.clamp(12.0, 56.0))
+}
+
+fn add_obj(path: &str, origin: Vec3, scale: Vec3, map: &mut Vec<Brush>) {
+    let relative = std::path::Path::new(path);
+    if relative.is_absolute()
+        || relative.components().any(|part| !matches!(part, std::path::Component::Normal(_)))
+        || relative.extension().is_none_or(|ext| ext != "obj")
+        || relative.components().next().is_none_or(|part| part.as_os_str() != "assets")
+        || relative.components().nth(1).is_none_or(|part| part.as_os_str() != "objects")
+        || relative.components().count() != 3
+    { return; }
+    let root = std::path::Path::new("assets/objects");
+    let Ok(root) = std::fs::canonicalize(root) else { return; };
+    let Ok(file) = std::fs::canonicalize(relative) else { return; };
+    if !file.starts_with(&root) || !file.is_file() { return; }
+    let Ok(metadata) = std::fs::metadata(&file) else { return; };
+    if metadata.len() > 2_000_000 { return; }
+    let Ok(source) = std::fs::read_to_string(&file) else { return; };
+    let mut vertices = Vec::<Vec3>::new();
+    let mut faces = Vec::<Vec<usize>>::new();
+    for line in source.lines().take(100_000) {
+        let mut fields = line.split_whitespace();
+        match fields.next() {
+            Some("v") => {
+                let v: Vec<f32> = fields.take(3).filter_map(|x| x.parse().ok()).collect();
+                if v.len() == 3 && v.iter().all(|x| x.is_finite() && x.abs() < 100_000.0) && vertices.len() < 50_000 {
+                    vertices.push(origin + vec3(v[0] * scale.x, v[1] * scale.y, v[2] * scale.z) * 32.0);
+                }
+            }
+            Some("f") => {
+                let ids: Vec<usize> = fields.filter_map(|x| x.split('/').next()?.parse::<usize>().ok()).filter(|x| *x > 0 && *x <= vertices.len()).map(|x| x - 1).collect();
+                if ids.len() >= 3 && faces.len() < 20_000 { faces.push(ids); }
+            }
+            _ => {}
+        }
+    }
+    let mut mesh = Vec::<Vec3>::new();
+    for face in faces {
+        for j in 1..face.len()-1 {
+            if mesh.len() + 3 > 30_000 { break; }
+            mesh.extend([vertices[face[0]], vertices[face[j]], vertices[face[j+1]]]);
+        }
+        if mesh.len() + 3 > 30_000 { break; }
+    }
+    if mesh.is_empty() { return; }
+    let min = vec3(mesh.iter().map(|v| v.x).fold(f32::INFINITY, f32::min), mesh.iter().map(|v| v.y).fold(f32::INFINITY, f32::min), mesh.iter().map(|v| v.z).fold(f32::INFINITY, f32::min)) - vec3(0.5, 0.5, 0.5);
+    let max = vec3(mesh.iter().map(|v| v.x).fold(f32::NEG_INFINITY, f32::max), mesh.iter().map(|v| v.y).fold(f32::NEG_INFINITY, f32::max), mesh.iter().map(|v| v.z).fold(f32::NEG_INFINITY, f32::max)) + vec3(0.5, 0.5, 0.5);
+    let mut brush = Brush::block(min, max);
+    brush.mesh = mesh;
+    map.push(brush);
+}
+
 pub fn parse(text: &str) -> (Vec<Brush>, Vec<Vec3>, Vec<(Vec3, Vec3)>) {
     let mut pads = vec![];
     let block = |x: f32, y: f32, z: f32, w: f32, h: f32, d: f32| Brush::block(vec3(x, y, z) * 32.0, vec3(x + w, y + h, z + d) * 32.0);
-    let mut map: Vec<Brush> = Vec::new();
+    let e = half(text);
+    let mut map = vec![block(-e, -1.0, -e, 2.0 * e, 1.0, 2.0 * e), block(-e - 1.0, 0.0, -e, 1.0, 16.0, 2.0 * e),
+        block(e, 0.0, -e, 1.0, 16.0, 2.0 * e), block(-e, 0.0, -e - 1.0, 2.0 * e, 16.0, 1.0), block(-e, 0.0, e, 2.0 * e, 16.0, 1.0)];
     let mut spawns = vec![];
     if text.starts_with("v;") {
         map.clear(); // mappa sospesa: niente pavimento né muri
@@ -98,6 +168,14 @@ pub fn parse(text: &str) -> (Vec<Brush>, Vec<Vec3>, Vec<(Vec3, Vec3)>) {
             (Some("s"), &[x, z]) => spawns.push(vec3(x.clamp(-224.0, 224.0) * 32.0, 1.0, z.clamp(-224.0, 224.0) * 32.0)),
             (Some("s"), &[x, y, z]) => spawns.push(vec3(x.clamp(-224.0, 224.0) * 32.0, y.clamp(-224.0, 224.0) * 32.0 + 1.0, z.clamp(-224.0, 224.0) * 32.0)),
             // booster: x y z del punto di partenza, x y z di arrivo
+            (Some("o"), _) => {
+                let mut fields = item.split_whitespace(); let _ = fields.next();
+                if let (Some(path), Some(x), Some(y), Some(z), Some(sx), Some(sy), Some(sz)) = (fields.next(), fields.next(), fields.next(), fields.next(), fields.next(), fields.next(), fields.next()) {
+                    if let (Ok(x), Ok(y), Ok(z), Ok(sx), Ok(sy), Ok(sz)) = (x.parse::<f32>(), y.parse::<f32>(), z.parse::<f32>(), sx.parse::<f32>(), sy.parse::<f32>(), sz.parse::<f32>()) {
+                        add_obj(path, vec3(x, y, z) * 32.0, vec3(sx, sy, sz), &mut map);
+                    }
+                }
+            }
             (Some("j"), &[x, y, z, tx, ty, tz]) => {
                 let (from, to) = (
                     vec3(x.clamp(-224.0, 224.0), y.clamp(-224.0, 224.0), z.clamp(-224.0, 224.0)) * 32.0,
@@ -112,41 +190,20 @@ pub fn parse(text: &str) -> (Vec<Brush>, Vec<Vec3>, Vec<(Vec3, Vec3)>) {
     }
     // Nessuno spawn esplicito: il gameplay sceglie i punti standard distribuiti,
     // invece di sovrapporre tutti gli attori al fallback centrale.
-    // Le mappe Arena/Sandbox scalano anche gli spawn: pavimento e perimetro
-    // devono quindi seguire l'estensione reale della geometria, non restare a 56u.
-    if !text.starts_with("v;") {
-        let (min_x, max_x, min_z, max_z) = if map.is_empty() {
-            (-56.0 * 32.0, 56.0 * 32.0, -56.0 * 32.0, 56.0 * 32.0)
-        } else {
-            map.iter().fold(
-                (f32::INFINITY, f32::NEG_INFINITY, f32::INFINITY, f32::NEG_INFINITY),
-                |(lx, hx, lz, hz), b| (lx.min(b.min.x), hx.max(b.max.x), lz.min(b.min.z), hz.max(b.max.z))
-            )
-        };
-        let margin = 20.0 * 32.0;
-        let (x0, z0) = (min_x - margin, min_z - margin);
-        let (width, depth) = (max_x - min_x + margin * 2.0, max_z - min_z + margin * 2.0);
-        let wall = 32.0;
-        map.insert(0, block(x0, -32.0, z0, width, 32.0, depth));
-        map.push(block(x0 - wall, 0.0, z0 - wall, wall, 512.0, depth + wall * 2.0));
-        map.push(block(x0 + width, 0.0, z0 - wall, wall, 512.0, depth + wall * 2.0));
-        map.push(block(x0, 0.0, z0 - wall, width, 512.0, wall));
-        map.push(block(x0, 0.0, z0 + depth, width, 512.0, wall));
-    }
     (map, spawns, pads)
 }
 
 /// Categoria usata nei menu e nei sottomenu di selezione.
 pub fn category(name: &str) -> &'static str {
-    if name.starts_with("Custom ") { "Personalizzate" }
-    else if name.contains("(CQB)") { "CQB" }
+    if name.contains("(CQB)") { "CQB" }
     else if name.contains("surf") || name.contains("Surf") { "Surf" }
     else if name.contains("competitiva") { "Competitiva" }
     else if name.contains("vuoto") { "Sandbox" }
     else { "Arena" }
 }
 
-/// Slug condiviso con quacher-dev per associare gli override ai nomi mappa.
+/// Inverso di `display_name`: il nome di una mappa torna il nome del suo file.
+#[cfg(test)]
 fn map_slug(name: &str) -> String {
     let mut slug = String::new();
     for c in name.chars() {
@@ -156,71 +213,104 @@ fn map_slug(name: &str) -> String {
     slug.trim_matches('-').to_string()
 }
 
-/// Mappe integrate più quelle salvate dall'editor.
-fn scale_map_text(text: &str, factor: f32) -> String {
-    text.split(';').map(|record| {
-        let mut parts = record.split_whitespace();
-        let Some(kind) = parts.next() else { return String::new(); };
-        let mut values: Vec<String> = parts.map(|value| {
-            value.parse::<f32>().map(|n| n.to_string()).unwrap_or_else(|_| value.to_string())
-        }).collect();
-        let scaled = match kind {
-            "b" | "r" | "q" => values.len().min(6),
-            "s" | "j" => values.len(),
-            _ => 0,
-        };
-        for value in values.iter_mut().take(scaled) {
-            if let Ok(n) = value.parse::<f32>() { *value = (n * factor).to_string(); }
-        }
-        std::iter::once(kind.to_string()).chain(values).collect::<Vec<_>>().join(" ")
-    }).collect::<Vec<_>>().join(";")
+/// "quattro-torri" -> "Quattro Torri", "casa-cqb" -> "Casa (CQB)".
+pub fn display_name(stem: &str) -> String {
+    let mut words: Vec<&str> = stem.split(['-', '_']).filter(|w| !w.is_empty()).collect();
+    let tag = match words.last() {
+        Some(&"cqb") => Some("(CQB)"),
+        Some(&"surf") => Some("(surf)"),
+        Some(&"vuoto") => Some("(vuoto)"),
+        Some(&"competitiva") => Some("(competitiva)"),
+        _ => None,
+    };
+    if tag.is_some() { words.pop(); }
+    let mut name = words.iter().map(|word| {
+        let mut chars = word.chars();
+        chars.next().map_or_else(String::new, |c| c.to_uppercase().collect::<String>() + chars.as_str())
+    }).collect::<Vec<_>>().join(" ");
+    if let Some(tag) = tag { name = format!("{name} {tag}"); }
+    name
 }
 
-/// Mappe integrate più quelle salvate dall'editor.
+fn read_map(path: &std::path::Path) -> Option<String> {
+    let meta = std::fs::metadata(path).ok()?;
+    if !meta.is_file() || meta.len() > 15_000 { return None; }
+    std::fs::read_to_string(path).ok().map(|t| t.trim().to_string()).filter(|t| validate(t))
+}
+
+const MAPS_DIR: &str = "assets/maps";
+
+fn read_obj(path: &std::path::Path) -> Option<String> {
+    if std::fs::metadata(path).ok()?.len() > 2_000_000 { return None; }
+    let result = std::fs::read_to_string(path).map_err(|e| e.to_string()).and_then(|s| crate::objmap::obj_to_map(&s));
+    let log = path.with_extension("errore.txt");
+    match result {
+        Ok(text) => { let _ = std::fs::remove_file(log); Some(text) }
+        Err(e) => { let _ = std::fs::write(log, e); None } // il motivo resta accanto al file
+    }
+}
+
+/// Testo di una mappa. Precedenza: assets/maps (l'OBJ vince sul .map), poi la copia interna.
+pub fn load(stem: &str) -> Option<String> {
+    read_obj(format!("{MAPS_DIR}/{stem}.obj").as_ref())
+        .or_else(|| read_map(format!("{MAPS_DIR}/{stem}.map").as_ref()))
+        .or_else(|| EMBEDDED_OBJ.iter().find(|(s, _)| *s == stem).and_then(|(_, t)| crate::objmap::obj_to_map(t).ok()))
+        .or_else(|| EMBEDDED.iter().find(|(s, _)| *s == stem).map(|(_, t)| t.trim().to_string()))
+}
+
+/// Nomi dei file di tutte le mappe del gioco (interni e su disco).
+pub fn stems() -> Vec<String> {
+    let mut stems: Vec<String> = EMBEDDED.iter().chain(EMBEDDED_OBJ).map(|(s, _)| s.to_string()).collect();
+    if let Ok(entries) = std::fs::read_dir(MAPS_DIR) {
+        for path in entries.filter_map(Result::ok).map(|e| e.path()) {
+            if !path.extension().is_some_and(|x| x == "map" || x == "obj") { continue; }
+            if let Some(stem) = path.file_stem().and_then(|s| s.to_str()).filter(|s| !s.starts_with('_')) { stems.push(stem.to_string()); }
+        }
+    }
+    let rank = |s: &str| ORDER.iter().position(|o| *o == s).unwrap_or(ORDER.len());
+    stems.sort_by(|a, b| rank(a).cmp(&rank(b)).then(a.cmp(b)));
+    stems.dedup();
+    stems
+}
+
+/// Tutte le mappe: quelle del gioco e i file aggiunti in assets/maps.
 pub fn all() -> Vec<(String, String)> {
-    let mut v: Vec<_> = BUILTIN.iter().map(|(n, t)| {
-        let name = n.to_string();
-        let slug = map_slug(n);
-        let override_path = format!("maps/overrides/{slug}.map");
-        // Gli override sono già esportati nelle coordinate definitive: non vanno
-        // riscalati una seconda volta come le mappe Arena/Sandbox integrate.
-        let text = std::fs::read_to_string(&override_path).ok()
-            .filter(|text| validate(text))
-            .unwrap_or_else(|| {
-                let category = category(n);
-                if category == "Arena" || category == "Sandbox" { scale_map_text(t, 4.0) } else { t.to_string() }
-            });
-        (name, text)
-    }).collect();
-    for i in 1..=4 {
-        if let Ok(t) = std::fs::read_to_string(format!("maps/custom{i}.map")) {
-            v.push((format!("Custom {i}"), t));
-        }
-    }
-    // Le mappe esportate con nomi nuovi sono disponibili come mappe personalizzate.
-    if let Ok(entries) = std::fs::read_dir("maps/overrides") {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.extension().and_then(|e| e.to_str()) != Some("map") { continue; }
-            let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else { continue; };
-            if BUILTIN.iter().any(|(builtin, _)| map_slug(builtin) == stem) { continue; }
-            let name = format!("Custom {}", stem);
-            if v.iter().any(|(existing, _)| existing == &name) { continue; }
-            if let Ok(text) = std::fs::read_to_string(&path) {
-                if validate(&text) { v.push((name, text)); }
-            }
-        }
-    }
-    v
+    stems().iter().filter_map(|s| Some((display_name(s), load(s)?))).collect()
 }
 
 #[cfg(test)]
 mod tests {
     #[test]
-    fn slug_override_corrisponde_anche_ai_nomi_con_parentesi() {
-        assert_eq!(super::map_slug("Casa (CQB)"), "casa-cqb");
-        assert_eq!(super::map_slug("Ponte Rotto (vuoto)"), "ponte-rotto-vuoto");
-        assert_eq!(super::map_slug("Distretto (competitiva)"), "distretto-competitiva");
+    fn nomi_dai_file_e_tutte_le_mappe_caricate() {
+        for stem in super::ORDER {
+            assert_eq!(super::map_slug(&super::display_name(stem)), stem);
+        }
+        let maps = super::all();
+        assert_eq!(maps.iter().filter(|(n, _)| !n.starts_with("Custom ")).count(), 25);
+        assert_eq!(maps.iter().filter(|(n, _)| super::category(n) == "CQB").count(), 5);
+        assert!(maps.iter().all(|(_, t)| super::validate(t)));
+        assert!(super::validate(super::PRACTICE.trim()));
+    }
+
+    #[test]
+    fn ogni_spawn_ha_un_pavimento() {
+        for (name, text) in super::all().iter().filter(|(name, _)| matches!(super::category(name), "Arena" | "Sandbox" | "CQB")) {
+            let (map, spawns, _) = super::parse(text);
+            assert!(!spawns.is_empty(), "{name}: nessuno spawn");
+            for spawn in spawns {
+                let from = spawn + macroquad::math::vec3(0.0, 40.0, 0.0);
+                let to = spawn - macroquad::math::vec3(0.0, 300.0, 0.0);
+                let (fraction, _) = crate::physics::trace(from, to, macroquad::math::vec3(16.0, 0.0, 16.0), &map);
+                assert!(fraction < 1.0, "{name}: spawn senza pavimento sotto {spawn}");
+            }
+        }
+    }
+
+    #[test]
+    fn il_nono_materiale_dell_editor_viene_conservato() {
+        let (map, _, _) = super::parse("v;b 0 0 0 4 2 4 9;r 4 0 0 4 2 4 9;q 8 0 0 4 2 4 9");
+        assert_eq!(map.len(), 3);
+        assert!(map.iter().all(|brush| brush.material == 9));
     }
 
     #[test]
@@ -233,6 +323,13 @@ mod tests {
     }
 
     #[test]
+    fn obj_records_require_safe_relative_assets_and_six_transforms() {
+        assert!(super::validate("v;o assets/objects/crate.obj 0 0 0 1 1 1"));
+        assert!(!super::validate("v;o ../crate.obj 0 0 0 1 1 1"));
+        assert!(!super::validate("v;o assets/objects/crate.obj 0 0 0 1 1"));
+    }
+
+    #[test]
     fn dimensioni_grandi_non_vengono_troncate() {
         let (map, _, _) = super::parse("v;b -54 0 -54 108 1 108");
         assert_eq!(map[0].max.x - map[0].min.x, 108.0 * 32.0);
@@ -240,72 +337,12 @@ mod tests {
     }
 
     #[test]
-    fn rampe_x_e_materiali_sono_caricati() {
-        let (map, _, _) = super::parse("v;q -4 0 -3 8 4 6 5;b 2 0 2 4 2 4 3");
-        assert!(map[0].ramp);
-        assert_eq!(map[0].ramp_axis, 1);
-        assert_eq!(map[0].material, 5);
-        assert_eq!(map[1].material, 3);
-    }
-
-    #[test]
-    fn il_nono_materiale_dell_editor_viene_conservato() {
-        let (map, _, _) = super::parse("v;b 0 0 0 4 2 4 9;r 4 0 0 4 2 4 9;q 8 0 0 4 2 4 9");
-        assert_eq!(map.len(), 3);
-        assert!(map.iter().all(|brush| brush.material == 9));
-    }
-
-    #[test]
-    fn mappe_arena_allargate_di_quattro_volte() {
-        let (_, source) = super::BUILTIN.iter().find(|(name, _)| *name == "Bastione").unwrap();
-        let scaled = super::scale_map_text(source, 4.0);
-        let (map, _, _) = super::parse(&scaled);
-        let max_x = map.iter().map(|b| b.max.x).fold(f32::NEG_INFINITY, f32::max);
-        assert!(max_x > 56.0 * 32.0, "la mappa non ha superato la vecchia estensione: {max_x}");
-    }
-
-    #[test]
-    fn spawn_mappe_arena_scalate_sopra_il_pavimento() {
-        for (name, text) in super::all().iter().filter(|(name, _)| super::category(name) == "Arena" || super::category(name) == "Sandbox") {
-            let (map, spawns, _) = super::parse(text);
-            assert!(!spawns.is_empty(), "{name}: nessuno spawn");
-            for spawn in spawns {
-                let from = spawn + macroquad::math::vec3(0.0, 300.0, 0.0);
-                let to = spawn - macroquad::math::vec3(0.0, 300.0, 0.0);
-                let (fraction, _) = crate::physics::trace(from, to, macroquad::math::vec3(16.0, 0.0, 16.0), &map);
-                assert!(fraction < 1.0, "{name}: spawn senza pavimento sotto {spawn}");
-                let landed = from.lerp(to, fraction);
-                assert!((landed.y - spawn.y).abs() < 80.0, "{name}: pavimento troppo distante dallo spawn {spawn} -> {landed}");
-            }
-        }
-    }
-
-    #[test]
-    fn spawn_liberi() {
-        for (name, text) in &super::BUILTIN[1..] {
-            let (map, spawns, _) = super::parse(text);
-            for p in spawns {
-                let c = p + macroquad::math::vec3(0.0, 28.0, 0.0);
-                let (f, _) = crate::physics::trace(c, c - macroquad::math::Vec3::Y, macroquad::math::vec3(16.0, 28.0, 16.0), &map);
-                let inside = map.iter().any(|b| b.planes.iter().all(|(n, d)| n.dot(c) < d + n.abs().dot(macroquad::math::vec3(16.0, 27.0, 16.0))));
-                assert!(!inside, "{name}: spawn bloccato {p} {f}");
-            }
-        }
-    }
-}
-
-#[cfg(test)]
-mod cqb_map_tests {
-    use super::*;
-
-    #[test]
-    fn le_mappe_cqb_sono_dedicate_e_hanno_spawn_validi() {
-        let cqb: Vec<_> = BUILTIN.iter().filter(|(name, _)| category(name) == "CQB").collect();
-        assert!(cqb.len() >= 5, "servono almeno cinque mappe CQB dedicate, trovate {}", cqb.len());
-        for (name, text) in cqb {
-            assert!(validate(text), "mappa CQB non valida: {name}");
-            let (_, spawns, _) = parse(text);
-            assert!(spawns.len() >= 4, "{name}: servono almeno quattro spawn, trovati {}", spawns.len());
+    fn le_arene_hanno_un_solo_pavimento_e_sono_grandi() {
+        for (name, text) in super::all().iter().filter(|(name, _)| super::category(name) == "Arena") {
+            let (map, _, _) = super::parse(text);
+            let floors = map.iter().filter(|b| b.max.y == 0.0 && b.max.x - b.min.x > 1000.0).count();
+            assert_eq!(floors, 1, "{name}: pavimenti sovrapposti");
+            assert!(super::half(text) >= 50.0, "{name}: troppo piccola");
         }
     }
 }

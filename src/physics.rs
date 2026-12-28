@@ -25,13 +25,15 @@ pub struct Brush {
     pub ramp: bool,
     pub ramp_axis: u8,
     pub material: usize,
+    /// Optional OBJ triangle used by imported map geometry.
+    pub mesh: Vec<Vec3>,
 }
 
 impl Brush {
     pub fn block(min: Vec3, max: Vec3) -> Self {
         let planes = vec![(Vec3::X, max.x), (-Vec3::X, -min.x), (Vec3::Y, max.y),
             (-Vec3::Y, -min.y), (Vec3::Z, max.z), (-Vec3::Z, -min.z)];
-        Brush { planes, min, max, ramp: false, ramp_axis: 0, material: 0 }
+        Brush { planes, min, max, ramp: false, ramp_axis: 0, material: 0, mesh: Vec::new() }
     }
     /// Rampa da surf: prisma triangolare lungo X.
     pub fn ramp(min: Vec3, max: Vec3) -> Self {
@@ -62,6 +64,14 @@ impl Brush {
 }
 
 /// Sposta un box di semilati `ext` da a verso b: (frazione percorsa, normale).
+/// Vero se sotto i piedi non c'e' niente di vicino (salto, caduta, spinta).
+#[allow(dead_code)] // gli strumenti di sviluppo includono la fisica senza il gioco
+pub fn airborne(feet: Vec3, map: &[Brush]) -> bool {
+    // parto un filo sopra il pavimento: un punto a contatto non conta come urto
+    let from = feet + CENTER + vec3(0.0, 1.0, 0.0);
+    trace(from, from - vec3(0.0, 25.0, 0.0), EXT, map).0 >= 1.0
+}
+
 pub fn trace(a: Vec3, b: Vec3, ext: Vec3, map: &[Brush]) -> (f32, Vec3) {
     let mut best = (1.0, Vec3::ZERO);
     'brush: for brush in map {
