@@ -133,4 +133,18 @@ mod tests {
         let _ = std::fs::remove_file(path);
         assert!(curl("http://github.com", 1000).is_err(), "solo HTTPS");
     }
+
+    /// Le release 0.3.3 e 0.5.0 non sono mai uscite: un commento `{ ... {app} ... }` finisce alla prima graffa chiusa,
+    /// il resto diventava codice e Inno Setup si fermava. Nel codice si usano solo commenti con `//`.
+    #[test]
+    fn il_codice_dell_installer_non_ha_commenti_con_le_graffe() {
+        let script = include_str!("../../installer/quacher.iss");
+        let code = script.split("[Code]").nth(1).expect("manca [Code]");
+        for (n, line) in code.lines().enumerate() {
+            // via le stringhe, dove le graffe vanno bene
+            let bare: String = line.split('\'').step_by(2).collect();
+            let bare = bare.split("//").next().unwrap_or("");
+            assert!(!bare.contains('{') && !bare.contains('}'), "riga {} di [Code]: {line}", n + 1);
+        }
+    }
 }

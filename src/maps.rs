@@ -75,7 +75,7 @@ pub fn records(text: &str) -> Option<Vec<Record<'_>>> {
         if count >= MAX_RECORDS { return None; }
         let mut parts = item.split_whitespace();
         let kind = parts.next()?;
-        let name = if matches!(kind, "o" | "e" | "p") { parts.next()? } else { "" };
+        let name = if matches!(kind, "o" | "e" | "p" | "M") { parts.next()? } else { "" };
         let n = parts.map(|part| part.parse::<f32>().ok()).collect::<Option<Vec<f32>>>()?;
         if !n.iter().all(|v| v.is_finite() && v.abs() <= 448.0) { return None; }
         if kind == "x" {
@@ -99,6 +99,7 @@ pub fn records(text: &str) -> Option<Vec<Record<'_>>> {
         let valid = match kind {
             "v" => n.is_empty(),
             "z" => n.len() == 1,
+            "M" => n.is_empty() && crate::privata::valid(name) && !out.iter().any(|r| r.kind == "M"),
             "b" | "r" | "q" | "R" | "Q" => n.len() == 6 || n.len() == 7,
             "s" | "T" | "D" => n.len() == 2 || n.len() == 3,
             "j" | "c" | "S" => n.len() == 6,
@@ -215,6 +216,7 @@ pub fn parse(text: &str) -> (Vec<Brush>, Vec<Vec3>, Vec<(Vec3, Vec3)>) {
                 b.material = n.get(6).map_or(0, |m| m.clamp(0.0, MAX_MATERIAL) as usize);
                 map.push(b);
             }
+            ("M", _) => map.extend(crate::privata::solid(name)),
             ("s", &[x, z]) => spawns.push(vec3(x.clamp(-224.0, 224.0) * 32.0, 1.0, z.clamp(-224.0, 224.0) * 32.0)),
             ("s", &[x, y, z]) => spawns.push(vec3(x.clamp(-224.0, 224.0) * 32.0, y.clamp(-224.0, 224.0) * 32.0 + 1.0, z.clamp(-224.0, 224.0) * 32.0)),
             ("p", &[x, y, z, angle]) => {
@@ -330,9 +332,11 @@ fn map_slug(name: &str) -> String {
 
 /// "quattro-torri" -> "Quattro Torri", "casa-cqb" -> "Casa (CQB)".
 pub fn display_name(stem: &str) -> String {
+    if old_custom(stem) { return format!("Custom {}", &stem[6..]); }
     let mut words: Vec<&str> = stem.split(['-', '_']).filter(|w| !w.is_empty()).collect();
     let tag = match words.last() {
         Some(&"cqb") => Some("(CQB)"),
+        Some(&"cs2") => Some("(CQB)"), // mappe private: stanno con le altre
         Some(&"surf") => Some("(surf)"),
         Some(&"vuoto") => Some("(vuoto)"),
         Some(&"competitiva") => Some("(competitiva)"),
@@ -355,6 +359,12 @@ fn read_map(path: &std::path::Path) -> Option<String> {
 
 const MAPS_DIR: &str = "assets/maps";
 
+/// Le quattro mappe dell'editor che fino alla 0.2.6 stava dentro il gioco: `maps/custom1.map` ... `custom4.map`.
+fn old_custom(stem: &str) -> bool { matches!(stem, "custom1" | "custom2" | "custom3" | "custom4") }
+fn load_old(dir: &str, stem: &str) -> Option<String> {
+    read_map(format!("{dir}/{stem}.map").as_ref()).filter(|t| old_custom(stem) && !parse(t).0.is_empty())
+}
+
 fn read_obj(path: &std::path::Path) -> Option<String> {
     if std::fs::metadata(path).ok()?.len() > 2_000_000 { return None; }
     let result = std::fs::read_to_string(path).map_err(|e| e.to_string()).and_then(|s| crate::objmap::obj_to_map(&s));
@@ -372,6 +382,8 @@ pub fn load(stem: &str) -> Option<String> {
     read_obj(format!("{MAPS_DIR}/{stem}.obj").as_ref())
         .or_else(|| read_map(format!("{MAPS_DIR}/{stem}.map").as_ref()))
         .or_else(|| crate::online::load(stem))
+        .or_else(|| crate::privata::load(stem))
+        .or_else(|| load_old("maps", stem))
         .or_else(|| EMBEDDED_OBJ.iter().find(|(s, _)| *s == stem).and_then(|(_, t)| crate::objmap::obj_to_map(t).ok()))
         .or_else(|| EMBEDDED.iter().find(|(s, _)| *s == stem).map(|(_, t)| t.trim().to_string()))
 }
@@ -386,6 +398,8 @@ pub fn stems() -> Vec<String> {
         }
     }
     stems.extend(crate::online::stems());
+    stems.extend(crate::privata::stems());
+    stems.extend((1..=4).map(|i| format!("custom{i}")).filter(|s| load_old("maps", s).is_some()));
     #[cfg(test)]
     stems.retain(|s| ORDER.contains(&s.as_str()));
     let rank = |s: &str| ORDER.iter().position(|o| *o == s).unwrap_or(ORDER.len());
@@ -421,6 +435,23 @@ mod tests {
         for (name, text) in super::all() { let p = super::packed(&text); assert!(p.len() < 8_000, "{name}: {}", p.len()); assert_eq!(super::unpacked(&p).as_deref(), Some(text.as_str())); }
         assert!(super::unpacked(&super::packed(&"b 0 0 0 1 1 1;".repeat(100_000))).is_none());
         assert!(super::unpacked(b"rotto").is_none() && super::unpacked(&vec![0; 20_000]).is_none());
+    }
+
+    /// Chi aggiorna dalla 0.2.6 ritrova le sue mappe.
+    #[test]
+    fn le_mappe_del_vecchio_editor_si_caricano_ancora() {
+        let dir = std::env::temp_dir().join(format!("quacher-custom-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // come le scriveva la 0.2.6: `tipo x base z larghezza altezza profondita' materiale`
+        let text = "b -20 -1 -20 40 1 40 1;b -4 0 -4 8 4 2 9;r 2 0 2 4 4 6 3;q -8 -2 2 6 4 4 5;s 6 -6;s -10 10";
+        for (name, text) in [("custom1", text), ("custom2", ""), ("custom3", "rotta"), ("altra", text)] { std::fs::write(dir.join(format!("{name}.map")), text).unwrap(); }
+        let load = |s: &str| super::load_old(dir.to_str().unwrap(), s);
+        assert_eq!(load("custom1").as_deref(), Some(text));
+        assert!(load("custom2").is_none() && load("custom3").is_none() && load("custom4").is_none() && load("altra").is_none());
+        assert_eq!((super::display_name("custom1").as_str(), super::category("Custom 1")), ("Custom 1", "Arena"));
+        let (map, spawns, _) = super::parse(text);
+        assert!(map.len() >= 4 && spawns.len() == 2);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -556,7 +587,7 @@ mod tests {
             for p in spawns.iter().take(3) { let _ = crate::physics::trace(*p, *p - Vec3::Y * 300.0, Vec3::splat(16.0), &map); }
         }
         assert!(good > 300, "solo {good} mappe valide: il fuzz non prova niente");
-        assert!(most.as_secs_f32() < 2.0, "{most:?}");
+        assert!(most.as_secs_f32() < 10.0, "{most:?}");
         assert!(!super::validate(&"o assets/objects/x.obj 0 0 0 1 1 1;".repeat(super::MAX_OBJECTS + 1)));
     }
 

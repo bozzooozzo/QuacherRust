@@ -242,7 +242,7 @@ struct Part { mesh: gfx::Mesh, material: Material, min: Vec3, max: Vec3, /** Arr
 struct World {
     text: String,
     parts: Vec<Part>,
-    glass: Vec<(gfx::Mesh, Material)>,
+    glass: Vec<Part>,
     /// Vetri e tramezzi che si rompono: facce di ognuno e le due mesh da rifare quando cambia qualcosa.
     faces: Vec<Vec<Face>>,
     breakable: [Option<gfx::Mesh>; 2],
@@ -290,7 +290,7 @@ fn prop_parts(name: &str) -> Parts {
 /// Rettangolo di un pannello che si rompe: angoli e normale.
 type Face = ([Vtx; 4], Vec3);
 
-struct Baked { panels: Vec<Panel>, faces: Vec<Vec<Face>>, images: Vec<(String, gfx::Picture)>, names: Vec<String>, meshes: Vec<(String, MeshData, bool, bool)>, lightmap: Vec<u8>, height: usize, light: Light, sky: Sky, fine: Bvh, volume: Volume }
+struct Baked { /** Mappa privata: pezzi (texture, trasparente, luce nei vertici, ritagliato, piccolo) e quanto vale 1 nella luce. */ extra: Vec<(usize, [bool; 4], MeshData)>, raw: f32, width: usize, panels: Vec<Panel>, faces: Vec<Vec<Face>>, images: Vec<(String, gfx::Picture)>, names: Vec<String>, meshes: Vec<(String, MeshData, bool, bool)>, lightmap: Vec<u8>, height: usize, light: Light, sky: Sky, fine: Bvh, volume: Volume }
 
 /// Avanzamento del calcolo in corso, 0..1000.
 static PROGRESS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -301,6 +301,7 @@ fn bake(map: &[Brush], text: &str, ready: HashMap<String, f32>) -> Baked {
     let started = Instant::now();
     let until = started + BUILD_TIME;
     progress(0);
+    if let Some(name) = crate::privata::record(text) { return bake_private(map, name); }
     let scene = maps::scene(text);
     let env = environment(scene.environment);
     let arena = !text.starts_with("v;") && map.len() >= 5;
@@ -440,14 +441,55 @@ fn bake(map: &[Brush], text: &str, ready: HashMap<String, f32>) -> Baked {
         println!("tempi: preparazione {:?}, facce {:?}, luce {:?}, totale {:?}", prepared, shaped - prepared, baked - shaped, started.elapsed());
     }
     progress(1000);
-    Baked { panels, faces, images, names, meshes, lightmap: pixels, height, light: env.light, sky: env.sky, fine, volume }
+    Baked { extra: vec![], raw: 0.0, width: LIGHTMAP_WIDTH, panels, faces, images, names, meshes, lightmap: pixels, height, light: env.light, sky: env.sky, fine, volume }
+}
+
+/// Mappa privata: forme e luce sono gia' nel suo file.
+fn bake_private(map: &[Brush], name: &str) -> Baked {
+    let env = environment("giorno");
+    let Some(mut s) = crate::privata::scenery(name) else {
+        // file mancante o rovinato: il menu lo dice prima, qui basta non fermarsi
+        return Baked { extra: vec![], raw: 0.0, width: 1, panels: vec![], faces: vec![], images: vec![], names: vec![], meshes: vec![], lightmap: vec![255; 4], height: 1, light: env.light, sky: env.sky,
+            fine: Bvh::new(vec![]), volume: Volume::ready(Vec3::ZERO, 1.0, IVec3::ONE, vec![Vec3::X]) };
+    };
+    progress(300);
+    let stem = name.split(':').next().unwrap_or(name);
+    let names: Vec<String> = (0..s.images.len()).map(|i| format!("textures/{stem}/{i}")).collect();
+    let images = parallel(s.images.len(), |i| gfx::picture(&s.images[i], true)).into_iter().enumerate().filter_map(|(i, p)| Some((format!("{}_a", names[i]), p?))).collect();
+    progress(700);
+    let extra = std::mem::take(&mut s.pieces).into_iter().map(|p| {
+        let vertices = p.points.iter().map(|v| Vtx { pos: v.pos, uv: v.uv, normal: v.normal, tangent: v.normal.any_orthonormal_vector().extend(1.0), color: v.color, uv2: v.light }).collect();
+        (p.image, [p.blend, p.loose, p.cut, p.small], MeshData { vertices, indices: p.index })
+    }).collect();
+    progress(850);
+    let fine = Bvh::new(map.iter().filter_map(|b| b.soup.as_ref()).flat_map(|s| (0..s.len()).filter(|&i| !s.clip(i)).map(|i| Prim::triangle(s.triangle(i), 1.0))).collect());
+    // Il colore del sole del file va da 0 a 1 in sRGB; la forza e' portata a quella delle mappe del gioco.
+    let sun = s.sun.clamp(Vec3::ZERO, Vec3::ONE);
+    // Ogni mappa e' fatta per un'esposizione diversa: si regola l'ambiente perche' le zone in ombra siano sempre leggibili.
+    let mut seen: Vec<f32> = s.lightmap.2.chunks_exact(4).step_by(41).map(|c| [c[1], c[2], c[3]].map(|x| (x as f32 / 255.0).powi(2))).map(|c| c[0] * 0.3 + c[1] * 0.55 + c[2] * 0.15).filter(|v| *v > 0.002).collect();
+    seen.sort_by(f32::total_cmp);
+    let level = if seen.is_empty() { 0.15 } else { (seen[seen.len() / 4] * seen[seen.len() / 2]).sqrt() };
+    let ambient = (SHADE / level).clamp(0.6, 9.0);
+    let light = Light { sun_dir: s.to_sun, sun: Vec3::new(sun.x.powf(1.6), sun.y.powf(1.6), sun.z.powf(1.6)) * SUN * (s.power > 0.0) as u8 as f32, sky: Vec3::splat(ambient), ground: Vec3::splat(ambient * 0.8), ..env.light };
+    // Attori e armi: la luce ambiente si riduce a quanta ce n'e'.
+    let cells = s.cells.iter().map(|c| vec3((c.dot(vec3(0.3, 0.55, 0.15)) * 1.15).min(1.0), 0.0, 0.0)).collect();
+    progress(1000);
+    Baked { extra, raw: ambient, width: s.lightmap.0, height: s.lightmap.1, lightmap: s.lightmap.2, panels: vec![], faces: vec![], images, names, meshes: vec![], light, sky: env.sky, fine, volume: Volume::ready(s.origin, s.cell, s.n, cells) }
+}
+/// Mappe private: forza del sole e luce media delle zone in ombra.
+const SUN: f32 = 2.9;
+const SHADE: f32 = 0.27;
+
+fn part(data: &MeshData, material: Material, small: bool) -> Part {
+    let (min, max) = data.vertices.iter().fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(a, b), v| (a.min(v.pos), b.max(v.pos)));
+    Part { mesh: gfx::Mesh::new(data), material, min, max, small }
 }
 
 /// Manda alla scheda video quello che `bake` ha preparato.
 fn upload(b: Baked, text: String) -> World {
     gfx::release("textures/", &b.names);
     for (name, picture) in &b.images { gfx::keep(name, picture); }
-    let lightmap = gfx::upload_lightmap(LIGHTMAP_WIDTH, b.height, &b.lightmap);
+    let lightmap = gfx::upload_lightmap(b.width, b.height, &b.lightmap);
     let (mut parts, mut glass) = (vec![], vec![]);
     let mut skins = ["textures/vetro", "textures/cartongesso"].map(Material::load);
     for m in &mut skins { m.lightmap = lightmap; }
@@ -459,9 +501,14 @@ fn upload(b: Baked, text: String) -> World {
         if name.ends_with("controsoffitto") { (material.glow, material.tint) = (-3.2, vec4(1.7, 1.7, 1.65, 1.0)); } // pannelli chiari anche visti da sotto
         material.vary = !*prop && ["terra", "sabbia", "ghiaia", "erba", "neve", "ghiaccio", "roccia", "asfalto", "moquette", "segnaletica_gialla"].iter().any(|n| name.ends_with(n));
         if name.ends_with("/roccia") { material.tint = vec4(1.4, 1.4, 1.4, 1.0); }
-        if name.ends_with("vetro") { material.tint.w = 0.34; glass.push((gfx::Mesh::new(data), material)); continue; }
-        let (min, max) = data.vertices.iter().fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(a, b), v| (a.min(v.pos), b.max(v.pos)));
-        parts.push(Part { mesh: gfx::Mesh::new(data), material, min, max, small: *small });
+        if name.ends_with("vetro") { material.tint.w = 0.34; glass.push(part(data, material, false)); continue; }
+        parts.push(part(data, material, *small));
+    }
+    for (image, [blend, loose, cut, small], data) in &b.extra {
+        let Some(name) = b.names.get(*image) else { continue };
+        let material = Material { albedo: gfx::texture(&format!("{name}_a"), [170, 160, 145, 255]), rough: 0.86, metal: 0.0, cutoff: if *cut { 0.45 } else { 0.0 },
+            baked: *loose, lightmap, raw: b.raw, ..Material::plain(Vec4::ONE) };
+        if *blend { glass.push(part(data, material, false)) } else { parts.push(part(data, material, *small)) }
     }
     World { breakable: breakable(&b.panels, &b.faces), signature: walls::signature(&b.panels), faces: b.faces, skins, text, parts, glass, lightmap, light: b.light, sky: b.sky, fine: b.fine, volume: b.volume }
 }
@@ -609,7 +656,7 @@ pub fn draw(map: &[Brush], text: &str, eye: Vec3) {
 
 /// Vetri: da chiamare dopo attori e oggetti, che cosi' si vedono attraverso.
 pub fn draw_glass() {
-    WORLD.with(|w| if let Some(w) = w.borrow().as_ref().filter(|w| !w.glass.is_empty() || w.breakable[0].is_some()) { gfx::submit(w.glass.iter().map(|(a, b)| (a, b)).chain(w.breakable[0].as_ref().map(|m| (m, &w.skins[0]))), Mat4::IDENTITY, 1.0, true); });
+    WORLD.with(|w| if let Some(w) = w.borrow().as_ref().filter(|w| !w.glass.is_empty() || w.breakable[0].is_some()) { gfx::submit(w.glass.iter().filter(|p| gfx::visible(p.min, p.max)).map(|p| (&p.mesh, &p.material)).chain(w.breakable[0].as_ref().map(|m| (m, &w.skins[0]))), Mat4::IDENTITY, 1.0, true); });
 }
 
 /// Quanto sole arriva in un punto (0 ombra, 1 sole, valori intermedi sul confine): per attori, armi e

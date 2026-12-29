@@ -4,7 +4,7 @@ use crate::hitbox;
 use crate::walls::{self, Pierce, Walls};
 use crate::physics::{self, trace, Brush, Input, Player, TICK};
 use macroquad::math::{vec3, Vec3};
-use macroquad::rand::gen_range;
+use crate::chance::gen_range;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Mode { Practice, Deathmatch, HandicapRoulette, Siege, GunGame, Host }
@@ -124,22 +124,27 @@ pub fn look(yaw: f32, pitch: f32) -> Vec3 {
     vec3(yaw.cos() * pitch.cos(), pitch.sin(), yaw.sin() * pitch.cos())
 }
 
-/// (nome, ricarica, danno, proiettili, dispersione, velocità; 0 = istantaneo)
+/// (nome, ricarica, danno, proiettili, dispersione, velocità; 0 = istantaneo).
+/// Ogni arma ha un mestiere: fucili a pompa da vicino, automatiche da media distanza, cecchino da lontano, esplosivi un colpo in pieno.
+/// Senza armatura si va a terra in 0,3-0,8 secondi (vedi `quanto_ci_mette_ogni_arma`).
 pub const WEAPONS: [(&str, f32, i32, u32, f32, f32); 12] = [
-    ("Piccozza", 0.5, 30, 1, 0.0, 0.0),
-    ("Schioppo", 0.5, 4, 6, 0.04, 0.0),
-    ("Doppia canna", 0.7, 4, 14, 0.09, 0.0),
-    ("Sparachiodi", 0.1, 9, 1, 0.0, 0.0),
-    ("Perforatore", 0.1, 18, 1, 0.0, 1000.0),
+    ("Piccozza", 0.5, 55, 1, 0.0, 0.0),
+    ("Schioppo", 0.65, 10, 8, 0.05, 0.0),
+    ("Doppia canna", 1.0, 11, 14, 0.08, 0.0),
+    ("Sparachiodi", 0.1, 14, 1, 0.0, 0.0),
+    ("Perforatore", 0.1, 25, 1, 0.0, 1000.0),
     ("Lanciagranate", 0.6, 120, 1, 0.0, 600.0),
     ("Lanciarazzi", 0.8, 110, 1, 0.0, 1000.0),
-    ("Folgoratore", 0.12, 12, 1, 0.0, 0.0),
+    ("Folgoratore", 0.12, 17, 1, 0.0, 0.0),
     ("Ray-Gun", 0.0, 10, 1, 0.0, 0.0),
-    ("Fucile di precisione", 1.15, 50, 1, 0.0, 0.0),
-    ("MP5K", 0.085, 10, 1, 0.035, 0.0),
-    ("Carabina M4 CQB", 0.12, 14, 1, 0.014, 0.0),
+    ("Fucile di precisione", 1.0, 50, 1, 0.0, 0.0),
+    ("MP5K", 0.083, 20, 1, 0.034, 0.0),
+    ("Carabina M4 CQB", 0.125, 25, 1, 0.014, 0.0),
 ];
 pub const BOOST: usize = 12;
+/// Quanto vale un colpo alla testa e quanta parte del danno prende l'armatura.
+pub const HEADSHOT: f32 = 2.0;
+const ARMOR: f32 = 0.5;
 
 /// CQB, armi 9, 10 e 11: colpi per caricatore e secondi per cambiarlo (se e' vuoto serve anche armare).
 pub const MAGS: [i32; 3] = [5, 30, 30];
@@ -608,7 +613,7 @@ impl World {
         // Va controllato prima della spinta del colpo.
         let mut flags = if physics::airborne(self.actors[j].body.pos, &self.map) { AIRSHOT } else { 0 };
         flags |= self.cause;
-        if head { damage *= 1.5; }
+        if head { damage *= HEADSHOT; }
         let me = self.actors[j].id == owner;
         if me {
             damage *= 0.5;
@@ -635,7 +640,7 @@ impl World {
             a.last_hit_by = Some(owner);
             a.last_hit_timer = 6.0;
         }
-        let absorbed = ((damage * 0.66) as i32).min(a.armor);
+        let absorbed = ((damage * ARMOR) as i32).min(a.armor);
         a.armor -= absorbed;
         a.hp -= damage as i32 - absorbed;
         let (dead, on, pos) = (a.hp <= 0, a.id, at.unwrap_or(a.body.pos + a.body.part(30.0)));
@@ -685,7 +690,7 @@ impl World {
             a.ray_pulse -= pulse_interval;
             a.ammo[8] -= 1;
             a.shots_fired += 1;
-            let damage = (10.0 + ((a.ray_track - 0.2).max(0.0) / 0.2).floor() * 5.0).min(100.0);
+            let damage = (10.0 + ((a.ray_track - 0.2).max(0.0) / 0.2).floor() * 10.0).min(100.0);
             let impact = self.actors[j].body.pos + self.actors[j].body.part(30.0);
             self.hurt(j, owner, damage, Vec3::ZERO, Some(impact));
         }
@@ -798,11 +803,12 @@ impl World {
         }
     }
 
-    fn explode(&mut self, pos: Vec3, owner: u32, damage: f32) {
+    fn explode(&mut self, pos: Vec3, owner: u32, damage: f32, direct: Option<usize>) {
         self.shatter(pos, damage * 1.1, 160.0);
         for j in 0..self.actors.len() {
             let center = self.actors[j].body.pos + self.actors[j].body.part(28.0);
-            let points = damage - 0.5 * center.distance(pos);
+            // preso in pieno: danno intero, senza contare la distanza dal centro del corpo
+            let points = if direct == Some(j) { damage } else { damage - 0.5 * center.distance(pos) };
             if self.actors[j].hp > 0 && points > 0.0 && self.visible(pos, center) {
                 self.hurt(j, owner, points, (center - pos).normalize_or_zero(), None);
             }
@@ -850,7 +856,7 @@ impl World {
                 if s.kind == BOOST {
                     self.boost(s.pos, s.owner);
                 } else {
-                    self.explode(s.pos, s.owner, damage);
+                    self.explode(s.pos, s.owner, damage, hit);
                 }
                 continue;
             }
@@ -956,6 +962,7 @@ impl World {
             }
             if self.mode == Mode::GunGame { self.actors[i].weapon = gun_game_weapon(self.actors[i].frags, self.limit); }
             self.actors[i].body.tactical = self.tactical();
+            self.actors[i].body.hop = self.tactical() && self.siege.rules.bhop;
             self.actors[i].body.drag = if self.tactical() { gait(&self.actors[i], i == 0 && local.walk) } else { 0.0 };
             if self.actors[i].bot {
                 let mut input = self.think(i);
@@ -1350,6 +1357,45 @@ mod exact_kill_target_tests {
 mod sniper_tests {
     use super::*;
 
+    /// Secondi per mettere a terra chi e' senza armatura, sparando davvero: al corpo, alla testa e da lontano.
+    #[test]
+    fn quanto_ci_mette_ogni_arma() {
+        let time = |weapon: usize, meters: f32, head: bool, armor: i32| {
+            let mut total = 0.0;
+            for _ in 0..20 {
+                let mut w = World::new(Mode::Host);
+                w.map.clear();
+                (w.start, w.half) = (0.0, 1e6);
+                let id = w.add(false);
+                let j = w.actors.iter().position(|a| a.id == id).unwrap();
+                (w.actors[0].body.pos, w.actors[0].yaw, w.actors[0].weapon, w.actors[0].shield, w.actors[0].alt) = (Vec3::ZERO, 0.0, weapon, false, weapon >= 10);
+                w.actors[0].ammo = [999; 12];
+                let far = meters * 32.0;
+                let eye = w.actors[0].body.eye().y;
+                w.actors[0].pitch = ((if head { 51.0 } else { 34.0 }) - eye).atan2(far);
+                (w.actors[j].body.pos, w.actors[j].yaw, w.actors[j].armor, w.actors[j].shield) = (vec3(far, 0.0, 0.0), std::f32::consts::PI, armor, false);
+                let mut t = 0.0;
+                while w.actors[j].hp > 0 && t < 9.0 {
+                    if weapon == 8 { w.actors[0].cooldown = 1.0; w.ray_fire(0); } else if w.actors[0].cooldown <= 0.0 { w.shoot(0); }
+                    w.actors[0].cooldown -= TICK;
+                    w.fly();
+                    w.actors[0].body.vel = Vec3::ZERO;
+                    if w.actors[j].hp > 0 { t += TICK; }
+                }
+                total += t;
+            }
+            total / 20.0
+        };
+        // da vicino vince l'MP5K, da lontano la M4; la doppia canna basta un colpo solo a bruciapelo
+        assert!(time(10, 5.0, false, 0) < time(11, 5.0, false, 0) && time(11, 30.0, false, 0) < time(10, 30.0, false, 0));
+        assert!(time(2, 3.0, false, 0) < 0.3 && time(2, 15.0, false, 0) > 0.9 && time(1, 5.0, false, 0) < 0.9);
+        for w in 0..WEAPONS.len() {
+            if w != 9 && w != 5 { assert!(time(w, if w == 0 { 1.6 } else { 4.0 }, false, 0) < 0.85, "{}", WEAPONS[w].0); }
+            let near = if w == 0 { 1.6 } else { 5.0 };
+            println!("{:<22} corpo {:.2}  testa {:.2}  con armatura {:.2}  a 25 m {:.2}", WEAPONS[w].0, time(w, near, false, 0), time(w, near, true, 0), time(w, near, false, 100), if [0, 5, 7].contains(&w) { 0.0 } else { time(w, 25.0, false, 0) });
+        }
+    }
+
     #[test]
     fn cecchino_uccide_con_headshot_e_con_due_colpi_al_corpo() {
         let mut w = World::new(Mode::Host);
@@ -1433,7 +1479,7 @@ mod siege_mode_tests {
         assert_eq!(w.actors[0].weapon, 10);
         assert_eq!(WEAPONS[10].0, "MP5K");
         assert_eq!(WEAPONS[11].0, "Carabina M4 CQB");
-        assert_eq!(WEAPONS[7].2, 12, "il Folgoratore deve essere stato ridotto");
+        assert_eq!(WEAPONS[7].2, 17);
         assert_eq!(WEAPONS[8].2, 10, "la Ray-Gun deve partire da 10 danni");
         assert!(weapon_allowed(Mode::Siege, 9));
         assert!(weapon_allowed(Mode::Siege, 10));

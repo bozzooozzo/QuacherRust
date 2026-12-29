@@ -939,6 +939,12 @@ fn plan_of(text: &str) -> std::rc::Rc<Plan> {
     // I soffitti coprirebbero tutto.
     brushes.retain(|b| b.min.y < 64.0 || (b.max.x - b.min.x) * (b.max.z - b.min.z) < bounds.w * bounds.h * 0.04);
     brushes.sort_by(|a, b| a.max.y.total_cmp(&b.max.y));
+    let ground = crate::maps::parse(text).0.into_iter().find(|b| b.soup.is_some()).map(|b| private_plan(&b, &spawns));
+    if let Some((rects, bounds)) = ground {
+        let plan = std::rc::Rc::new(Plan { rects, spawns: spawns.iter().map(|s| vec2(s.x, s.z)).collect(), teams: crate::maps::teams(text), bounds });
+        PLANS.with(|c| c.borrow_mut().insert(text.to_string(), plan.clone()));
+        return plan;
+    }
     let rects = brushes.iter().filter_map(|b| {
         let (x0, x1) = (b.min.x.max(bounds.x), b.max.x.min(bounds.right()));
         let (z0, z1) = (b.min.z.max(bounds.y), b.max.z.min(bounds.bottom()));
@@ -947,6 +953,53 @@ fn plan_of(text: &str) -> std::rc::Rc<Plan> {
     let plan = std::rc::Rc::new(Plan { rects, spawns: spawns.iter().map(|s| vec2(s.x, s.z)).collect(), teams: crate::maps::teams(text), bounds });
     PLANS.with(|c| c.borrow_mut().insert(text.to_string(), plan.clone()));
     plan
+}
+
+/// Pianta di una mappa privata: le zone dove si cammina, partendo dagli spawn, colorate secondo la quota.
+fn private_plan(b: &crate::physics::Brush, spawns: &[Vec3]) -> (Vec<[f32; 5]>, Rect) {
+    let area = Rect::new(b.min.x, b.min.z, b.max.x - b.min.x, b.max.z - b.min.z);
+    let cell = (area.w.max(area.h) / 420.0).max(16.0);
+    let (nx, nz) = ((area.w / cell) as usize + 1, (area.h / cell) as usize + 1);
+    let map = std::slice::from_ref(b);
+    let size = vec3(15.0, 27.0, 15.0); // quanto chi cammina: valgono anche i blocchi invisibili
+    let center = |x: usize, z: usize, y: f32| vec3(area.x + (x as f32 + 0.5) * cell, y, area.y + (z as f32 + 0.5) * cell);
+    let mut floor = vec![f32::NAN; nx * nz];
+    let mut open: std::collections::VecDeque<(usize, usize)> = Default::default();
+    for s in spawns {
+        let (x, z) = (((s.x - area.x) / cell) as usize, ((s.z - area.y) / cell) as usize);
+        if x < nx && z < nz && floor[z * nx + x].is_nan() { floor[z * nx + x] = s.y; open.push_back((x, z)); }
+    }
+    while let Some((x, z)) = open.pop_front() {
+        let foot = floor[z * nx + x];
+        for (i, j) in [(x.wrapping_sub(1), z), (x + 1, z), (x, z.wrapping_sub(1)), (x, z + 1)] {
+            if i >= nx || j >= nz || !floor[j * nx + i].is_nan() { continue; }
+            // camminando, o saltando sopra un gradone
+            let Some(y) = [18.0, 45.0].map(|up| foot + up + 28.0).into_iter().find(|y| {
+                crate::physics::trace(center(x, z, foot + 28.5), center(x, z, *y), size, map).0 >= 1.0 && crate::physics::trace(center(x, z, *y), center(i, j, *y), size, map).0 >= 1.0
+            }) else { continue };
+            let to = center(i, j, y);
+            let f = crate::physics::trace(to, to - Vec3::Y * 500.0, size, map).0;
+            if f >= 1.0 { continue; }
+            floor[j * nx + i] = y - 500.0 * f - 27.0;
+            open.push_back((i, j));
+        }
+    }
+    let (low, high) = floor.iter().filter(|v| !v.is_nan()).fold((f32::MAX, f32::MIN), |(a, b), v| (a.min(*v), b.max(*v)));
+    let rows: Vec<Vec<f32>> = floor.chunks(nx).map(|r| r.iter().map(|v| if v.is_nan() { -1.0 } else { ((v - low) / (high - low).max(1.0) * 12.0).round() / 12.0 }).collect()).collect();
+    let (mut rects, mut lo, mut hi) = (vec![], Vec2::INFINITY, Vec2::NEG_INFINITY);
+    for (z, row) in rows.iter().enumerate() {
+        let mut x = 0;
+        while x < nx {
+            let n = row[x..].iter().take_while(|v| **v == row[x]).count();
+            if row[x] >= 0.0 {
+                let r = [area.x + x as f32 * cell, area.y + z as f32 * cell, n as f32 * cell, cell, row[x].max(0.02)];
+                (lo, hi) = (lo.min(vec2(r[0], r[1])), hi.max(vec2(r[0] + r[2], r[1] + r[3])));
+                rects.push(r);
+            }
+            x += n;
+        }
+    }
+    (rects, if lo.x < hi.x { Rect::new(lo.x - 48.0, lo.y - 48.0, hi.x - lo.x + 96.0, hi.y - lo.y + 96.0) } else { Rect::new(-512.0, -512.0, 1024.0, 1024.0) })
 }
 
 /// Dove cade un punto della mappa nella pianta disegnata dentro `r`.
@@ -1050,7 +1103,8 @@ impl Browser {
     }
 }
 
-pub const CATEGORIES: [&str; 5] = ["Arena", "Competitiva", "Surf", "Sandbox", "CQB"];
+const CATEGORIES: [&str; 5] = ["Arena", "Competitiva", "Surf", "Sandbox", "CQB"];
+pub fn categories(cqb: bool) -> &'static [&'static str] { if cqb { &["CQB"] } else { &CATEGORIES } }
 
 /// Preparazione della partita: mappa e regole.
 pub struct Setup { pub level: usize, pub limit: i32, pub minutes: i32, pub bots: usize, pub cqb: bool, pub squad_bots: usize, pub rules: crate::bomb::Rules, pub maps: Browser }
@@ -1068,7 +1122,7 @@ impl Setup {
             Mode::Practice => "Pratica", Mode::Host => "Nuova stanza", Mode::Deathmatch => "Deathmatch",
             Mode::HandicapRoulette => "Handicap Roulette", Mode::GunGame => "Corsa alle armi", Mode::Siege => "CQB",
         });
-        let play = self.maps.show(if mode == Mode::Siege || mode == Mode::Host && self.cqb { &["CQB"] } else { &CATEGORIES });
+        let play = self.maps.show(categories(mode == Mode::Siege || mode == Mode::Host && self.cqb));
         let (a, u) = (area(), u());
         if mode != Mode::Practice {
             let mut rows = Rows::new(a.x + 800.0 * u, a.y + 116.0 * u, a.right() - a.x - 800.0 * u);
@@ -1085,6 +1139,7 @@ impl Setup {
                 let s = self.rules.seconds;
                 self.rules.seconds = (s as i32 + rows.choice("Durata del round", &format!("{}:{:02}", s / 60, s % 60)) * 15).clamp(60, 300) as u32;
                 rows.check("Spareggio", &mut self.rules.overtime);
+                rows.check("Bunnyhop", &mut self.rules.bhop);
             } else {
             let step = if self.limit >= 50 { 10 } else if self.limit >= 10 { 5 } else { 1 };
             self.limit = (self.limit + rows.choice("Kill", &self.limit.to_string()) * step).clamp(1, 200);

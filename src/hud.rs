@@ -469,7 +469,7 @@ pub fn vote(maps: &mut ui::Browser, cqb: bool, sent: bool) -> (Option<usize>, Le
     ui::heading("Prossima mappa");
     let (a, u) = (area(), u());
     let before = maps.chosen;
-    let play = maps.show(if cqb { &["CQB"] } else { &ui::CATEGORIES });
+    let play = maps.show(ui::categories(cqb));
     let leave = exits();
     if sent {
         maps.chosen = before;

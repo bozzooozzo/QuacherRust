@@ -4,7 +4,7 @@ use crate::grenades::{DECOY, FIRE};
 use crate::nav::{Ask, Go, Nav, Planner, Slot, Walk, JUMP, STEP};
 use crate::physics::{trace, Input, TICK};
 use macroquad::math::{vec3, Vec3};
-use macroquad::rand::gen_range;
+use crate::chance::gen_range;
 use std::sync::Arc;
 
 /// Punti esplorati per tick, in tutto e per tutti i bot.
@@ -33,7 +33,7 @@ pub struct Brain {
     /// Secondi prima di poter cambiare idea o richiedere un percorso.
     wait: f32,
     /// Ultima posizione nota di un avversario e quanti secondi fa.
-    last: Option<(Vec3, f32)>,
+    pub last: Option<(Vec3, f32)>,
     side: f32,
     side_time: f32,
     /// Sguardo di lato a un'apertura: direzione e secondi rimasti.
@@ -261,7 +261,7 @@ impl World {
 
     /// Decide la prossima meta e chiede il percorso.
     fn choose_errand(&mut self, i: usize, nav: &Nav, target: Option<Vec3>, handicap: usize) {
-        let phase = if self.mode == Mode::Siege { self.round_phase() } else { 0 };
+        let phase = if self.mode == Mode::Siege { self.round_phase() + self.called(i).map_or(0, |s| (s as u32 + 1) << 24) } else { 0 };
         {
             let b = &mut self.actors[i].brain;
             if b.phase != phase {
@@ -485,7 +485,7 @@ mod tests {
     /// Partite CQB di soli bot: (round, vittorie di chi attacca, bombe innescate, disinnescate, esplose, fuori tempo, finestre ferme di chi porta la bomba).
     fn rounds(text: &str, seed: u64, level: usize, bots: usize) -> [u32; 7] {
         use crate::bomb::{Bomb, Reason};
-        macroquad::rand::srand(seed);
+        crate::chance::srand(seed);
         let mut w = World::new(Mode::Siege);
         w.level = level;
         w.actors[0].bot = true;
@@ -536,9 +536,33 @@ mod tests {
         if games >= 8 { assert!(all[1] * 10 > all[0] * 3 && all[1] * 10 < all[0] * 7, "attacco e difesa sbilanciati: {} su {}", all[1], all[0]); }
     }
 
+    /// Con QUACHER_PRIVATE=<cartella>: griglia, tempi e round sulle mappe convertite.
+    #[test]
+    #[ignore]
+    fn i_bot_giocano_le_mappe_private() {
+        for stem in crate::privata::stems() {
+            let text = crate::maps::load(&stem).unwrap();
+            let clock = std::time::Instant::now();
+            let (map, spawns, pads) = crate::maps::parse(&text);
+            let read = clock.elapsed();
+            let nav = crate::nav::Nav::build(&map, &pads, &spawns, &[]);
+            let teams = crate::maps::teams(&text);
+            let home = |p: &Vec3| nav.nearest(*p).is_some_and(|n| nav.in_main(n));
+            println!("{stem}: lettura {read:?}, griglia {:?}, {} punti, {} luoghi; spawn collegati {}/{}, T {}/{}, D {}/{}, siti {:?}", clock.elapsed() - read, nav.len(), nav.spots.len(), spawns.iter().filter(|p| home(p)).count(), spawns.len(),
+                teams.attack.iter().filter(|p| home(p)).count(), teams.attack.len(), teams.defend.iter().filter(|p| home(p)).count(), teams.defend.len(), teams.sites.iter().map(|s| home(&((s.0 + s.1) * 0.5))).collect::<Vec<_>>());
+            let clock = std::time::Instant::now();
+            let mut r = [0; 7];
+            for g in 0..std::env::var("PARTITE").ok().and_then(|v| v.parse().ok()).unwrap_or(1) { let x = rounds(&text, 40 + g, 2, 10); for k in 0..7 { r[k] += x[k]; } }
+            println!("round {}, vinti attaccando {}, innescate {}, disinnescate {}, esplose {}, a tempo {}, portatore fermo {} in {:?}", r[0], r[1], r[2], r[3], r[4], r[5], r[6], clock.elapsed());
+            let clock = std::time::Instant::now();
+            let r = play(&text, Mode::Deathmatch, 3, 60.0);
+            println!("deathmatch: uccisioni {} vuoto {} fermi {}/{} in {:?}", r.kills, r.falls, r.still, r.windows, clock.elapsed());
+        }
+    }
+
     #[test]
     fn i_bot_si_muovono_e_combattono() {
-        macroquad::rand::srand(7);
+        crate::chance::srand(7);
         for (name, text) in crate::maps::all().iter().filter(|m| m.0.starts_with("Bazar") || m.0.starts_with("Uffici") || m.0.starts_with("Isole")) {
             let r = play(text, Mode::Deathmatch, 3, 60.0);
             println!("{name}: uccisioni {} vuoto {} fermi {}/{}", r.kills, r.falls, r.still, r.windows);
@@ -565,7 +589,7 @@ mod tests {
 
     #[test]
     fn in_pratica_spuntano_dai_nascondigli() {
-        macroquad::rand::srand(3);
+        crate::chance::srand(3);
         for (name, text) in crate::maps::all().iter().filter(|m| crate::maps::category(&m.0) != "Surf" && !m.0.contains("vuoto")) {
             let mut w = World::new(Mode::Practice);
             w.load(text);

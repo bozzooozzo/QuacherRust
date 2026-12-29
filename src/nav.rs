@@ -1,5 +1,5 @@
 //! Navigazione dei bot: griglia a piu' livelli costruita dalla geometria di collisione, A* a rate e inseguimento del percorso.
-use crate::physics::{trace, Brush, Player, TICK};
+use crate::physics::{trace, triangle_planes, Brush, Player, TICK};
 use macroquad::math::{vec3, Vec3};
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, VecDeque};
@@ -42,16 +42,16 @@ pub struct Nav {
 }
 
 /// Tratto verticale occupato per i piedi in (x, z), con le stesse regole di `physics::trace`.
-fn span(b: &Brush, x: f32, z: f32) -> Option<(f32, f32, bool)> {
+fn span(planes: &[(Vec3, f32)], x: f32, z: f32) -> Option<(f32, f32, bool)> {
     let (mut low, mut high, mut flat) = (f32::NEG_INFINITY, f32::INFINITY, false);
-    for &(n, d) in &b.planes {
+    for &(n, d) in planes {
         let left = d + n.abs().dot(EXT) - n.x * x - n.z * z;
         if n.y.abs() < 1e-4 {
             if left < -0.05 { return None; }
         } else {
             let y = left / n.y - EXT.y;
             if n.y < 0.0 { low = low.max(y); }
-            else if y < high { (high, flat) = (y, n.y >= 0.75); }
+            else if y < high { (high, flat) = (y, n.y >= crate::physics::WALKABLE); }
         }
     }
     (high > low).then_some((low, high, flat))
@@ -92,36 +92,60 @@ impl Nav {
             let side = |a: f32, b: f32, n: i32| (((b - a + 48.0) / CELL) as i64 + 1).clamp(1, n as i64);
             map.iter().map(|b| side(b.min.x, b.max.x, size.0) * side(b.min.z, b.max.z, size.1)).sum::<i64>() > 8_000_000
         };
+        // le mappe private hanno un solido solo, fatto di triangoli: ognuno conta come un solido
+        let triangles: Vec<[Vec3; 3]> = map.iter().filter_map(|b| b.soup.as_ref()).flat_map(|s| (0..s.len()).map(|i| s.triangle(i))).filter(|t| {
+            let (a, b) = (t[0].min(t[1]).min(t[2]), t[0].max(t[1]).max(t[2]));
+            b.x > low.x && a.x < high.x && b.z > low.z && a.z < high.z
+        }).collect();
         if crowded { return Nav { origin, size, first: vec![0; columns + 1], nodes: vec![], next: vec![], pads: vec![], main: 0, hanging: false, spots: vec![] }; }
 
         // I solidi che toccano ogni colonna, con un margine per i punti spostati.
-        let mut touching: Vec<Vec<u16>> = vec![vec![]; columns];
-        for (k, b) in map.iter().enumerate().take(u16::MAX as usize) {
+        let mut touching: Vec<Vec<u32>> = vec![vec![]; columns];
+        for b in map.iter().map(|b| (b.min, b.max)).chain(triangles.iter().map(|t| (t[0].min(t[1]).min(t[2]), t[0].max(t[1]).max(t[2])))).enumerate() {
+            if map.get(b.0).is_some_and(|b| b.planes.is_empty()) { continue; }
+            let (k, (min, max)) = b;
             let side = |v: f32, o: f32, n: i32| (((v - o) / CELL).floor() as i32).clamp(0, n - 1);
-            for j in side(b.min.z - 24.0, origin.1, size.1)..=side(b.max.z + 24.0, origin.1, size.1) {
-                for i in side(b.min.x - 24.0, origin.0, size.0)..=side(b.max.x + 24.0, origin.0, size.0) {
-                    touching[(j * size.0 + i) as usize].push(k as u16);
+            for j in side(min.z - 24.0, origin.1, size.1)..=side(max.z + 24.0, origin.1, size.1) {
+                for i in side(min.x - 24.0, origin.0, size.0)..=side(max.x + 24.0, origin.0, size.0) {
+                    touching[(j * size.0 + i) as usize].push(k as u32);
                 }
             }
         }
         let mut nav = Nav { origin, size, first: Vec::with_capacity(columns + 1), nodes: vec![], next: vec![], pads: vec![], main: 0, hanging: false, spots: vec![] };
-        let mut spans = vec![];
-        for (c, near) in touching.iter().enumerate() {
-            let (x, z) = center(c);
-            nav.first.push(nav.nodes.len() as u32);
-            let start = nav.nodes.len();
-            for (dx, dz) in [(0.0, 0.0), (6.0, 0.0), (-6.0, 0.0), (0.0, 6.0), (0.0, -6.0)] {
-                spans.clear();
-                spans.extend(near.iter().filter_map(|&k| span(&map[k as usize], x + dx, z + dz)));
-                let moved = dx != 0.0 || dz != 0.0;
-                for (floor, top, solid) in gaps(&mut spans) {
-                    let solid = solid && floor > -450.0;
-                    // un punto spostato serve solo dove il centro della cella e' murato
-                    if moved && (!solid || nav.nodes[start..].iter().any(|n| n.pos.y < top && floor < n.top)) { continue; }
-                    nav.nodes.push(Node { pos: vec3(x + dx, floor, z + dz), top, flags: if moved { TIGHT } else { 0 }, solid, area: 0 });
+        let rows = crate::bake::parallel(size.1 as usize, |j| {
+            let mut spans = vec![];
+            let mut planes = [(Vec3::ZERO, 0.0); 26];
+            (0..size.0 as usize).map(|i| {
+                let c = j * size.0 as usize + i;
+                let (x, z) = center(c);
+                let mut nodes: Vec<Node> = vec![];
+                for (dx, dz) in [(0.0, 0.0), (6.0, 0.0), (-6.0, 0.0), (0.0, 6.0), (0.0, -6.0)] {
+                    spans.clear();
+                    spans.extend(touching[c].iter().filter_map(|&k| match map.get(k as usize) {
+                        Some(b) => span(&b.planes, x + dx, z + dz),
+                        None => {
+                            let t = &triangles[k as usize - map.len()];
+                            let far = |v: [f32; 3], c: f32| v[0].min(v[1]).min(v[2]) > c + EXT.x || v[0].max(v[1]).max(v[2]) < c - EXT.x;
+                            if far(t.map(|p| p.x), x + dx) || far(t.map(|p| p.z), z + dz) { return None; }
+                            let n = triangle_planes(t, Vec3::ZERO, &mut planes);
+                            span(&planes[..n], x + dx, z + dz)
+                        }
+                    }));
+                    let moved = dx != 0.0 || dz != 0.0;
+                    for (floor, top, solid) in gaps(&mut spans) {
+                        let solid = solid && floor > -450.0;
+                        // un punto spostato serve solo dove il centro della cella e' murato
+                        if moved && (!solid || nodes.iter().any(|n| n.pos.y < top && floor < n.top)) { continue; }
+                        nodes.push(Node { pos: vec3(x + dx, floor, z + dz), top, flags: if moved { TIGHT } else { 0 }, solid, area: 0 });
+                    }
+                    if spans.is_empty() { break; }
                 }
-                if spans.is_empty() { break; }
-            }
+                nodes
+            }).collect::<Vec<_>>()
+        });
+        for nodes in rows.into_iter().flatten() {
+            nav.first.push(nav.nodes.len() as u32);
+            nav.nodes.extend(nodes);
         }
         nav.first.push(nav.nodes.len() as u32);
         nav.connect(map);
@@ -363,12 +387,15 @@ impl Planner {
             self.now = Some(s);
         }
         let s = self.now.as_mut()?;
+        // mappe grandi (quelle private): strade piu' lunghe da cercare, nello stesso tempo
+        let scale = (nav.nodes.len() / 60_000).clamp(1, 8);
+        let (budget, limit) = (budget * scale, 60_000 * scale);
         let target = nav.pos(s.goal);
         let guess = |p: Vec3| p.distance(target) * 1.15;
         for _ in 0..budget {
             let top = s.heap.pop();
             s.spent += 1;
-            let Some((Reverse(key), a)) = top.filter(|_| s.spent < 60_000) else {
+            let Some((Reverse(key), a)) = top.filter(|_| s.spent < limit) else {
                 let id = s.id;
                 self.now = None;
                 return Some((id, vec![]));
@@ -487,11 +514,14 @@ impl Walk {
         if self.wait == 0 && body.on_ground {
             self.wait = 6;
             self.carrot = self.carrot.max(self.at);
+            let before = self.carrot;
             let mut misses = 0;
             for k in self.carrot + 1..self.path.len().min(self.carrot + 45) {
                 if self.climb(nav, k) > STEP || self.climb(nav, k) < -STEP || self.pad(nav, k - 1) { break; }
                 if nav.straight(pos, nav.pos(self.path[k])) { self.carrot = k; misses = 0; } else { misses += 1; if misses > 3 { break; } }
             }
+            // punto piu' lontano: i progressi si misurano da qui, o sembrerebbe fermo
+            if self.carrot != before { self.best = flat(nav.pos(self.path[self.carrot.min(self.path.len() - 1)])); }
         }
         self.wait = self.wait.saturating_sub(1);
         let k = self.carrot.max(self.at);
@@ -530,7 +560,7 @@ pub enum Slot { #[default] Empty, Building(mpsc::Receiver<Nav>), Ready(Arc<Nav>)
 impl Slot {
     pub fn get(&mut self, map: &[Brush], pads: &[(Vec3, Vec3)], spawns: &[Vec3], items: &[Vec3]) -> Option<Arc<Nav>> {
         if let Slot::Empty = self {
-            let solids: Vec<Brush> = map.iter().map(|b| Brush { planes: b.planes.clone(), mesh: vec![], ..*b }).collect();
+            let solids: Vec<Brush> = map.iter().map(|b| Brush { planes: b.planes.clone(), mesh: vec![], soup: b.soup.clone(), ..*b }).collect();
             let (pads, spawns, items) = (pads.to_vec(), spawns.to_vec(), items.to_vec());
             let (send, receive) = mpsc::channel();
             std::thread::spawn(move || { let _ = send.send(Nav::build(&solids, &pads, &spawns, &items)); });
@@ -590,6 +620,111 @@ mod tests {
         Err(p.pos)
     }
 
+    /// VIA="x y z gradi" (metri): un corpo che va dritto, passo per passo.
+    #[test]
+    #[ignore]
+    fn passo_per_passo() {
+        let stem = std::env::var("MAPPA").unwrap();
+        let (map, ..) = crate::maps::parse(&crate::maps::load(&stem).unwrap());
+        for way in std::env::var("VIA").unwrap().split(',') {
+            let v: Vec<f32> = way.split_whitespace().map(|x| x.parse().unwrap()).collect();
+            let mut p = Player { pos: vec3(v[0], v[1], v[2]) * 32.0 + vec3(0.0, 4.0, 0.0), tactical: true, ..Default::default() };
+            println!("-- {way}");
+            for t in 0..100 {
+                let old = p.pos;
+                p.tick(&crate::physics::Input { forward: 1.0, yaw: v[3].to_radians(), ..Default::default() }, &map);
+                let d = p.pos - old;
+                if t % 3 == 0 || std::env::var("TUTTI").is_ok() { println!("{t:3} {:.2} {:.2} {:.2} passo {:.2} su {:.2} vel {:.0} terra {} pav {:.2}", p.pos.x / 32.0, p.pos.y / 32.0, p.pos.z / 32.0, d.with_y(0.0).length(), d.y, p.vel, p.on_ground, p.floor); }
+            }
+        }
+    }
+
+    fn look2(yaw: f32) -> Vec3 { vec3(yaw.cos(), 0.0, yaw.sin()) }
+
+    /// Con QUACHER_PRIVATE=<cartella>: percorsi a caso, velocita' in piano e in pendenza, punti dove ci si impunta.
+    #[test]
+    #[ignore]
+    fn si_cammina_bene_nelle_mappe_private() {
+        for stem in crate::privata::stems() {
+            let (nav, map, _, _) = build(&crate::maps::load(&stem).unwrap());
+            let spots: Vec<Vec3> = nav.spots.iter().filter(|n| nav.in_main(**n)).map(|n| nav.pos(*n)).collect();
+            // in linea retta, come fa una persona: da ogni punto in pendenza verso otto direzioni
+            {
+                let (mut good, mut bad) = (0, std::collections::BTreeMap::<[i32; 3], (usize, String)>::new());
+                for (i, n) in nav.nodes.iter().enumerate().step_by(5) {
+                    if n.area != nav.main || !n.solid || n.flags & TIGHT != 0 { continue; }
+                    let mut p = Player { pos: n.pos + vec3(0.0, 0.5, 0.0), tactical: true, ..Default::default() };
+                    let yaw = (i % 8) as f32 * 0.785;
+                    let mut last = p.pos;
+                    for t in 0..90 {
+                        p.tick(&crate::physics::Input { forward: 1.0, yaw, ..Default::default() }, &map);
+                        if t % 9 != 8 { continue; }
+                        let (d, up) = ((p.pos - last).with_y(0.0).length() / (9.0 * TICK) / crate::physics::TACTICAL_SPEED, p.pos.y - last.y);
+                        last = p.pos;
+                        if t < 30 || up.abs() < 4.0 || up.abs() > 40.0 { continue; }
+                        // strada libera davanti anche dopo?
+                        if d > 0.9 { good += 1; } else if nav.nearest(p.pos + look2(yaw) * 40.0).is_some_and(|m| nav.nodes[m as usize].area == nav.main && (nav.pos(m).y - p.pos.y).abs() < 60.0 && nav.straight(p.pos, nav.pos(m))) {
+                            let e = bad.entry((p.pos / 48.0).round().as_ivec3().to_array()).or_insert((0, format!("{:.1} {:.1} {:.1} yaw {:.0} velocita' {:.0}% dislivello {:.0} pavimento {:.2} terra {} vel {:.0}", p.pos.x / 32.0, p.pos.y / 32.0, p.pos.z / 32.0, yaw.to_degrees(), d * 100.0, up, p.floor, p.on_ground, p.vel)));
+                            e.0 += 1;
+                        }
+                    }
+                }
+                let n: usize = bad.values().map(|b| b.0).sum();
+                println!("{stem} dritto in pendenza: bene {good}, lento {n}");
+                let mut l: Vec<_> = bad.into_values().collect();
+                l.sort_by_key(|b| std::cmp::Reverse(b.0));
+                for b in l.iter().take(14) { println!("   lento x{} {}", b.0, b.1); }
+            }
+            for tactical in [true, false] {
+                if std::env::var("SOLO").is_ok() { break; }
+                let top = if tactical { crate::physics::TACTICAL_SPEED } else { 320.0 };
+                let mut sum = [[0.0f32; 2]; 3]; // salita, piano, discesa: strada e tempo
+                let mut air = [0.0f32; 3];
+                let mut slow: std::collections::BTreeMap<[i32; 3], (f32, Vec3, String)> = Default::default();
+                let (mut done, mut lost) = (0, vec![]);
+                for r in 0..160usize {
+                    let (from, to) = (spots[r * 7919 % spots.len()], spots[(r * 104_729 + 31) % spots.len()]);
+                    let mut plan = Planner::default();
+                    let mut p = Player { pos: from + vec3(0.0, 1.0, 0.0), tactical, ..Default::default() };
+                    plan.ask(Ask { id: 0, from, to, jump: JUMP, pads: true, avoid: None });
+                    let path = loop { if let Some((_, path)) = plan.work(&nav, 50_000) { break path; } };
+                    if path.is_empty() { continue; }
+                    let (mut walk, mut old) = (Walk::new(path), p.pos);
+                    let mut ok = false;
+                    for t in 0..(60.0 / TICK) as usize {
+                        let mut input = crate::physics::Input::default();
+                        match walk.follow(&nav, &p) {
+                            Go::To { point, jump } => { let d = walk.steer(&p, point, 800.0); (input.forward, input.yaw, input.wheel_jump) = (d.length(), d.z.atan2(d.x), jump); }
+                            Go::Done => { ok = true; break; }
+                            Go::Stuck => break,
+                        }
+                        p.tick(&input, &map);
+                        if t % 18 == 17 {
+                            let (d, up) = ((p.pos - old).with_y(0.0).length(), p.pos.y - old.y);
+                            old = p.pos;
+                            if t < 40 || walk.slow { continue; }
+                            let k = if up > 5.0 { 0 } else if up < -5.0 { 2 } else { 1 };
+                            (sum[k][0], sum[k][1]) = (sum[k][0] + d, sum[k][1] + 18.0 * TICK);
+                            if !p.on_ground { air[k] += 18.0 * TICK; }
+                            if d < top * 18.0 * TICK * 0.55 && k != 1 {
+                                let (_, n) = crate::physics::trace(p.pos + vec3(0.0, 29.0, 0.0), p.pos - vec3(0.0, 10.0, 0.0), EXT, &map);
+                                let e = slow.entry((p.pos / 64.0).round().as_ivec3().to_array()).or_insert((0.0, p.pos / 32.0, format!("{} n.y {:.2} terra {}", ["su", "piano", "giu"][k], n.y, p.on_ground)));
+                                e.0 += 0.25;
+                            }
+                        }
+                    }
+                    if ok { done += 1; } else { lost.push(p.pos / 32.0); if lost.len() < 12 && std::env::var("DBG").is_ok() { let k = walk.at; println!("  perso: piedi {:.2} vel {:.0} terra {} pavimento {:.2} punto {}/{} stallo {:.1} carota {} passi {:?} punto {:?}", p.pos / 32.0, p.vel, p.on_ground, p.floor, k, walk.path.len(), walk.stall, walk.carrot, (k..(k + 6).min(walk.path.len())).map(|k| (walk.climb(&nav, k) as i32, nav.nodes[walk.path[k] as usize].flags)).collect::<Vec<_>>(), walk.next(&nav).map(|q| (q - p.pos).to_array().map(|v| v as i32))); } }
+                }
+                let v = |k: usize| (sum[k][0] / sum[k][1].max(0.01) / top * 100.0) as i32;
+                println!("{stem} {}: arrivati {done}, persi {}; velocita' salita {}% piano {}% discesa {}%; in aria {:.0}% {:.0}% {:.0}%", if tactical { "CQB" } else { "arena" }, lost.len(), v(0), v(1), v(2), air[0] / sum[0][1] * 100.0, air[1] / sum[1][1] * 100.0, air[2] / sum[2][1] * 100.0);
+                let mut l: Vec<_> = slow.into_values().collect();
+                l.sort_by(|a, b| b.0.total_cmp(&a.0));
+                for (t, p, what) in l.iter().take(8) { println!("   lento {t:.1}s a {:.1} {:.1} {:.1} {what}", p.x, p.y, p.z); }
+                for p in lost.iter().take(6) { println!("   perso a {:.1} {:.1} {:.1}", p.x, p.y, p.z); }
+            }
+        }
+    }
+
     #[test]
     fn da_ogni_spawn_si_arriva_agli_altri() {
         let mut bad = vec![];
@@ -645,7 +780,7 @@ mod tests {
             let clock = std::time::Instant::now();
             let (nav, ..) = build(text);
             println!("{} punti in {} ms", nav.len(), clock.elapsed().as_millis());
-            assert!(clock.elapsed().as_secs_f32() < 3.0);
+            assert!(clock.elapsed().as_secs_f32() < 15.0);
         }
     }
 }

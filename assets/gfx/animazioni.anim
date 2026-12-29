@@ -1,0 +1,17 @@
+# Animazioni di Quacher: si modificano con l'editor (editor.bat).
+clip frammentazione/fermo sostituisce
+k arma 0 0 0 0 0 0 0 0
+k arma 0.723 0.15 -1.15 0 -15.6 0.6 0 0
+k arma 0.789 6.078 3.669 0 -72.704 3.509 0.011 1
+k arma 0.908 19.187 12.876 0 -75.603 6.424 0.77 1
+k arma 0.989 8.165 22.311 0 -77.674 -38.087 1.48 1
+clip m4/corsa sostituisce
+k arma 0 1.1 0 0 0 0 1.146 0
+k arma 0.148 0.55 -0.779 0 0 0 0.573 0
+k arma 0.301 -0.229 -0.366 0 0 0 -0.238 0
+k arma 0.454 -1.046 -0.529 0 0 0 -1.09 0
+k arma 0.6 -1.076 -0.366 0 0 0 -1.121 0
+k arma 0.748 -0.34 -0.529 0 0 0 -0.354 0
+k arma 0.904 0.229 -0.366 0 0 0 0.238 0
+k arma 0.944 1.046 -0.529 0 0 0 1.09 0
+k arma 1 1.1 0 0 0 0 1.146 0

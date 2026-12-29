@@ -327,14 +327,14 @@ impl Walls {
 // ------------------------------------------------------------ colpi attraverso i muri
 
 /// Quanto un materiale frena un colpo, per unita' di spessore (32 unita' = 1 m).
-fn hardness(b: &Brush) -> f32 {
-    match b.material {
+fn hardness(b: &Brush) -> f32 { if b.material == 0 && b.hidden { 1.6 } else { hardness_of(b.material) } } // 1.6: arredi
+fn hardness_of(material: usize) -> f32 {
+    match material {
         GLASS => 0.05,
         SOFT | 31 | 33 => 0.8,               // cartongesso, moquette, controsoffitto
         14 | 15 | 26 | 35 => 1.3,            // legno, casse, siepi
         3..=6 => 2.4,                        // intonaco
         16..=21 => 4.0,                      // lamiere e acciaio
-        0 if b.hidden => 1.6,                // arredi
         _ => 5.0,                            // cemento, mattoni, pietra, terra
     }
 }
@@ -354,6 +354,19 @@ pub fn pierce(map: &[Brush], from: Vec3, to: Vec3, power: f32) -> Vec<Pierce> {
         let Some((f, normal, index)) = trace_hit(at, to, map) else { break };
         let entry = at.lerp(to, f);
         let b = &map[index];
+        if let Some(s) = &b.soup {
+            // Triangoli: il muro finisce alla prima faccia vista da dietro; se la prossima si vede davanti, era una lastra sottile.
+            let reach = 64.0;
+            let depth = match trace_hit(entry + dir * 0.3, entry + dir * reach, map) { Some((f, n, _)) if n.dot(dir) < 0.0 => Some(f * reach + 0.3), _ => None };
+            let cost = depth.unwrap_or(0.0) * hardness_of(s.material(entry));
+            let Some(depth) = depth.filter(|_| power > 0.0 && cost < force) else { out.push(Pierce { entry, normal, exit: None, index, left: 0.0 }); break };
+            force -= cost;
+            let exit = entry + dir * (depth + 0.1);
+            out.push(Pierce { entry, normal, exit: Some(exit), index, left: force / power });
+            if (to - exit).dot(dir) <= 0.0 { break; }
+            at = exit;
+            continue;
+        }
         // spessore lungo il colpo: dove la retta esce da tutti i piani del solido
         let depth = b.planes.iter().filter(|(n, _)| n.dot(dir) > 1e-4).map(|(n, d)| (d - n.dot(entry)) / n.dot(dir)).fold(f32::INFINITY, f32::min).max(0.0);
         let cost = depth * hardness(b);

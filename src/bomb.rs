@@ -4,7 +4,7 @@ use crate::game::{Actor, Mode, World, BLASTED};
 use crate::nav::Nav;
 use crate::physics::{airborne, trace, TICK};
 use macroquad::math::{vec3, Vec3};
-use macroquad::rand::gen_range;
+use crate::chance::gen_range;
 
 pub const PLANT: f32 = 3.2;
 pub const DEFUSE: f32 = 5.0;
@@ -42,8 +42,8 @@ pub enum Bomb { #[default] None, Carried(u32), Dropped, Planted, Exploded, Defus
 pub enum Reason { #[default] Kills, Time, Blast, Defused }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub struct Rules { pub rounds: u32, pub overtime: bool, pub seconds: u32 }
-impl Default for Rules { fn default() -> Self { Rules { rounds: 10, overtime: true, seconds: 120 } } }
+pub struct Rules { pub rounds: u32, pub overtime: bool, pub seconds: u32, /** Si puo' saltare a ripetizione guadagnando velocita' (bunnyhop). */ pub bhop: bool }
+impl Default for Rules { fn default() -> Self { Rules { rounds: 10, overtime: true, seconds: 120, bhop: true } } }
 
 impl Rules {
     /// Squadra (0 o 1) che attacca nel round `r`, da 1: meta' partita per uno, poi a turno negli spareggi.
@@ -337,6 +337,24 @@ impl World {
     /// Cambia quando cambia la situazione: i bot rivedono i loro piani.
     pub fn round_phase(&self) -> u32 { self.siege.round * 8 + match self.siege.bomb { Bomb::None => 0, Bomb::Carried(_) => 1, Bomb::Dropped => 2, Bomb::Planted => 3, _ => 4 } }
 
+    /// Siti lontani: quando un compagno vede gli attaccanti vicino a un sito, chi difende l'altro accorre.
+    /// Il primo di ogni sito resta di guardia. Ritorna il sito da soccorrere.
+    pub fn called(&self, i: usize) -> Option<usize> {
+        let (m, a) = (&self.siege, &self.actors[i]);
+        if m.side(a.squad) != DEFEND || m.bomb == Bomb::Planted || m.sites.len() != 2 { return None; }
+        let middle = |s: usize| (m.sites[s].0 + m.sites[s].1) * 0.5;
+        if middle(0).distance(middle(1)) < 1500.0 { return None; } // nelle mappe piccole ci si arriva comunque
+        let rank = self.actors.iter().filter(|o| o.squad == a.squad && o.hp > 0).position(|o| o.id == a.id)?;
+        if rank < 2 { return None; }
+        let mut seen = [0; 2];
+        for (foe, age) in self.actors.iter().filter(|o| o.squad == a.squad && o.hp > 0).filter_map(|o| o.brain.last) {
+            if age > 6.0 { continue; }
+            for (s, n) in seen.iter_mut().enumerate() { if foe.distance(middle(s)) < 1100.0 { *n += 1; } }
+        }
+        let s = (seen[1] > seen[0]) as usize;
+        (seen[s] > 0 && s != rank % 2).then_some(s)
+    }
+
     /// Dove deve andare il bot, quanto restarci e se puo' lasciar perdere per inseguire qualcuno.
     pub fn orders(&self, i: usize, nav: &Nav) -> Option<(Vec3, f32)> {
         let (m, a) = (&self.siege, &self.actors[i]);
@@ -363,6 +381,10 @@ impl World {
             // chi accompagna entra nel sito per primo o copre un accesso
             (ATTACK, _) => (if rank % 2 == 0 { spot(m.plan) } else { around(middle(m.plan), 120.0, 640.0) }).map(|p| (p, gen_range(2.0, 4.0))),
             (_, Bomb::Planted) => Some((m.at, 0.0)),
+            (_, _) if self.called(i).is_some() => {
+                let s = self.called(i).unwrap_or(0);
+                around(middle(s), 40.0, 620.0).or_else(|| spot(s)).map(|p| (p, gen_range(2.0, 5.0)))
+            }
             (_, _) => around(middle(rank), 40.0, if rank < 4 { 420.0 } else { 700.0 }).or_else(|| spot(rank)).map(|p| (p, gen_range(6.0, 14.0))),
         }
     }
@@ -380,7 +402,7 @@ mod tests {
         let mut w = World::new(Mode::Siege);
         w.actors.truncate(2);
         w.actors[1].bot = false;
-        w.siege.rules = Rules { rounds, overtime, seconds: 60 };
+        w.siege.rules = Rules { rounds, overtime, seconds: 60, ..Default::default() };
         w.load(MAP);
         w
     }
@@ -572,6 +594,7 @@ mod tests {
         w.start = 0.0;
         (w.actors[0].weapon, w.actors[0].want_reload, w.actors[0].mag) = (9, true, [0; 3]);
         w.actors[0].fire = true;
+        w.items.clear(); // nascere sopra delle munizioni falserebbe il conto
         let before = w.actors[0].ammo[9];
         w.tick(&Input::default());
         assert_eq!((w.actors[0].ammo[9], w.actors[0].reload), (before - 1, 0.0));

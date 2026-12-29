@@ -170,6 +170,8 @@ pub struct Material {
     pub baked: bool,
     /// Spezza la ripetizione della texture (superfici senza giunti: terra, neve, roccia).
     pub vary: bool,
+    /// Mappe private: la mappa di luce contiene direttamente il colore dell'ambiente, e 1 vale questo (0 = mappe normali).
+    pub raw: f32,
 }
 
 impl Material {
@@ -183,7 +185,7 @@ impl Material {
     }
     /// Colore unito, senza texture.
     pub fn plain(tint: Vec4) -> Self {
-        Material { albedo: solid([255; 4]), normal: solid([128, 128, 255, 255]), orm: solid([255, 255, 255, 255]), lightmap: solid([255; 4]), tint, rough: 1.0, metal: 1.0, glow: 0.0, cutoff: 0.0, baked: false, vary: false }
+        Material { albedo: solid([255; 4]), normal: solid([128, 128, 255, 255]), orm: solid([255, 255, 255, 255]), lightmap: solid([255; 4]), tint, rough: 1.0, metal: 1.0, glow: 0.0, cutoff: 0.0, baked: false, vary: false, raw: 0.0 }
     }
 }
 
@@ -238,7 +240,7 @@ fn values(g: &Gpu, m: &Material, model: Mat4, sun: f32) -> Uniforms {
     // Oggetti mobili: luce ambiente del punto. Mondo: tutto nella lightmap o nei vertici.
     let mobile = !m.baked && Some(m.lightmap) == g.textures.get("#[255, 255, 255, 255]").copied();
     Uniforms { mvp: g.view * model, model, tint: m.tint, params: Vec4::new(m.rough, m.metal, m.glow, m.cutoff), extra: Vec4::new(sun, l.exposure, m.baked as u8 as f32, mobile as u8 as f32),
-        local: if mobile { l.local.extend(0.0) } else { Vec4::new(1.0, 1.0, 1.0, m.vary as u8 as f32) }, lamp: l.lamp.extend(0.0), eye: g.eye.extend(1.0),
+        local: if m.raw > 0.0 { Vec3::splat(m.raw).extend(2.0) } else if mobile { l.local.extend(0.0) } else { Vec4::new(1.0, 1.0, 1.0, m.vary as u8 as f32) }, lamp: l.lamp.extend(0.0), eye: g.eye.extend(1.0),
         sun_dir: l.sun_dir.extend(0.0), sun: l.sun.extend(0.0), sky: l.sky.extend(0.0), ground: l.ground.extend(0.0), fog: l.fog.extend(l.fog_density), flash: l.flash, flash_color: l.flash_color.extend(0.0) }
 }
 pub(crate) fn uniforms(m: &Material, model: Mat4, sun: f32) -> Uniforms { gpu(|g| values(g, m, model, sun)) }
@@ -374,10 +376,15 @@ pub fn set_quality(level: usize) {
 }
 
 fn decode(name: &str) -> Option<Picture> {
-    let mut image = ["jpg", "png"].iter().find_map(|x| asset(&format!("{name}.{x}"))).and_then(|b| image::load_from_memory(&b).ok())?.to_rgba8();
+    picture(&["jpg", "png"].iter().find_map(|x| asset(&format!("{name}.{x}")))?, name.ends_with("_a"))
+}
+
+/// Immagine da un file in memoria; `color` = i pixel vuoti prendono il colore medio.
+pub fn picture(bytes: &[u8], color: bool) -> Option<Picture> {
+    let mut image = image::load_from_memory(bytes).ok()?.to_rgba8();
     if quality() == 0 && image.width().min(image.height()) >= 256 { image = image::imageops::thumbnail(&image, image.width() / 2, image.height() / 2); }
     let opaque = image.pixels().filter(|p| p.0[3] > 127).count() as f32 / (image.width() * image.height()).max(1) as f32;
-    if opaque < 1.0 && name.ends_with("_a") {
+    if opaque < 1.0 && color {
         // Il colore dei buchi (bianco) finirebbe nelle mipmap: foglie lontane pallide. Prende quello medio delle parti piene.
         let (mut sum, mut n) = ([0u64; 3], 0u64);
         for p in image.pixels().filter(|p| p.0[3] > 127) { for k in 0..3 { sum[k] += p.0[k] as u64; } n += 1; }

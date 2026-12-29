@@ -6,7 +6,7 @@ use crate::physics::{trace, trace_hit, Brush};
 use crate::walls;
 use crate::{gfx, weapon};
 use macroquad::prelude::*;
-use macroquad::rand::gen_range;
+use crate::chance::gen_range;
 use std::collections::HashMap;
 
 /// Celle dell'atlante.
@@ -261,7 +261,7 @@ impl Particles {
                 for p in path.iter().filter(|p| p.entry.distance(from) < end && map[p.index].material != walls::GLASS) {
                     if let Some(out) = p.exit {
                         self.impact(p.entry, p.normal, power);
-                        self.struck.push((p.entry, map[p.index].material));
+                        self.struck.push((p.entry, crate::physics::surface(map, p.index, p.entry)));
                         if out.distance(from) < end { self.exit(out, dir, map); }
                     }
                 }
@@ -277,7 +277,7 @@ impl Particles {
                 }
                 if f < 1.0 && !body {
                     self.impact(hit, normal, power);
-                    self.struck.push((hit, stop.map_or(1, |p| map[p.index].material)));
+                    self.struck.push((hit, stop.map_or(1, |p| crate::physics::surface(map, p.index, p.entry))));
                 }
             }
         }

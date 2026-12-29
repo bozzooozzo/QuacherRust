@@ -163,9 +163,9 @@ mod tests {
 
     #[test]
     fn i_codici_non_si_possono_prevedere() {
-        macroquad::rand::srand(7);
+        crate::chance::srand(7);
         let a = new_code();
-        macroquad::rand::srand(7);
+        crate::chance::srand(7);
         assert_ne!(a, new_code(), "il codice non deve dipendere dall'orologio");
         assert!(a.len() == 8 && a.bytes().all(|c| LETTERS.contains(&c)));
     }

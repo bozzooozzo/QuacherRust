@@ -116,7 +116,7 @@ fn rz(a: f32) -> Quat { Quat::from_rotation_z(a) }
 type Rig = Vec<(i32, Vec3)>;
 
 /// Rotazioni relative al genitore, e posizione del bacino.
-struct Pose { local: [Quat; BONES], hips: Vec3 }
+struct Pose { local: [Quat; BONES], hips: Vec3, /** Spostamento di ogni osso dal suo posto, deciso dalle animazioni. */ shift: [Vec3; BONES] }
 /// Posizione e rotazione assolute (spazio locale del personaggio).
 type Globals = [(Vec3, Quat); BONES];
 
@@ -124,7 +124,7 @@ fn forward(rig: &Rig, pose: &Pose) -> Globals {
     let mut g = [(pose.hips, pose.local[HIPS]); BONES];
     for i in 1..BONES {
         let p = rig[i].0 as usize;
-        g[i] = (g[p].0 + g[p].1 * (rig[i].1 - rig[p].1), g[p].1 * pose.local[i]);
+        g[i] = (g[p].0 + g[p].1 * (rig[i].1 - rig[p].1 + pose.shift[i]), g[p].1 * pose.local[i]);
     }
     g
 }
@@ -220,7 +220,7 @@ fn animated(layers: &anim::Layers, pose: &mut Pose, range: std::ops::Range<usize
     for i in range {
         let before = pose.local[i];
         let (p, q) = layers.apply(NAMES[i], (if i == HIPS { pose.hips } else { Vec3::ZERO }, before));
-        if i == HIPS { pose.hips = p; }
+        if i == HIPS { pose.hips = p; } else { pose.shift[i] = p; }
         // Una posa fissa non deve togliere la mira in alto e in basso.
         pose.local[i] = if matches!(i, CHEST | HEAD) { q * rx(-pitch * 0.42 * layers.taken(NAMES[i])) } else { q };
     }
@@ -242,7 +242,7 @@ fn alive(rig: &Rig, a: &Actor, t: f32) -> (Pose, Mat4) {
     let hips = hips.lerp(vec3(0.0, 0.385 + bob * 0.5 + breath * 0.002, -0.10), s.low).lerp(vec3(0.02, 0.21, -0.12), s.slide).lerp(vec3(0.0, 0.15, -0.12), s.prone) * M;
     let upright = ry(hip_yaw + a.walk.sin() * 0.10 * run) * rx(0.05 + 0.10 * run * dir.y + a.land * 0.15) * rz(-dir.x * 0.07 * run);
     local[HIPS] = upright.slerp(ry(0.35) * rx(0.22), s.low).slerp(ry(0.15) * rx(-0.62), s.slide).slerp(rx(1.46) * rz((a.walk).sin() * 0.10 * run), s.prone);
-    let base = Pose { local, hips };
+    let base = Pose { local, hips, shift: [Vec3::ZERO; BONES] };
     // gambe
     let mut feet = [(Vec3::ZERO, Quat::IDENTITY); 2];
     for (i, side) in [1.0f32, -1.0].into_iter().enumerate() {
@@ -338,7 +338,7 @@ fn alive(rig: &Rig, a: &Actor, t: f32) -> (Pose, Mat4) {
     hold(rig, &g, &mut pose.local, 1, left, elbow(-1.0));
     pose.local[SIDE + 9 + FINGERS] = spread(rig, 1, if s.throw > 0.0 && s.throw < 0.45 { 0.9 } else if melee { 0.0 } else { 0.25 });
     for i in 0..2 { animated(&layers, &mut pose, SIDE + 9 * i + CLAVICLE..SIDE + 9 * i + FINGERS + 1, 0.0); }
-    (pose, held)
+    (pose, held * layers.matrix("arma_sola"))
 }
 
 /// Tre cadute: all'indietro, in ginocchio e poi in avanti, accasciato di lato.
@@ -396,7 +396,7 @@ fn dying(rig: &Rig, a: &Actor, live: Pose, held: Mat4) -> (Pose, Mat4) {
     let y = (at.y - 0.5 * 800.0 * t * t).max(floor);
     let lie = Quat::from_rotation_y(0.7) * rz(1.5);
     let gun = Mat4::from_rotation_translation(turn.slerp(lie, ease(0.0, 0.32, t)), vec3(at.x + 5.0 * ease(0.0, 0.5, t), y, at.z + 7.0 * ease(0.0, 0.5, t)));
-    (pose, gun * layers.matrix("arma"))
+    (pose, gun * layers.matrix("arma") * layers.matrix("arma_sola"))
 }
 
 
@@ -455,7 +455,7 @@ fn draw_soldier(pos: Vec3, a: &Actor, side: Option<u8>, op: usize, t: f32) {
 pub fn arms(model: Mat4, shoulders: Vec3, hands: [Grip; 2], open: [f32; 2], sun: f32) {
     let Some(look) = look_of("braccia") else { return };
     let rig = &look.mesh.rig;
-    let mut pose = Pose { local: [Quat::IDENTITY; BONES], hips: shoulders - (rig[SIDE + ARM].1 * vec3(0.0, 1.0, 1.0) - rig[HIPS].1) };
+    let mut pose = Pose { local: [Quat::IDENTITY; BONES], hips: shoulders - (rig[SIDE + ARM].1 * vec3(0.0, 1.0, 1.0) - rig[HIPS].1), shift: [Vec3::ZERO; BONES] };
     let g = forward(rig, &pose);
     for i in 0..2 {
         let side = 1.0 - 2.0 * i as f32;

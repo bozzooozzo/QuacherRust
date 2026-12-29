@@ -3,7 +3,7 @@
 use crate::game::{look, Mode, World};
 use crate::physics::{trace, Brush, TICK};
 use macroquad::math::{ivec3, vec3, IVec3, Vec3};
-use macroquad::rand::gen_range;
+use crate::chance::gen_range;
 
 pub const FRAG: usize = 20;
 pub const FLASH: usize = 21;

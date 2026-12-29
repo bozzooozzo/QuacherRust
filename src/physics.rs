@@ -10,6 +10,8 @@ const FRICTION: f32 = 4.0;
 const STOP_SPEED: f32 = 100.0;
 const JUMP_SPEED: f32 = 270.0;
 const STEP: f32 = 18.0;
+/// Quanto dev'essere piatto un pavimento per camminarci (45 gradi circa).
+pub const WALKABLE: f32 = 0.7;
 const HALF: f32 = 16.0;
 pub const HEIGHT: f32 = 56.0;
 
@@ -57,13 +59,20 @@ pub struct Brush {
     pub material: usize,
     /// Optional OBJ triangle used by imported map geometry.
     pub mesh: Vec<Vec3>,
+    /// Mappa privata: tutte le sue collisioni in un solido solo (allora `planes` e' vuoto).
+    pub soup: Option<std::sync::Arc<Soup>>,
 }
 
 impl Brush {
     pub fn block(min: Vec3, max: Vec3) -> Self {
         let planes = vec![(Vec3::X, max.x), (-Vec3::X, -min.x), (Vec3::Y, max.y),
             (-Vec3::Y, -min.y), (Vec3::Z, max.z), (-Vec3::Z, -min.z)];
-        Brush { planes, min, max, ramp: false, ramp_axis: 0, material: 0, mesh: Vec::new(), hidden: false, off: false, piece: false }
+        Brush { planes, min, max, ramp: false, ramp_axis: 0, material: 0, mesh: Vec::new(), hidden: false, off: false, piece: false, soup: None }
+    }
+    #[allow(dead_code)]
+    pub fn soup(s: std::sync::Arc<Soup>) -> Self {
+        let (min, max) = s.bounds();
+        Brush { planes: vec![], hidden: true, material: 1, soup: Some(s), ..Self::block(min, max) }
     }
     /// Rampa da surf: prisma triangolare lungo X.
     pub fn ramp(min: Vec3, max: Vec3) -> Self {
@@ -130,6 +139,10 @@ fn sweep(a: Vec3, b: Vec3, ext: Vec3, map: &[Brush], through_glass: bool) -> (f3
         if brush.off || through_glass && brush.material == 34 { continue; }
         // Scarto rapido di chi e' lontano. Le rampe superano la loro scatola solo verso l'alto.
         if high.cmplt(brush.min).any() || low.x > brush.max.x || low.z > brush.max.z || (low.y > brush.max.y && !brush.ramp) { continue; }
+        if let Some(s) = &brush.soup {
+            if let Some((f, n)) = s.sweep(a, b, ext, best.0) { best = (f, n, index); }
+            continue;
+        }
         let (mut enter, mut leave, mut normal) = (-1.0f32, 1.0f32, Vec3::ZERO);
         for &(n, d) in &brush.planes {
             let d = d + n.abs().dot(ext);
@@ -156,6 +169,158 @@ fn sweep(a: Vec3, b: Vec3, ext: Vec3, map: &[Brush], through_glass: bool) -> (f3
     }
     best
 }
+
+/// Collisioni di una mappa privata: triangoli qualsiasi, cercati con un albero di scatole.
+pub struct Soup {
+    verts: Vec<Vec3>,
+    tris: Vec<[u32; 3]>,
+    /// Materiale e tipo (1 = ferma solo i giocatori).
+    kind: Vec<[u8; 2]>,
+    nodes: Vec<Cell>,
+}
+/// `count` > 0: foglia con i triangoli da `first`; altrimenti i figli sono il nodo dopo e `first`.
+struct Cell { min: Vec3, max: Vec3, first: u32, count: u32 }
+
+#[allow(dead_code)] // gli strumenti di sviluppo includono la fisica senza il gioco
+impl Soup {
+    pub fn new(verts: Vec<Vec3>, tris: Vec<[u32; 3]>, kind: Vec<[u8; 2]>) -> Self {
+        let center: Vec<Vec3> = tris.iter().map(|t| t.iter().map(|i| verts[*i as usize]).sum::<Vec3>() / 3.0).collect();
+        let mut order: Vec<u32> = (0..tris.len() as u32).collect();
+        let mut nodes = vec![];
+        fn split(o: &mut [u32], start: u32, verts: &[Vec3], tris: &[[u32; 3]], center: &[Vec3], nodes: &mut Vec<Cell>) {
+            let (mut min, mut max, mut lo, mut hi) = (Vec3::INFINITY, Vec3::NEG_INFINITY, Vec3::INFINITY, Vec3::NEG_INFINITY);
+            for &i in o.iter() {
+                for k in tris[i as usize] { (min, max) = (min.min(verts[k as usize]), max.max(verts[k as usize])); }
+                (lo, hi) = (lo.min(center[i as usize]), hi.max(center[i as usize]));
+            }
+            let me = nodes.len();
+            nodes.push(Cell { min, max, first: start, count: o.len() as u32 });
+            if o.len() <= 4 { return; }
+            let s = hi - lo;
+            let axis = if s.x >= s.y && s.x >= s.z { 0 } else if s.y >= s.z { 1 } else { 2 };
+            let half = o.len() / 2;
+            o.select_nth_unstable_by(half, |a, b| center[*a as usize][axis].total_cmp(&center[*b as usize][axis]));
+            let (a, b) = o.split_at_mut(half);
+            split(a, start, verts, tris, center, nodes);
+            let right = nodes.len() as u32;
+            split(b, start + half as u32, verts, tris, center, nodes);
+            (nodes[me].first, nodes[me].count) = (right, 0);
+        }
+        if !order.is_empty() { split(&mut order, 0, &verts, &tris, &center, &mut nodes); }
+        Soup { tris: order.iter().map(|i| tris[*i as usize]).collect(), kind: order.iter().map(|i| kind[*i as usize]).collect(), verts, nodes }
+    }
+    pub fn bounds(&self) -> (Vec3, Vec3) { self.nodes.first().map_or((Vec3::ZERO, Vec3::ZERO), |n| (n.min, n.max)) }
+    pub fn len(&self) -> usize { self.tris.len() }
+    pub fn triangle(&self, i: usize) -> [Vec3; 3] { self.tris[i].map(|k| self.verts[k as usize]) }
+    /// Vero se il triangolo ferma i giocatori ma non i colpi.
+    pub fn clip(&self, i: usize) -> bool { self.kind[i][1] != 0 }
+
+    /// Visita i triangoli delle foglie toccate dalla scatola `ext` che va da `a` a `b`; `far` = frazione oltre la quale non serve cercare.
+    fn walk(&self, a: Vec3, b: Vec3, ext: Vec3, far: f32, mut visit: impl FnMut(usize, &mut f32)) {
+        let mut far = far;
+        let d = b - a;
+        let inv = Vec3::from_array(d.to_array().map(|v| if v.abs() < 1e-9 { 1e12 } else { 1.0 / v }));
+        let e = ext + 2.0 * EPS;
+        let mut stack = [0u32; 64];
+        let mut top = usize::from(!self.nodes.is_empty());
+        while top > 0 {
+            top -= 1;
+            let i = stack[top] as usize;
+            let n = &self.nodes[i];
+            let (p, q) = ((n.min - e - a) * inv, (n.max + e - a) * inv);
+            if p.min(q).max_element().max(0.0) > p.max(q).min_element().min(far) { continue; }
+            if n.count > 0 { for t in n.first..n.first + n.count { visit(t as usize, &mut far); } }
+            else if top + 2 <= stack.len() { stack[top] = n.first; stack[top + 1] = i as u32 + 1; top += 2; }
+        }
+    }
+
+    fn sweep(&self, a: Vec3, b: Vec3, ext: Vec3, far: f32) -> Option<(f32, Vec3)> {
+        // chi cammina e' largo mezzo metro: colpi, granate e sguardi passano dove lui no
+        let body = ext.x > 10.0;
+        let (low, high) = (a.min(b) - ext - EPS, a.max(b) + ext + EPS);
+        let mut found = None;
+        self.walk(a, b, ext, far, |i, far| {
+            if !body && self.clip(i) { return; }
+            let t = self.triangle(i);
+            if high.cmplt(t[0].min(t[1]).min(t[2])).any() || low.cmpgt(t[0].max(t[1]).max(t[2])).any() { return; }
+            if let Some((f, n)) = sweep_triangle(a, b, ext, &t) { if f < *far { (*far, found) = (f, Some((f, n))); } }
+        });
+        found
+    }
+
+    /// Primo triangolo su un raggio: frazione, se e' visto davanti, quale.
+    #[cfg(test)]
+    pub fn first(&self, a: Vec3, b: Vec3) -> Option<(f32, bool, usize)> {
+        let mut best = None;
+        self.walk(a, b, Vec3::ZERO, 1.0, |i, far| {
+            let t = self.triangle(i);
+            if let Some((f, _)) = sweep_triangle(a, b, Vec3::ZERO, &t) { if f < *far { (*far, best) = (f, Some((f, (t[1] - t[0]).cross(t[2] - t[0]).dot(b - a) < 0.0, i))); } }
+        });
+        best
+    }
+
+    /// Materiale del triangolo piu' vicino a `p`.
+    pub fn material(&self, p: Vec3) -> usize {
+        let mut best = (4.0f32, 1usize);
+        self.walk(p, p, Vec3::splat(2.0), 1.0, |i, _| {
+            let t = self.triangle(i);
+            if self.clip(i) || p.cmplt(t[0].min(t[1]).min(t[2]) - 2.0).any() || p.cmpgt(t[0].max(t[1]).max(t[2]) + 2.0).any() { return; }
+            let n = (t[1] - t[0]).cross(t[2] - t[0]).normalize_or_zero();
+            let side = (0..3).map(|k| (t[(k + 1) % 3] - t[k]).cross(p - t[k]).dot(n)).fold(f32::INFINITY, f32::min);
+            let d = n.dot(p - t[0]).abs() + if side < -1.0 { 1.5 } else { 0.0 };
+            if d < best.0 { best = (d, self.kind[i][0] as usize); }
+        });
+        best.1
+    }
+}
+
+/// I piani che separano una scatola da un triangolo: faccia, assi e spigoli per assi. Ritorna quanti sono.
+pub fn triangle_planes(t: &[Vec3; 3], ext: Vec3, out: &mut [(Vec3, f32); 26]) -> usize {
+    let e = [t[1] - t[0], t[2] - t[1], t[0] - t[2]];
+    let face = e[0].cross(e[1]).normalize_or_zero();
+    let mut n = 0;
+    let mut add = |v: Vec3| {
+        if v == Vec3::ZERO { return; }
+        let r = v.abs().dot(ext);
+        let d = t.map(|p| v.dot(p));
+        out[n] = (v, d[0].max(d[1]).max(d[2]) + r);
+        out[n + 1] = (-v, -d[0].min(d[1]).min(d[2]) + r);
+        n += 2;
+    };
+    add(face);
+    for a in [Vec3::X, Vec3::Y, Vec3::Z] {
+        add(a);
+        for s in e { let v = s.cross(a); if v.length_squared() > 1e-6 * s.length_squared() { add(v.normalize()); } }
+    }
+    n
+}
+
+fn sweep_triangle(a: Vec3, b: Vec3, ext: Vec3, t: &[Vec3; 3]) -> Option<(f32, Vec3)> {
+    if ext == Vec3::ZERO {
+        // raggio: piano del triangolo, poi se il punto cade dentro
+        let n = (t[1] - t[0]).cross(t[2] - t[0]).normalize_or_zero();
+        let (d1, d2) = (n.dot(a - t[0]), n.dot(b - t[0]));
+        if n == Vec3::ZERO || d1 * d2 > 0.0 || d1 == d2 { return None; }
+        let p = a.lerp(b, d1 / (d1 - d2));
+        if (0..3).any(|k| (t[(k + 1) % 3] - t[k]).cross(p - t[k]).dot(n) < -1e-3) { return None; }
+        let n = if d1 < 0.0 { -n } else { n };
+        return Some((((d1.abs() - EPS) / (d1 - d2).abs()).max(0.0), n));
+    }
+    let mut planes = [(Vec3::ZERO, 0.0); 26];
+    let count = triangle_planes(t, ext, &mut planes);
+    let (mut enter, mut leave, mut normal) = (-1.0f32, 1.0f32, Vec3::ZERO);
+    for &(n, d) in &planes[..count] {
+        let (d1, d2) = (n.dot(a) - d, n.dot(b) - d);
+        if d1 > 0.0 && (d2 >= EPS || d2 >= d1) { return None; }
+        if d1 <= 0.0 && d2 <= 0.0 { continue; }
+        if d1 > d2 { let f = (d1 - EPS) / (d1 - d2); if f > enter { (enter, normal) = (f, n); } } else { leave = leave.min((d1 + EPS) / (d1 - d2)); }
+    }
+    (enter > -1.0 && enter < leave).then(|| (enter.max(0.0), normal))
+}
+
+/// Materiale colpito in `p` sul solido `index` (vedi `trace_hit`).
+#[allow(dead_code)]
+pub fn surface(map: &[Brush], index: usize, p: Vec3) -> usize { map[index].soup.as_ref().map_or(map[index].material, |s| s.material(p)) }
 
 #[derive(Default)]
 pub struct Input {
@@ -191,8 +356,12 @@ pub struct Player {
     pub want_slide: bool,
     /// Regole di movimento del CQB; `drag` = quota di velocita' tolta da arma, mira e passo lento (0..1).
     pub tactical: bool,
+    /// CQB con il bunnyhop: in aria valgono le regole dell'arena e l'atterraggio non frena.
+    pub hop: bool,
     pub drag: f32,
     pub jump_rest: f32,
+    /// Normale del pavimento sotto i piedi: in pendenza si va dritti lungo il piano.
+    pub floor: Vec3,
 }
 
 #[allow(dead_code)] // gli strumenti di sviluppo includono la fisica senza il gioco
@@ -247,7 +416,8 @@ impl Player {
             self.jump_used = false;
         }
         self.jump_rest = (self.jump_rest - TICK).max(0.0);
-        let wants_jump = if self.tactical { self.jump_rest <= 0.0 && (input.wheel_jump || input.jump_held && !self.jump_used) }
+        let heavy = self.tactical && !self.hop;
+        let wants_jump = if heavy { self.jump_rest <= 0.0 && (input.wheel_jump || input.jump_held && !self.jump_used) }
             else { input.wheel_jump || (input.jump_held && (self.auto_hop || !self.jump_used)) };
         // Saltando nel tick di atterraggio l'attrito non viene applicato.
         if self.on_ground && wants_jump && self.stance != PRONE {
@@ -262,13 +432,15 @@ impl Player {
             self.friction(if self.stance == SLIDE { if self.tactical { TACTICAL_SLIDE.3 } else { SLIDING.3 } } else if self.tactical { TACTICAL_FRICTION } else { FRICTION }, if self.tactical { STOP_SPEED.min(top * 0.6) } else { STOP_SPEED });
             self.accelerate(wish, top, top, if self.tactical { TACTICAL_ACCELERATE } else { ACCELERATE });
         } else {
-            let (speed, cap) = if self.tactical { (TACTICAL_SPEED, TACTICAL_AIR_CAP) } else { (MAX_SPEED, if self.surfing { 115.0 } else { AIR_CAP }) };
+            let (speed, cap) = if heavy { (TACTICAL_SPEED, TACTICAL_AIR_CAP) } else { (MAX_SPEED, if self.surfing { 115.0 } else { AIR_CAP }) };
             self.accelerate(wish, speed, cap, ACCELERATE);
             self.vel.y -= GRAVITY * TICK;
         }
 
-        if self.on_ground {
-            self.vel.y = 0.0;
+        let grounded = self.on_ground;
+        if grounded {
+            // In salita e in discesa la velocita' in piano resta la stessa: senza, a ogni passo la rampa se ne mangia un pezzo.
+            self.vel.y = if self.floor.y >= WALKABLE && self.floor.y < 0.999 { -(self.vel.x * self.floor.x + self.vel.z * self.floor.z) / self.floor.y } else { 0.0 };
         }
         self.surfing = false;
         let (start, vel) = (self.pos, self.vel);
@@ -277,13 +449,15 @@ impl Player {
             // Gradino: riprova partendo 18 unità più in alto e tieni il percorso migliore.
             let (low_pos, low_vel) = (self.pos, self.vel);
             self.pos = start;
-            self.vel = vel;
+            self.vel = vec3(vel.x, 0.0, vel.z);
             self.pos.y += STEP * self.cast(vec3(0.0, STEP, 0.0), map).0;
             self.slide(map);
-            let (f, n) = self.cast(vec3(0.0, -STEP, 0.0), map);
-            self.pos.y -= STEP * f;
+            // giu' fino a dov'era (e un filo oltre): anche partendo da una rampa si ritrova il gradino
+            let down = (self.pos.y - start.y).max(0.0) + 2.0;
+            let (f, n) = self.cast(vec3(0.0, -down, 0.0), map);
+            self.pos.y -= down * f;
             let dist = |p: Vec3| vec3(p.x - start.x, 0.0, p.z - start.z).length_squared();
-            if n.y < 0.7 || dist(self.pos) <= dist(low_pos) {
+            if n.y < WALKABLE || dist(self.pos) <= dist(low_pos) {
                 self.pos = low_pos;
                 self.vel = low_vel;
             }
@@ -291,13 +465,15 @@ impl Player {
 
         let (f, n) = self.cast(vec3(0.0, -0.25, 0.0), map);
         let flying = !self.on_ground;
-        self.on_ground = self.vel.y <= 180.0 && f < 1.0 && n.y >= 0.75;
-        if self.stance == SLIDE && !flying && !self.on_ground && self.vel.y <= 0.0 {
-            // scendendo le scale si resta attaccati ai gradini
+        self.on_ground = (grounded || self.vel.y <= 180.0) && f < 1.0 && n.y >= WALKABLE;
+        if self.on_ground { self.floor = n; }
+        // Scendendo scale e rampe si resta attaccati a terra; chi arriva piu' veloce della corsa vola via, come in Quake.
+        if grounded && !self.on_ground && (self.tactical || self.stance == SLIDE || self.vel.x.hypot(self.vel.z) < MAX_SPEED + 10.0) {
             let (f, n) = self.cast(vec3(0.0, -STEP, 0.0), map);
-            if f < 1.0 && n.y >= 0.75 { self.pos.y -= STEP * f; self.on_ground = true; }
+            if f < 1.0 && n.y >= WALKABLE { self.pos.y -= STEP * f; (self.on_ground, self.floor) = (true, n); }
         }
-        if self.tactical && flying && self.on_ground {
+        if grounded && self.on_ground { self.vel.y = 0.0; }
+        if heavy && flying && self.on_ground {
             // L'atterraggio pesa: si riparte dalla velocita' di corsa e per un attimo non si salta.
             self.jump_rest = TACTICAL_JUMP_REST;
             let speed = self.vel.x.hypot(self.vel.z);
@@ -326,7 +502,12 @@ impl Player {
             blocked |= n.y < 0.7;
             self.surfing |= n.y > 0.05 && n.y < 0.85;
             time *= 1.0 - f;
-            self.vel -= n * self.vel.dot(n) * 1.001; // OVERCLIP di Quake 3
+            if self.on_ground && n.y >= WALKABLE && n.y < 0.999 && self.vel.dot(n) < 0.0 {
+                // comincia una salita: si prosegue lungo il piano alla stessa velocita'
+                self.vel.y = -(self.vel.x * n.x + self.vel.z * n.z) / n.y + 0.01;
+            } else { self.vel -= n * self.vel.dot(n) * 1.001; } // OVERCLIP di Quake 3
+            // Fermi contro una giuntura appena piu' alta (pavimenti fatti di triangoli): un soffio fuori e si prosegue.
+            if self.on_ground && f * delta.length() < 0.01 { self.pos += n * 0.05 * self.cast(n * 0.05, map).0; }
             // Spigolo tra due piani: muoviti lungo l'intersezione.
             if let Some(&old) = planes.iter().find(|&&o| self.vel.dot(o) < -0.01) {
                 let crease = old.cross(n).normalize_or_zero();
@@ -366,6 +547,55 @@ impl Player {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Un solido fatto di triangoli (mappe private) deve comportarsi come lo stesso solido fatto di piani.
+    fn boxed(min: Vec3, max: Vec3, kind: u8) -> Brush {
+        let v: Vec<Vec3> = (0..8).map(|i| vec3(if i & 1 == 0 { min.x } else { max.x }, if i & 2 == 0 { min.y } else { max.y }, if i & 4 == 0 { min.z } else { max.z })).collect();
+        let t: Vec<[u32; 3]> = [[0, 1, 3], [0, 3, 2], [4, 6, 7], [4, 7, 5], [0, 4, 5], [0, 5, 1], [2, 3, 7], [2, 7, 6], [0, 2, 6], [0, 6, 4], [1, 5, 7], [1, 7, 3]].to_vec();
+        let n = t.len();
+        Brush::soup(std::sync::Arc::new(Soup::new(v, t, vec![[7, kind]; n])))
+    }
+
+    #[test]
+    fn i_triangoli_fermano_come_i_solidi() {
+        let (min, max) = (vec3(-60.0, 0.0, -90.0), vec3(80.0, 70.0, 40.0));
+        let (plain, soup) = (vec![Brush::block(min, max)], vec![boxed(min, max, 0)]);
+        let mut seed = 9u32;
+        let mut random = || { seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223); (seed >> 16) as f32 / 65535.0 * 2.0 - 1.0 };
+        let mut hits = 0;
+        for i in 0..20_000 {
+            let ext = [Vec3::ZERO, vec3(16.0, 28.0, 16.0), Vec3::splat(3.0)][i % 3];
+            let a = vec3(random(), random(), random()) * 260.0;
+            let b = vec3(random(), random(), random()) * 260.0;
+            // partendo da dentro i triangoli non sanno di essere un solido
+            if (a - (min + max) * 0.5).abs().cmple((max - min) * 0.5 + ext + 0.5).all() { continue; }
+            let (p, q) = (trace(a, b, ext, &plain), trace(a, b, ext, &soup));
+            assert!((p.0 - q.0).abs() * a.distance(b) < 0.6, "{a} {b} {ext}: {p:?} {q:?}");
+            if p.0 < 1.0 { hits += 1; assert!(p.1.dot(q.1) > 0.99 || p.0 == 0.0 || (p.0 - q.0).abs() * a.distance(b) < 0.1, "{p:?} {q:?}"); }
+        }
+        assert!(hits > 2000);
+        // materiale, e muri invisibili che fermano solo chi cammina
+        assert_eq!(surface(&soup, 0, vec3(0.0, 70.0, 0.0)), 7);
+        let clip = vec![boxed(min, max, 1)];
+        let (a, b) = (vec3(-200.0, 30.0, 0.0), vec3(200.0, 30.0, 0.0));
+        assert!(trace(a, b, vec3(16.0, 28.0, 16.0), &clip).0 < 1.0 && trace(a, b, Vec3::ZERO, &clip).0 >= 1.0 && trace(a, b, Vec3::splat(3.0), &clip).0 >= 1.0);
+    }
+
+    #[test]
+    fn sui_triangoli_si_corre_senza_inciampare() {
+        // pavimento a quadretti: ogni giuntura potrebbe fermare chi ci passa sopra
+        let mut v = vec![]; let mut t = vec![];
+        for i in 0..40 { for j in 0..8 {
+            let (x, z, k) = (i as f32 * 32.0, j as f32 * 32.0, v.len() as u32);
+            v.extend([vec3(x, 0.0, z), vec3(x + 32.0, 0.0, z), vec3(x + 32.0, 0.0, z + 32.0), vec3(x, 0.0, z + 32.0)]);
+            t.extend([[k, k + 2, k + 1], [k, k + 3, k + 2]]);
+        } }
+        let n = t.len();
+        let map = vec![Brush::soup(std::sync::Arc::new(Soup::new(v, t, vec![[1, 0]; n])))];
+        let mut p = Player { pos: vec3(40.0, 1.0, 120.0), ..Default::default() };
+        for i in 0..200 { p.tick(&Input { forward: 1.0, yaw: 0.13, ..Default::default() }, &map); assert!(i < 40 || p.on_ground && p.vel.with_y(0.0).length() > 200.0, "{i} {} {}", p.pos, p.vel); }
+        assert!(p.pos.x > 500.0 && p.pos.y.abs() < 1.0, "{}", p.pos);
+    }
 
     #[test]
     fn strafe_jumping_guadagna_velocita() {
@@ -506,6 +736,16 @@ mod posture_tests {
             if k > 72 { top = top.max(speed(&p)); }
         }
         assert!(top < TACTICAL_SPEED * 1.1, "saltando {top}");
+        // con la regola del bunnyhop gli stessi salti fanno guadagnare velocita'; a terra si corre come prima
+        let (mut p, mut yaw) = (Player { hop: true, ..fresh() }, 0.0f32);
+        for _ in 0..72 { p.tick(&Input { forward: 1.0, ..Default::default() }, &map); }
+        assert!((speed(&p) - TACTICAL_SPEED).abs() < 4.0);
+        for k in 0..720 {
+            let side = if k / 36 % 2 == 0 { 1.0 } else { -1.0 };
+            yaw += side * 0.03;
+            p.tick(&Input { side, yaw, jump_held: true, ..Default::default() }, &map);
+        }
+        assert!(speed(&p) > 330.0, "bunnyhop {}", speed(&p));
         // mirando, accucciati e stesi ci si muove comunque
         for (posture, drag, low, high) in [(STAND, 0.45, 110.0, 130.0), (CROUCH, 0.0, 95.0, 110.0), (PRONE, 0.6, 12.0, 25.0)] {
             let mut p = Player { drag, ..fresh() };

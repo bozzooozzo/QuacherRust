@@ -11,7 +11,7 @@ use kira::sound::static_sound::{StaticSoundData, StaticSoundHandle};
 use kira::track::{MainTrackBuilder, TrackBuilder, TrackHandle};
 use kira::{AudioManager, AudioManagerSettings, Decibels, DefaultBackend, Mix as Wet, Panning, StartTime, Tween};
 use macroquad::prelude::{Vec3, vec3};
-use macroquad::rand::gen_range;
+use crate::chance::gen_range;
 use std::collections::{BTreeMap, HashMap};
 use std::io::Cursor;
 use std::time::Duration;

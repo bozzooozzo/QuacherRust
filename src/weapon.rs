@@ -117,11 +117,11 @@ fn magazine_out(out: f32) -> Mat4 { Mat4::from_translation(vec3(-6.0 * out, -34.
 
 
 /// Tutte le parti di un'arma; `m` porta dai centimetri alle unita' di gioco del mondo.
-fn assemble(m: Mat4, w: usize, since: f32, magazine: Option<Mat4>, moving: Mat4) {
+fn assemble(m: Mat4, w: usize, since: f32, magazine: Option<Mat4>, moving: Mat4, body: Mat4) {
     let (Some(spec), sun) = (SPECS.get(w), SUN.get()) else { return };
     // I modelli sono gia' in unita' di gioco: solo il movimento e' in centimetri.
     let small = Mat4::from_scale(Vec3::splat(1.0 / CM));
-    if let Some(x) = model(spec.name) { x.draw(m * small, sun); }
+    if let Some(x) = model(spec.name) { x.draw(m * body * small, sun); }
     if let (Some(at), true) = (magazine, (9..12).contains(&w)) {
         if let Some(x) = model(&format!("{}_caricatore", spec.name)) { x.draw(m * at * small, sun); }
     }
@@ -129,7 +129,7 @@ fn assemble(m: Mat4, w: usize, since: f32, magazine: Option<Mat4>, moving: Mat4)
     if w == 7 || w == 8 {
         let t = get_time() as f32;
         let glow = if since < 0.1 { 5.0 } else { 1.5 + (t * 2.3).sin() * 0.25 };
-        if let Some(x) = model(&format!("{}_luce", spec.name)) { x.draw_glow(m * small, sun, glow); }
+        if let Some(x) = model(&format!("{}_luce", spec.name)) { x.draw_glow(m * body * small, sun, glow); }
     }
 }
 
@@ -137,7 +137,7 @@ fn assemble(m: Mat4, w: usize, since: f32, magazine: Option<Mat4>, moving: Mat4)
 pub fn gun(m: Mat4, w: usize, flash: f32) {
     if w >= 20 { return grenade(m, w); }
     let grip = if w == 0 { Mat4::from_rotation_x(-0.9) } else { Mat4::IDENTITY };
-    assemble(m * grip * Mat4::from_scale(Vec3::splat(CM)), w, if flash > 0.0 { (0.08 - flash).max(0.0) } else { 9.0 }, Some(Mat4::IDENTITY), Mat4::IDENTITY);
+    assemble(m * grip * Mat4::from_scale(Vec3::splat(CM)), w, if flash > 0.0 { (0.08 - flash).max(0.0) } else { 9.0 }, Some(Mat4::IDENTITY), Mat4::IDENTITY, Mat4::IDENTITY);
 }
 
 /// Granata (id 20..=24) in mano, in volo o a terra: centro nell'origine, asse verticale.
@@ -170,13 +170,14 @@ fn forearm(view: Mat4, wrist: Vec3, elbow: Vec3, sun: f32) {
 
 /// Mano `pose` nella posizione `at` (cm nella visuale), con il suo avambraccio. Il polso si piega al massimo
 /// di una trentina di gradi se la mano si muove molto (piccozza, granate): oltre, e' il gomito che si sposta.
-fn hand(view: Mat4, pose: &str, at: Mat4, wrist: Vec3, elbow: Vec3) {
+/// `moved`: quanto l'animazione sposta il gomito da solo.
+fn hand(view: Mat4, pose: &str, at: Mat4, wrist: Vec3, elbow: Vec3, moved: Vec3) {
     let sun = SUN.get();
     let joint = at.transform_point3(wrist);
     let (back, arm) = (at.transform_vector3(Vec3::NEG_Z).normalize_or_zero(), elbow - joint);
     let bend = back.angle_between(arm);
     let most = if matches!(pose, "mani_granata" | "mani_stretta") { 0.55 } else { 1.1 };
-    let elbow = if bend > most { joint + Quat::from_axis_angle(back.cross(arm).normalize_or_zero(), most) * back * arm.length() } else { elbow };
+    let elbow = if bend > most { joint + Quat::from_axis_angle(back.cross(arm).normalize_or_zero(), most) * back * arm.length() } else { elbow } + moved;
     if let Some(h) = model(pose) { h.draw(view * at * Mat4::from_scale(Vec3::splat(1.0 / CM)), sun); }
     forearm(view, joint, elbow, sun);
 }
@@ -240,6 +241,8 @@ pub fn viewmodel(eye: Vec3, yaw: f32, pitch: f32, w: usize, flash: f32, walk: f3
         let turned = Mat4::from_rotation_y(-0.045 * free - s.lag.x * 0.9 * free + low * 0.35) * Mat4::from_rotation_x(-(k * kick.1.to_radians()) * free + 0.02 * free + s.lag.y * 0.8 * free + low * 0.75)
             * Mat4::from_rotation_z((0.035 + s.lag.x * 0.8 + (walk * 0.5).cos() * bob * 0.02) * free + low * 0.3) * Mat4::from_quat(extra_turn);
         let elbow_r = vec3(at.x + 13.0, at.y - 22.0, at.z - 27.0);
+        // pezzi che un'animazione puo' muovere da soli: l'arma senza mani, i gomiti
+        let (body, bend_r, bend_l) = (layers.matrix("corpo"), layers.offset("gomito_dx").0, layers.offset("gomito_sx").0);
         let fist = |right: bool| if right { vec3(2.6, -1.6, -7.95) } else { vec3(-2.6, -1.6, -7.6) };
 
         if w >= 20 {
@@ -248,16 +251,16 @@ pub fn viewmodel(eye: Vec3, yaw: f32, pitch: f32, w: usize, flash: f32, walk: f3
             let [load, go, away] = if layers.replaces("lancio") { [0.0; 3] } else { throw_pose(t) };
             let m = Mat4::from_translation(at + vec3(-1.0, 4.5, 0.0) + vec3(5.0, 6.0, -7.0) * load + vec3(-7.0, 7.0, 15.0) * go + vec3(-2.0, -34.0, -12.0) * away)
                 * Mat4::from_rotation_x(0.20 - load * 0.75 + go * 0.20 - away * 0.3) * Mat4::from_quat(extra_turn) * Mat4::from_rotation_z(0.12) * Mat4::from_rotation_y(-0.35);
-            if t < 1.06 { grenade(view * m * Mat4::from_scale(Vec3::splat(1.0 / CM)), w); }
-            hand(view, "mani_granata", m * layers.matrix("mano_dx"), vec3(3.75, -1.6, -8.35), elbow_r + vec3(4.0, -4.0, -4.0));
+            if t < 1.06 { grenade(view * m * body * Mat4::from_scale(Vec3::splat(1.0 / CM)), w); }
+            hand(view, "mani_granata", m * layers.matrix("mano_dx"), vec3(3.75, -1.6, -8.35), elbow_r + vec3(4.0, -4.0, -4.0), bend_r);
             return;
         }
         if w == 0 {
             // Colpo: carica breve, fendente verso il centro, rientro.
             let hit = smooth(since / 0.11) * (1.0 - smooth((since - 0.17) / 0.28));
             let m = Mat4::from_translation(at + vec3(-13.0, 7.0, 9.0) * hit) * turned * Mat4::from_rotation_y(-0.25 - hit * 0.25) * Mat4::from_rotation_z(0.35 * (1.0 - hit)) * Mat4::from_rotation_x(-0.95 + hit * 1.35);
-            assemble(view * m, 0, s.shot, None, Mat4::IDENTITY);
-            hand(view, "mani_stretta", m * layers.matrix("mano_dx") * Mat4::from_rotation_z(std::f32::consts::PI) * Mat4::from_rotation_x(FRAC_PI_2), vec3(2.3, -1.6, -7.35), elbow_r + vec3(3.0, -6.0, -2.0));
+            assemble(view * m, 0, s.shot, None, Mat4::IDENTITY, body);
+            hand(view, "mani_stretta", m * layers.matrix("mano_dx") * Mat4::from_rotation_z(std::f32::consts::PI) * Mat4::from_rotation_x(FRAC_PI_2), vec3(2.3, -1.6, -7.35), elbow_r + vec3(3.0, -6.0, -2.0), bend_r);
             return;
         }
         let Some(spec) = spec else { return };
@@ -267,10 +270,10 @@ pub fn viewmodel(eye: Vec3, yaw: f32, pitch: f32, w: usize, flash: f32, walk: f3
         let gun = Mat4::from_translation(at + vec3(1.5, 5.0, 3.0) * busy + vec3(0.0, 1.4, 0.0) * tap) * turned
             * Mat4::from_rotation_y(-0.30 * busy) * Mat4::from_rotation_x(-0.38 * busy) * Mat4::from_rotation_z(-0.55 * busy);
         let magazine = magazine_out(out) * layers.matrix("caricatore");
-        assemble(view * gun, w, if r > 0.80 && r < 0.95 && w != 9 && !keyed { (r - 0.80) * 0.45 } else { since }, Some(magazine), layers.matrix("mobile"));
+        assemble(view * gun, w, if r > 0.80 && r < 0.95 && w != 9 && !keyed { (r - 0.80) * 0.45 } else { since }, Some(magazine), layers.matrix("mobile"), body);
         // Mano destra sull'impugnatura; i calci a pistola in legno sono piu' inclinati.
         let tilt = match w { 1 => 0.45, 2 => 0.85, _ => 0.0 };
-        hand(view, "mani_presa", gun * Mat4::from_translation(vec3(0.0, -0.6, if w == 2 { -1.6 } else { 0.0 })) * Mat4::from_rotation_x(tilt) * layers.matrix("mano_dx"), fist(true), elbow_r);
+        hand(view, "mani_presa", gun * Mat4::from_translation(vec3(0.0, -0.6, if w == 2 { -1.6 } else { 0.0 })) * Mat4::from_rotation_x(tilt) * layers.matrix("mano_dx"), fist(true), elbow_r, bend_r);
         let elbow_l = vec3(at.x - 30.0, at.y - 24.0, at.z + 1.0);
         let hold_l = gun * if spec.left.1 { action(w, since) * layers.matrix("mobile") } else { Mat4::IDENTITY };
         let (move_l, turn_l) = layers.offset("mano_sx");
@@ -279,15 +282,15 @@ pub fn viewmodel(eye: Vec3, yaw: f32, pitch: f32, w: usize, flash: f32, walk: f3
         if grab > 0.0 || keyed && move_l.length() > 1.0 {
             let place = left_hand(w).lerp(magazine.transform_point3(magazine_grip(w)), grab) + move_l;
             let grab = if keyed { (move_l.length() / 12.0).min(1.0) } else { grab };
-            hand(view, "mani_pugno", gun * Mat4::from_translation(place) * Mat4::from_rotation_x(if keyed { 0.0 } else { 0.35 * grab }) * left, fist(false), elbow_l + vec3(0.0, -6.0, -4.0) * grab);
+            hand(view, "mani_pugno", gun * Mat4::from_translation(place) * Mat4::from_rotation_x(if keyed { 0.0 } else { 0.35 * grab }) * left, fist(false), elbow_l + vec3(0.0, -6.0, -4.0) * grab, bend_l);
         } else { match spec.left.0 {
-            Left::Fist(p) => hand(view, "mani_pugno", hold_l * Mat4::from_translation(p + move_l) * left, fist(false), elbow_l),
-            Left::Under(p) => hand(view, "mani_sotto", hold_l * Mat4::from_translation(p + move_l) * left * Mat4::from_rotation_y(0.12), vec3(-1.6, -5.4, -7.2), elbow_l),
-            Left::Side(p) => hand(view, "mani_pugno", hold_l * Mat4::from_translation(p + move_l) * left * Mat4::from_rotation_z(FRAC_PI_2), fist(false), elbow_l),
+            Left::Fist(p) => hand(view, "mani_pugno", hold_l * Mat4::from_translation(p + move_l) * left, fist(false), elbow_l, bend_l),
+            Left::Under(p) => hand(view, "mani_sotto", hold_l * Mat4::from_translation(p + move_l) * left * Mat4::from_rotation_y(0.12), vec3(-1.6, -5.4, -7.2), elbow_l, bend_l),
+            Left::Side(p) => hand(view, "mani_pugno", hold_l * Mat4::from_translation(p + move_l) * left * Mat4::from_rotation_z(FRAC_PI_2), fist(false), elbow_l, bend_l),
             Left::None => {}
         } }
         if sights.is_some() {
-            if let Some(x) = model(&format!("{}_vetro", spec.name)) { x.draw_glass(view * gun * Mat4::from_scale(Vec3::splat(1.0 / CM)), SUN.get(), vec4(0.35, 0.5, 0.62, 0.07)); }
+            if let Some(x) = model(&format!("{}_vetro", spec.name)) { x.draw_glass(view * gun * body * Mat4::from_scale(Vec3::splat(1.0 / CM)), SUN.get(), vec4(0.35, 0.5, 0.62, 0.07)); }
         }
 
         // Bossoli espulsi a destra; pompa e otturatore li buttano fuori quando si aprono.
@@ -295,7 +298,7 @@ pub fn viewmodel(eye: Vec3, yaw: f32, pitch: f32, w: usize, flash: f32, walk: f3
         let delay = match w { 1 => 0.24, 9 => 0.46, _ => 0.0 };
         if !s.ejected && s.shot >= delay && spec.eject.z > 0.0 {
             s.ejected = true;
-            let r = |a: f32, b: f32| macroquad::rand::gen_range(a, b);
+            let r = |a: f32, b: f32| crate::chance::gen_range(a, b);
             let dir = world.transform_vector3(vec3(r(170.0, 230.0), r(90.0, 150.0), r(-60.0, -10.0)));
             s.casings.push(Casing { pos: world.transform_point3(spec.eject), vel: dir, turn: vec3(r(0.0, 0.4), 0.0, 0.0), spin: vec3(r(-9.0, 9.0), r(8.0, 22.0), 0.0), life: 0.7, shell: w == 1 });
         } else { s.ejected |= s.shot >= delay; }

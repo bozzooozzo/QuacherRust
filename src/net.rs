@@ -24,12 +24,12 @@ pub const PORT: u16 = 27500;
 /// Primo valore di ogni pacchetto di stato: va aumentato ogni volta che cambia il formato.
 /// 1234 = fino alla 0.3.3, 1235 = granate e regole CQB.
 /// 1236 = posizioni del corpo, 1237 = squadre, round e bomba, 1238 = ricarica e zone di partenza.
-const MAGIC: f32 = 1240.0;
+const MAGIC: f32 = 1241.0;
 /// Risposta a chi usa un'altra versione, e saluto verso gli amici non ancora entrati.
-const VERSION: &[u8] = b"VERSION!1240";
+const VERSION: &[u8] = b"VERSION!1241";
 /// Celle cadute di vetri e tramezzi.
 const WALLS: &[u8] = b"WALLS!!!";
-const PUNCH: &[u8] = b"PUNCH1240";
+const PUNCH: &[u8] = b"PUNCH1241";
 /// Valori per giocatore e intestazione del pacchetto di stato.
 const ACTOR: usize = 36;
 const HEAD: usize = 38;
@@ -368,7 +368,7 @@ impl Server {
         let win = if majority {
             leaders.first().copied()
         } else if all_voted && !leaders.is_empty() {
-            Some(leaders[macroquad::rand::gen_range(0, leaders.len())])
+            Some(leaders[crate::chance::gen_range(0, leaders.len())])
         } else {
             None
         };
@@ -506,6 +506,8 @@ pub struct Client {
     pub ping_ms: u32,
     /// Chi ospita usa un'altra versione del gioco.
     pub mismatch: bool,
+    /// Chi ospita gioca una mappa privata che qui non c'e' (o e' diversa).
+    pub absent: bool,
     throw: (u8, u8), // contatore, granata * 2 + 1 se lungo
     pub names: std::collections::HashMap<u32, String>,
     /// Messaggi di chat ricevuti (id, testo), da mostrare e svuotare.
@@ -520,13 +522,13 @@ fn round_state(m: &Match) -> [f32; HEAD - ROUND] {
     let (bomb, holder) = match m.bomb { Bomb::None => (0, 0), Bomb::Carried(id) => (1, id), Bomb::Dropped => (2, 0), Bomb::Planted => (3, 0), Bomb::Exploded => (4, 0), Bomb::Defused => (5, 0) };
     let last = m.last.map_or(0, |(s, why)| 1 + s + 2 * match why { Reason::Kills => 0, Reason::Time => 1, Reason::Blast => 2, Reason::Defused => 3 });
     let work = m.work.unwrap_or((0, -1.0));
-    [m.round as f32, m.rules.rounds as f32, m.rules.overtime as u8 as f32, m.score[0] as f32, m.score[1] as f32, m.attack as f32, m.clock, m.pause, last as f32,
+    [m.round as f32, m.rules.rounds as f32, (m.rules.overtime as u8 + 2 * m.rules.bhop as u8) as f32, m.score[0] as f32, m.score[1] as f32, m.attack as f32, m.clock, m.pause, last as f32,
         m.winner.map_or(0, |w| w + 1) as f32, bomb as f32, holder as f32, m.at.x, m.at.y, m.at.z, m.fuse, work.0 as f32, work.1]
 }
 
 fn read_round(m: &mut Match, v: &[f32]) {
     let n = |i: usize| v[i].max(0.0) as u32;
-    (m.round, m.rules.rounds, m.rules.overtime, m.score, m.attack) = (n(0), n(1).clamp(1, 60), v[2] > 0.0, [n(3), n(4)], n(5).min(1) as u8);
+    (m.round, m.rules.rounds, m.rules.overtime, m.rules.bhop, m.score, m.attack) = (n(0), n(1).clamp(1, 60), n(2) & 1 == 1, n(2) & 2 == 2, [n(3), n(4)], n(5).min(1) as u8);
     (m.clock, m.pause, m.fuse, m.at) = (v[6], v[7], v[15], vec3(v[12], v[13], v[14]));
     m.last = n(8).checked_sub(1).filter(|k| *k < 8).map(|k| ((k % 2) as u8, [Reason::Kills, Reason::Time, Reason::Blast, Reason::Defused][k as usize / 2]));
     m.winner = n(9).checked_sub(1).map(|w| w.min(2) as u8);
@@ -547,7 +549,7 @@ impl Client {
             .find(SocketAddr::is_ipv4)
             .ok_or_else(|| std::io::Error::other("indirizzo IPv4 non trovato"))?;
         socket.set_nonblocking(true)?;
-        Ok(Client { socket, server: addr, token: 0, seq: 0, loaded: None, nat: Nat::new(), last: Instant::now(), id: u32::MAX, spawn: 0, vote: 0.0, squad: 0, zone: 0, ready: false, ping_ms: 0, mismatch: false, throw: (0, 0), chat: vec![], names: Default::default(), name_sent: Instant::now() - std::time::Duration::from_secs(2), ping_mark: Instant::now(), ping_waiting: false })
+        Ok(Client { socket, server: addr, token: 0, seq: 0, loaded: None, nat: Nat::new(), last: Instant::now(), id: u32::MAX, spawn: 0, vote: 0.0, squad: 0, zone: 0, ready: false, ping_ms: 0, mismatch: false, absent: false, throw: (0, 0), chat: vec![], names: Default::default(), name_sent: Instant::now() - std::time::Duration::from_secs(2), ping_mark: Instant::now(), ping_waiting: false })
     }
 
     pub fn connect(&mut self, addr: SocketAddr) {
@@ -626,6 +628,8 @@ impl Client {
             if buf[..len].starts_with(b"MAP!") {
                 let Some(text) = crate::maps::unpacked(&buf[4..len]) else { continue; };
                 let text = text.as_str();
+                self.absent = crate::privata::missing(text);
+                if self.absent { continue; }
                 if text != w.text && self.loaded.is_none_or(|t| t.elapsed().as_secs() >= 2) && (text.is_empty() || crate::maps::validate(text)) {
                     w.load(text);
                     self.loaded = Some(Instant::now());

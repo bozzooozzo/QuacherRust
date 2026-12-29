@@ -29,7 +29,8 @@ void main() {
     vec4 tex = texture2D(albedo_map, v_uv);
     vec3 orm = texture2D(orm_map, v_uv).rgb;
     vec3 relief_map = texture2D(normal_map, v_uv).xyz;
-    if (local.w > 0.5) {
+    bool raw = local.w > 1.5; // mappe private: la luce ambiente ha gia' il suo colore
+    if (local.w > 0.5 && !raw) {
         // Terreni e rocce: a chiazze la stessa texture piu' larga e spostata, cosi' la ripetizione non si vede.
         vec2 wide = v_uv * 0.43 + vec2(0.37, 0.61);
         float k = smoothstep(0.42, 0.58, texture2D(noise_map, v_uv * 0.11).g);
@@ -37,7 +38,7 @@ void main() {
         orm = mix(orm, texture2D(orm_map, wide).rgb, k);
         relief_map = mix(relief_map, texture2D(normal_map, wide).xyz, k);
     }
-    float alpha = tex.a * tint.a;
+    float alpha = tex.a * tint.a * (raw && extra.z < 0.5 ? v_color.a : 1.0);
     if (alpha < params.w) discard;
     vec3 base = tex.rgb * tex.rgb * (tex.rgb * 0.305 + 0.695) * tint.rgb; // sRGB -> lineare
     float rough = clamp(orm.g * params.x, 0.05, 1.0);
@@ -50,7 +51,7 @@ void main() {
     float sunlight = extra.x * l4.r;
     vec3 around = local.xyz * l4.gba;
     around.x += extra.w * 0.16 * max(1.0 - around.x, 0.0); // i personaggi non spariscono mai nel buio
-    if (extra.z < 0.5) { base *= v_color.rgb; ao *= v_color.a; }
+    if (extra.z < 0.5) { base *= v_color.rgb; if (!raw) ao *= v_color.a; }
 
     vec3 vn = normalize(v_normal);
     vec3 t = normalize(v_tangent.xyz);
@@ -59,7 +60,7 @@ void main() {
     vec3 n = normalize(t * nm.x + b * nm.y + vn * nm.z);
 
     // Macchie larghe in spazio mondo: rompono la ripetizione delle texture.
-    if (extra.w < 0.5) {
+    if (extra.w < 0.5 && !raw) {
         vec2 q = (abs(vn.y) > 0.7 ? v_world.xz : vec2(v_world.x + v_world.z, v_world.y)) * 0.00061;
         vec4 big = texture2D(noise_map, q);
         base *= 0.80 + 0.40 * (big.r * 0.6 + big.b * 0.4);
@@ -87,9 +88,9 @@ void main() {
     float relief = 1.0 + 0.8 * dot(n - vn, vec3(l.x * 0.7, 0.55, l.z * 0.7));
     vec3 bounce = around.y * sun.rgb * vec3(0.52, 0.47, 0.40) + around.z * lamp.rgb;
     float up = n.y * 0.5 + 0.5;
-    vec3 ambient = (mix(ground.rgb, sky.rgb, up) * around.x + bounce) * ao * relief;
+    vec3 ambient = (raw ? around : mix(ground.rgb, sky.rgb, up) * around.x + bounce) * ao * relief;
     vec3 r = reflect(-v, n);
-    vec3 env = (mix(ground.rgb, sky.rgb * 1.25, smoothstep(-0.25, 0.35, r.y)) * around.x + bounce) * ao;
+    vec3 env = (raw ? around : mix(ground.rgb, sky.rgb * 1.25, smoothstep(-0.25, 0.35, r.y)) * around.x + bounce) * ao;
     float g = 1.0 - nv;
     float g2 = g * g;
     vec3 fenv = f0 + (max(vec3(1.0 - rough), f0) - f0) * g2 * g2 * g;

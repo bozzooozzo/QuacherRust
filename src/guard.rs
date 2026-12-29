@@ -37,7 +37,7 @@ pub struct Guard {
 /// Il centro del giocatore e' dentro un solido (chi gioca pulito ne dista sempre almeno 10 unita').
 fn buried(p: Vec3, chest: Vec3, map: &[Brush]) -> bool {
     let c = p + chest;
-    map.iter().any(|b| !b.off && b.planes.iter().all(|(n, d)| n.dot(c) < *d - 2.0))
+    map.iter().any(|b| !b.off && !b.planes.is_empty() && b.planes.iter().all(|(n, d)| n.dot(c) < *d - 2.0))
 }
 
 /// Un muro separa i due punti? Se si perdono pacchetti la linea retta puo' tagliare uno spigolo: si provano anche i giri vicini.

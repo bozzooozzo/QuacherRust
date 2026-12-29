@@ -119,7 +119,7 @@ async fn tour(dir: &str, filter: &str, views: usize) {
                     let top = vec3(random(lo.x, hi.x), hi.y + random(40.0, 200.0), random(lo.z, hi.z));
                     let k = trace(top, top - Vec3::Y * 900.0);
                     found = top - Vec3::Y * 900.0 * k + Vec3::Y;
-                    let inside = map.iter().any(|b| b.planes.iter().all(|(n, d)| n.dot(found + Vec3::Y * 40.0) < *d));
+                    let inside = map.iter().any(|b| !b.planes.is_empty() && b.planes.iter().all(|(n, d)| n.dot(found + Vec3::Y * 40.0) < *d));
                     if !inside && k > 0.02 && k < 1.0 && (0..8).all(|d| { let d = d as f32 * 0.785; trace(found + Vec3::Y * 40.0, found + vec3(d.cos() * 40.0, 40.0, d.sin() * 40.0)) >= 1.0 }) { break; }
                 }
                 found

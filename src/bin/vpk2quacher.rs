@@ -19,6 +19,8 @@ mod maps;
 #[cfg(test)]
 mod online { pub fn stems() -> Vec<String> { vec![] } pub fn load(_: &str) -> Option<String> { None } }
 #[cfg(test)]
+mod privata { pub fn stems() -> Vec<String> { vec![] } pub fn load(_: &str) -> Option<String> { None } pub fn valid(_: &str) -> bool { false } pub fn solid(_: &str) -> Option<crate::physics::Brush> { None } }
+#[cfg(test)]
 #[path = "../objmap.rs"]
 #[allow(dead_code)]
 mod objmap;

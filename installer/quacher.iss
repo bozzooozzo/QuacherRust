@@ -52,9 +52,10 @@ Name: "{autodesktop}\Quacher"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{
 Filename: "{app}\{#MyAppExeName}"; Description: "Avvia Quacher"; WorkingDir: "{app}"; Flags: postinstall nowait skipifsilent
 
 [Code]
-{ Versione piu' recente tra quella del gioco installato (version.txt, aggiornata dal launcher)
-  e quella registrata dall'installer. Il gioco e' in {app}; impostazioni, mappe e statistiche
-  stanno nella stessa cartella e non vengono mai cancellate. }
+// Versione piu' recente tra quella del gioco installato (version.txt, aggiornata dal launcher)
+// e quella registrata dall'installer. Impostazioni, mappe e statistiche stanno nella cartella
+// del gioco e non vengono mai cancellate.
+// Attenzione: niente parentesi graffe nei commenti, una costante come quella della cartella li chiude.
 
 function NextPart(var S: String): Integer;
 var P: Integer;

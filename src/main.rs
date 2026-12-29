@@ -24,11 +24,14 @@ mod menu;
 mod objmap;
 mod online;
 mod bot;
+mod chance;
 mod nav;
 mod net;
 mod physics;
+mod recoil;
 mod pickups;
 mod platform;
+mod privata;
 mod props;
 mod room;
 mod skin;
@@ -125,7 +128,7 @@ fn ranking(s: &Session, my_id: u32, my_name: &str) -> Vec<hud::Row> {
 #[macroquad::main(window)]
 async fn main() {
     platform::prepare();
-    rand::srand(macroquad::miniquad::date::now() as u64);
+    chance::srand(macroquad::miniquad::date::now() as u64);
     let mut session: Option<Session> = None;
     let (mut ip, mut error) = (String::new(), String::new());
     let (mut yaw, mut pitch, mut acc) = (std::f32::consts::FRAC_PI_2, 0.0f32, 0.0f32);
@@ -135,6 +138,7 @@ async fn main() {
     let mut weapon_slot = 0usize;
     let mut weapon = 6usize;
     let mut sniper_aiming = false;
+    let mut recoil = recoil::Recoil::default();
     let mut previous_pad_alt = false;
     let mut arsenal = loadout::Arsenal::load();
     let mut loadout_open = false;
@@ -456,6 +460,7 @@ async fn main() {
         was_lobby = s.world.lobby;
         click |= grabbed && (mouse_now(MouseButton::Left) || controls.edge(|s| s.fire));
         let delta = mouse_delta_position() * vec2(screen_width(), screen_height()) * 0.5;
+        let before = vec2(yaw, pitch);
         if grabbed {
             let slow = if !sniper_aiming { 1.0 } else if weapon == 9 { set.scope_sens } else { set.ads_sens };
             let delta = if controls.touch.active { Vec2::ZERO } else { delta };
@@ -467,6 +472,11 @@ async fn main() {
             pitch = (pitch + look.y * if set.pad_invert { -1.0 } else { 1.0 } * set.pad_sens * slow * 2.4 * get_frame_time()).clamp(-1.55, 1.55);
             yaw += controls.touch.drag.x * set.touch_sens * slow * 2.6;
             pitch = (pitch - controls.touch.drag.y * set.touch_sens * slow * 2.0).clamp(-1.55, 1.55);
+            let id = s.client.as_ref().map_or(0, |c| c.id);
+            if let Some(a) = s.world.actors.iter().find(|a| a.id == id && a.hp > 0) {
+                let kick = recoil.step(a.weapon, a.shots_fired, sniper_aiming, a.body.stance, vec2(yaw, pitch) - before, get_frame_time());
+                (yaw, pitch) = (yaw + kick.x, (pitch + kick.y).clamp(-1.55, 1.55));
+            }
         }
         let pad_connected = controls.assisted();
         if grabbed && ((pad_connected && set.aim_pad) || (!pad_connected && set.aim_mouse)) {
@@ -538,6 +548,7 @@ async fn main() {
         }
         let _ = upnp.as_ref().map(|r: &std::sync::mpsc::Receiver<String>| r.try_recv());
         let tactical = s.world.tactical();
+        let bhop = s.world.siege.rules.bhop;
         // La rotella salta nell'arena; in CQB sceglie la granata, o l'arma se non se ne ha una in mano.
         let scroll = if grabbed && !chat_open && !loadout_open { -mouse_wheel().1.signum() as i32 * (mouse_wheel().1 != 0.0) as i32 } else { 0 };
         wheel |= !tactical && mouse_wheel().1 != 0.0;
@@ -667,6 +678,7 @@ async fn main() {
                     if a.hp > 0 && !frozen {
                         // Stesse regole di movimento di chi ospita.
                         a.body.tactical = tactical;
+                        a.body.hop = tactical && bhop;
                         a.body.drag = if tactical { game::gait(a, walk) } else { 0.0 };
                         let still = Input { yaw: input.yaw, duck: input.duck, posture: input.posture, ..Default::default() };
                         a.body.tick(if a.using && my_job.is_some() { &still } else { &input }, &s.world.map);
@@ -726,6 +738,7 @@ async fn main() {
             if life != spawn_seen {
                 spawn_seen = life;
                 posture = physics::STAND;
+                recoil = Default::default();
                 hand.put_away();
                 (yaw, pitch) = ((-a.body.pos.z).atan2(-a.body.pos.x), 0.0);
                 if let Some(z) = s.world.course.get(a.course.stage + 1) { let d = course::point(z) - a.body.pos; yaw = d.z.atan2(d.x); }
@@ -789,7 +802,7 @@ world::shadow(floor, altitude);
                 }
             }
         }
-        parts.shots(&s.world.actors, my_id, eye, &s.world.map);
+        parts.shots(&s.world.actors, watched.unwrap_or(my_id), eye, &s.world.map);
         // I tre colpi piantati piu' vicini si sentono, ognuno con il suo materiale.
         let mut struck = std::mem::take(&mut parts.struck);
         struck.sort_by(|a, b| a.0.distance_squared(eye).total_cmp(&b.0.distance_squared(eye)));
@@ -882,6 +895,20 @@ world::shadow(floor, altitude);
         world::draw_glass();
         parts.draw(get_frame_time(), eye);
         grenades_fx::draw(&s.world, eye, yaw, pitch);
+        if let Some(a) = watched.and_then(|id| s.world.actors.iter().find(|a| a.id == id && a.hp > 0)) {
+            // Con gli occhi di un compagno si vedono anche le sue mani.
+            let held = if a.holding > 0 { a.holding } else { a.weapon };
+            let who = 1000 + a.id as usize * 100 + held;
+            if who != shown { (shown, shown_at) = (who, get_time()); }
+            let hand_camera = weapon::camera(eye, yaw, pitch);
+            set_camera(&hand_camera);
+            gfx::set_view(hand_camera.matrix(), eye);
+            gfx::clear_depth();
+            weapon::set_sun(world::sun_at(eye, &s.world.map));
+            weapon::set_reload(game::reload_progress(a));
+            weapon::set_throw(if a.anim.throw > 0.0 { 1.0 + (1.0 - a.anim.throw) * weapon::THROW } else { 0.0 });
+            weapon::viewmodel(eye, yaw, pitch, held, if a.holding == 0 { a.flash } else { 0.0 }, a.walk, a.amp * (1.0 - a.air), ((get_time() - shown_at) * 5.0).min(1.0) as f32, a.alt && a.holding == 0 && a.weapon != 9);
+        }
         if let Some(a) = s.world.actors.iter().find(|a| a.id == my_id && a.hp > 0) {
             // Dopo il rilascio il braccio finisce il gesto, poi torna l'arma.
             let since = (get_time() - thrown.1) as f32;
@@ -959,10 +986,10 @@ world::shadow(floor, altitude);
                 let weapon_sound = audio::WEAPON_SOUNDS.get(a.weapon).copied().unwrap_or("sparo_m4");
                 let at = if mine { a.body.pos } else { a.seen };
                 // Passi e atterraggi cambiano con il pavimento.
-                let step = if moves.step { physics::trace_hit(at + vec3(0.0, 8.0, 0.0), at - vec3(0.0, 40.0, 0.0), &s.world.map).map_or("passo", |h| audio::step_sound(s.world.map[h.2].material)) } else { "passo" };
+                let step = if moves.step { physics::trace_hit(at + vec3(0.0, 8.0, 0.0), at - vec3(0.0, 40.0, 0.0), &s.world.map).map_or("passo", |h| audio::step_sound(physics::surface(&s.world.map, h.2, at + vec3(0.0, 8.0 - 48.0 * h.0, 0.0)))) } else { "passo" };
                 let reload = match a.weapon { 9 => "ricarica_cecchino", 10 => "ricarica_mp5k", _ => "ricarica_m4" };
                 // Il bossolo tocca terra poco dopo lo sparo; a raffica se ne sente uno su due.
-                if moves.shot && (matches!(a.weapon, 1 | 9) || matches!(a.weapon, 10 | 11) && macroquad::rand::gen_range(0, 2) == 0) {
+                if moves.shot && (matches!(a.weapon, 1 | 9) || matches!(a.weapon, 10 | 11) && crate::chance::gen_range(0, 2) == 0) {
                     sound.play_later("bossolo", 1.0, ear, yaw, at, 420.0, match a.weapon { 1 => 0.62, 9 => 0.9, _ => 0.42 });
                 }
                 for (on, name, gain, range) in [(moves.shot, weapon_sound, 1.0, 4500.0), (moves.step, step, if quiet { 0.35 } else { 1.0 }, if quiet { 450.0 } else { 1400.0 }), (moves.jump, "salto", 0.7, 1400.0), (moves.land, "atterraggio", 0.9, 1400.0), (slid, "scivolata", 0.9, 1200.0), (tactical && t.reloads(a.reload > 0.0 && a.hp > 0), reload, 1.0, 900.0)] {
@@ -1064,6 +1091,7 @@ world::shadow(floor, altitude);
             hud::network(&["Connessione persa con chi ospita", "Aspetto che torni..."]);
             if s.client.as_ref().is_some_and(|c| c.mismatch) { hud::notice("Chi ospita usa un'altra versione di Quacher: aggiornate entrambi il gioco."); }
         }
+        if s.client.as_ref().is_some_and(|c| c.absent) { hud::notice("Chi ospita gioca una mappa privata di CS2: convertila anche tu con Quacher Editor."); }
         killfeed.retain(|k| get_time() - k.at < 5.0);
         if killfeed.len() > 5 { killfeed.drain(..killfeed.len() - 5); }
         if playing { hud::killfeed(&killfeed); }
@@ -1193,6 +1221,7 @@ world::shadow(floor, altitude);
                 let players = s.world.actors.iter().filter(|a| !a.bot && people(a.id)).map(|a| (if a.id == me { profile.name.clone() } else { player_name(s, a.id, false) }, a.id == me, a.id == 0, a.squad)).collect();
                 let searching = s.client.as_ref().is_some_and(|c| c.id == u32::MAX || c.last.elapsed().as_secs() >= 3);
                 let note = if s.client.as_ref().is_some_and(|c| c.mismatch) { "Chi ospita usa un'altra versione di Quacher: aggiornate entrambi il gioco." }
+                    else if s.client.as_ref().is_some_and(|c| c.absent) { "Chi ospita gioca una mappa privata di CS2: convertila anche tu con Quacher Editor." }
                     else if s.server.as_ref().and_then(|sv| sv.stranger).is_some_and(|t| t.elapsed().as_secs() < 10) { "Un giocatore con un'altra versione del gioco prova a entrare" } else { "" };
                 match hud::room(&hud::Room { code: &room_code, players, map: (&list[current].0, &s.world.text), host, searching, cqb, note }) {
                     hud::RoomChoice::Stay => {}
