@@ -1,0 +1,24 @@
+PERSONAGGI - COME CAMBIARLI
+===========================
+Gli otto operatori sono op0 ... op7 (chi sono: docs/PERSONAGGI.md). Per sostituirne uno metti i tuoi file
+in assets/gfx/characters/, accanto al gioco. Non serve ricompilare: si leggono all'avvio.
+
+CAMBIARE SOLO I COLORI
+  op0_a.jpg    colore
+  op0_n.jpg    rilievo (normal map OpenGL)
+  op0_orm.jpg  rosso = ombre, verde = ruvidita', blu = metallo
+Puoi metterne anche uno solo. Quadrate, 1024 x 1024 consigliato. Vale anche il .png.
+
+CAMBIARE LA FORMA
+  op0.obj      il tuo modello, stesso nome dell'operatore
+1. Apri in Blender assets/models/templates/operatore.obj: e' la posa di partenza (braccia aperte a 45 gradi).
+2. Modella sopra quella sagoma, senza spostare spalle, gomiti, polsi, anche, ginocchia e caviglie.
+3. Esporta in OBJ con le UV: scala 1, Y in alto, il personaggio guarda verso +Z, alto 56 unita'.
+Non serve lo scheletro: ogni punto segue le ossa del punto piu' vicino dell'operatore originale.
+Al massimo 65.000 vertici, 7.000 triangoli consigliati. Aggiungi anche le tue texture op0_a.jpg e le altre.
+
+TORNARE ALL'ORIGINALE
+  Cancella i tuoi file: l'originale e' dentro il programma.
+
+braccia.bin e braccia_*.jpg sono le braccia della visuale in prima persona.
+I vecchi file assets/models/soldato.obj non vengono piu' usati.

@@ -3046,6 +3046,7 @@ dependencies = [
  "bytemuck",
  "byteorder",
  "color_quant",
+ "jpeg-decoder",
  "num-traits",
  "png 0.17.16",
 ]
@@ -3206,6 +3207,12 @@ dependencies = [
  "getrandom 0.4.4",
  "libc",
 ]
+
+[[package]]
+name = "jpeg-decoder"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "00810f1d8b74be64b13dbf3db89ac67740615d6c891f0e7b6179326533011a07"
 
 [[package]]
 name = "js-sys"
@@ -4412,13 +4419,16 @@ checksum = "9d5207175643fe365c695fd1305b42d6092df342c55a9e9468fed7f65b6ad54f"
 
 [[package]]
 name = "quacher"
-version = "0.3.3"
+version = "0.5.0"
 dependencies = [
  "bevy",
  "gilrs",
  "igd-next",
+ "image 0.24.9",
  "kira",
  "macroquad",
+ "miniz_oxide 0.9.1",
+ "ndk-context",
  "sha2",
 ]
 

@@ -1,18 +1,27 @@
 SUONI DI QUACHER
 
-Per cambiare un suono: sovrascrivi il file con il tuo .wav, con lo STESSO NOME (va bene anche .ogg).
+I suoni sono montati da registrazioni vere: autori e licenze in tools/audio/fonti/CREDITI.md (va tenuto insieme al gioco).
+
+Per cambiare un suono: scheda Suoni dell'editor, oppure sovrascrivi il file con il tuo .wav, con lo STESSO NOME (va bene anche .ogg).
 Con il gioco aperto premi F9 per ricaricare i suoni senza riavviare.
-Per le varianti aggiungi un numero: passo_5.wav, sparo_m4_1.wav, sparo_m4_2.wav... il gioco sceglie a caso.
-(Se aggiungi varianti numerate, il file senza numero resta una di quelle: cancellalo se non lo vuoi.)
+Le varianti hanno un numero: passo_1.wav, passo_2.wav... il gioco sceglie a caso. Cancella quelle che non vuoi.
 Se un file non si sente, guarda errori.txt in questa cartella.
 
 ARMI            sparo_piccozza  sparo_schioppo  sparo_doppiacanna  sparo_sparachiodi  sparo_perforatore
                 sparo_lanciagranate  sparo_lanciarazzi  sparo_folgoratore  sparo_raygun  sparo_cecchino
-                sparo_mp5k  sparo_m4
-MOVIMENTO       passo_1..4  salto  atterraggio  cambio_arma  raccolta
-MONDO           esplosione
+                sparo_mp5k  sparo_m4  bossolo  cambio_arma  ricarica_m4 (2,3 s)  ricarica_mp5k (2 s)  ricarica_cecchino (2,8 s)
+PASSI           passo (cemento e pietra)  passo_metallo  passo_legno  passo_terra  passo_ghiaia  passo_erba  passo_neve  passo_moquette
+MOVIMENTO       salto  atterraggio  scivolata  raccolta  caduta (un corpo a terra)
+COLPI SUI MURI  impatto_muro  impatto_metallo  impatto_legno  impatto_terra
+MONDO           esplosione  vetro_rotto  muro_rotto
+BOMBA E ROUND   bomba_tasti (innesco e disinnesco)  bomba_innescata  bomba_bip  bomba_disinnescata  bomba_esplosione  round_vinto  round_perso
+GRANATE         spoletta (lancio)  granata_rimbalzo  granata_esplosione  flash  fischio (orecchie dopo il flash)
+                fumo (5 s)  fuoco (6 s, quanto dura l'incendio)  esca (si accende; poi usa sparo_mp5k e sparo_m4)
 SEGNALI         colpito  headshot  uccisione  danno  conto (3, 2, 1)  via  vittoria  sconfitta  menu_click
-SOTTOFONDO      musica_menu  ambiente   (non ci sono ancora: aggiungili tu, vanno in ripetizione)
+SOTTOFONDO      ambiente_giorno  ambiente_tramonto  ambiente_nuvoloso  ambiente_neve  ambiente_notte  ambiente_interno (secondo la mappa)
+                musica_menu (non c'e' ancora: finche' manca, nel menu si sente ambiente_tramonto)
 
-Consigli: passi, colpi e salti in MONO, 44100 Hz; brevi e senza silenzio all'inizio.
-I suoni degli altri giocatori si attenuano con la distanza e arrivano da destra o sinistra.
+Consigli: tutto in MONO tranne i sottofondi; niente silenzio all'inizio.
+Ci pensa il gioco a: distanza, destra e sinistra, acuti che si perdono lontano o dietro un muro, eco nelle mappe al chiuso, udito ovattato dopo un flash.
+
+tools/audio/suoni.py rifa' tutti i suoni dalle fonti: non lanciarlo se ne hai cambiati a mano, oppure passagli solo i nomi da rifare.

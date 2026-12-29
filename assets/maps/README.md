@@ -1,36 +1,65 @@
-# Quacher external maps
+# Mappe di Quacher
 
-Every `.map` file in this directory is loaded at runtime by Quacher. Add a new map by placing a valid map file here; no Rust source change or game recompilation is required.
+Ogni file `.map` o `.obj` in questa cartella e' una mappa: basta aggiungerlo, senza ricompilare. Il nome del file e' il nome in
+gioco (`quattro-torri.map` -> "Quattro Torri", `casa-cqb.map` -> "Casa (CQB)"); la finale `-cqb`, `-surf`, `-vuoto` o
+`-competitiva` decide la categoria, tutto il resto va in Arena. I file che iniziano con `_` non compaiono nei menu.
 
-## File format
+Le mappe del gioco sono prodotte da `tools/maps/genera.py`: chi le cambia a mano o in Blender non deve rilanciare il generatore
+su quella mappa, altrimenti la riscrive. Se esistono sia `<nome>.obj` sia `<nome>.map`, vince l'OBJ.
 
-Map data is a single ASCII line containing semicolon-separated records:
+## Modificare una mappa in Blender
 
-- `v`: suspended/void map (omits the default floor and arena walls)
-- `z N`: arena half-size in map units
-- `b x y z width height depth [material]`: block
-- `r x y z width height depth [material]`: ramp
-- `q x y z width height depth [material]`: X-axis ramp
-- `s x z` or `s x y z`: spawn point
-- `j x y z target_x target_y target_z`: booster
-- `o assets/objects/model.obj x y z scale_x scale_y scale_z`: external OBJ model
+1. `quacher.exe --esporta-mappe` scrive tutte le mappe in `originali/mappe`.
+2. Blender: File > Import > Wavefront (.obj), modifica, File > Export > Wavefront (.obj) con le opzioni predefinite.
+3. Salva il file qui: stesso nome per sostituire una mappa, nome nuovo per aggiungerne una.
+4. Prova con `prova.bat`. Se la mappa non va, il motivo e' in `<nome>.errore.txt`.
 
-Coordinates and dimensions use map units (32 world units per map unit). Keep OBJ paths relative to the game root under `assets/objects/`.
+1 metro in Blender = 1 unita' mappa. Riferimenti: giocatore largo 1 e alto 1,75; porta 1,7 x 2,5; piano 3-4; gradino al massimo
+0,56; salto 1,4. Il nome dell'oggetto decide cos'e' (il numero finale e le copie `.001` non contano):
 
-Files whose names begin with an underscore are internal maps and are not shown in the map selection menu. Map display names are derived from the filename: underscores become spaces and each word is capitalized. Category is inferred from the name: `surf`, `competitive`, or `sandbox`; other maps appear under Arena.
+| Nome | Cos'e' |
+|---|---|
+| `blocco...` o qualsiasi altro nome | solido: conta il suo ingombro, quindi niente rotazioni libere |
+| `rampa...` | cuneo inclinato; il lato alto si legge dalla forma, si puo' ruotare di 90 gradi |
+| `dettaglio...` | blocco solo visivo, ci si passa attraverso (cornici, cavi, strisce a terra) |
+| `collisione...` | muro invisibile |
+| `arredo_<nome>...` | arredo; la freccia indica il davanti, il vertice alto la posizione. Si puo' ruotare |
+| `spawn...` | punto di partenza (almeno 8, non a vista tra loro) |
+| `sito_a...`, `sito_b...` | solo mappe `-cqb`: scatola che segna dove si innesca la bomba |
+| `attacco...`, `difesa...` | solo mappe `-cqb`: partenze delle due squadre, almeno 5 per una |
+| `vita...`, `scudo...`, `munizioni...` | oggetti da raccogliere, al massimo 24; se mancano li mette il gioco |
+| `salto...` + `arrivo...` | booster: stesso numero finale per la partenza e l'arrivo |
+| `ambiente_<nome>` | luce e cielo: `giorno`, `tramonto`, `nuvoloso`, `neve`, `notte`, `interno` |
+| `arena_z<N>` | mezza larghezza dell'area di gioco |
 
-Il nome del file diventa il nome in gioco: `quattro-torri.map` -> "Quattro Torri", `casa-cqb.map` -> "Casa (CQB)".
-La finale `-cqb`, `-surf`, `-vuoto` o `-competitiva` decide la categoria.
+Il materiale di Blender decide la texture: `mat_07_mattoni_rossi` (conta il numero, o il nome senza numero). Tabella in
+`docs/GRAFICA.md`; per usarne uno nuovo basta creare in Blender un materiale con quel nome.
 
-## Mappe in OBJ (Blender)
+Limiti: 1500 oggetti e 40.000 caratteri dopo la conversione (gli oggetti uguali messi a distanza costante vengono riuniti e pesano
+pochissimo: usa copie identiche e passi regolari).
 
-Un file `<nome>.obj` in questa cartella viene caricato come mappa e, se esiste anche `<nome>.map`, vince l'OBJ.
-Le mappe attuali gia' convertite sono in `originali/mappe` (si rigenerano con `quacher.exe --esporta-mappe`).
+## Formato `.map`
 
-1. Blender: File > Import > Wavefront (.obj), modifica, File > Export > Wavefront (.obj) con le opzioni predefinite.
-2. Salva il file qui: stesso nome per sostituire una mappa, nome nuovo per aggiungerne una.
-3. Prova con `prova.bat`. Se la mappa non va, il motivo e' in `<nome>.errore.txt`.
+Una riga ASCII, elementi separati da `;`, al massimo 40.000 byte e 1500 elementi scritti (1500 dopo le ripetizioni). Y in alto.
 
-Il nome dell'oggetto decide cos'e': `rampa...` (sale lungo un asse), `rampax...` (lungo l'altro),
-`spawn...`, `salto...` + `arrivo...` (booster), qualsiasi altro nome = blocco (conta il suo ingombro
-rettangolare: niente rotazioni o forme libere). 1 metro in Blender = 1 unita' mappa. Massimo 300 oggetti.
+- `v`: niente pavimento ne' muri automatici (deve essere il primo); `z N`: mezza larghezza; `e nome`: ambiente
+- `b x y z largo alto profondo [materiale]`: blocco, da uno spigolo minimo
+- `r`, `R`, `q`, `Q` (stessi numeri): rampa alta a z minimo, z massimo, x minimo, x massimo
+- `d x y z largo alto profondo materiale`: dettaglio visivo; `c x y z largo alto profondo`: collisione invisibile
+- `p nome x y z gradi`: arredo; 0 guarda verso +z, 90 verso -x, 180 verso -z, 270 verso +x
+- `s x z` oppure `s x y z`: spawn; `h`, `a`, `m` con `x y z`: vita, scudo, munizioni
+- `j x y z x2 y2 z2`: booster
+- `S x y z largo alto profondo`: sito della bomba (il primo e' A); `T`, `D` (come `s`): partenze di chi attacca e di chi difende.
+  Se una mappa CQB non li ha, il gioco li ricava dagli spawn
+- Tre o piu' `S` in una mappa non CQB ne fanno un percorso a tempo: la prima e' la partenza, l'ultima l'arrivo, le altre i punti
+  di controllo, da toccare in ordine. Si corre senza armi e senza bot; cadere riporta all'ultimo punto; sul materiale 17
+  (container rosso) si puo' solo rimbalzare. I record restano in `quacher.percorsi`
+- `x volte dx dy dz [quanti]`: ripete gli ultimi `quanti` elementi (di norma 1) spostandoli ogni volta di (dx, dy, dz)
+- `o assets/objects/modello.obj x y z sx sy sz`: modello OBJ esterno (al massimo 16)
+
+## Generatore
+
+`python3 tools/maps/genera.py [--piante cartella] [nome...]` (servono numpy e Pillow) riscrive le mappe e le controlla: facce
+sovrapposte, spawn incastrati, a vista o scollegati, oggetti irraggiungibili, punti senza ritorno. `--piante` salva un PNG per mappa:
+a sinistra la vista dall'alto, a destra le zone raggiungibili colorate per quota. I pezzi riusabili stanno in `kit.py`, le piante
+nei file `mappe_*.py`. Per gli interni c'e' `Mappa.locali`: si disegna la pianta con una lettera per stanza e si elencano le porte.

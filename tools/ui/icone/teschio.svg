@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 64 64" fill="#fff"><defs>
+<path id="s" fill-rule="evenodd" d="M31 7C16 7 7 17 7 30c0 7 3 12 8 15l1 6c0 2 1 3 3 3h2v-5h3v8h4v-8h4v8h4v-8h3v5h3c2 0 3-1 3-3l1-6c5-3 8-8 8-15C54 17 46 7 31 7zM21 28c4 0 7 3 7 6s-3 6-7 6-7-2-7-6 3-6 7-6zm20 0c4 0 7 2 7 6s-3 6-7 6-7-3-7-6 3-6 7-6zM31 38l4 8h-3l-1-2-1 2h-3z"/>
+<clipPath id="a"><path d="M0 0h29l-3 10 9 6-4 8 10 3 5-5 20 9v33H0z"/></clipPath>
+<clipPath id="b"><path d="M31 0h12l-3 13 5 6-5 5-6-2 4-7-9-6z"/></clipPath>
+<clipPath id="c"><path d="M45 0h19v27L48 20l-5-7z"/></clipPath></defs>
+<use xlink:href="#s" clip-path="url(#a)"/>
+<g transform="translate(2.5 -4.5) rotate(5 38 12)"><use xlink:href="#s" clip-path="url(#b)"/></g>
+<g transform="translate(7 -3.5) rotate(16 50 18)"><use xlink:href="#s" clip-path="url(#c)"/></g>
+<path d="M56 1l4 1-2 4zM62 9l2 4-4 0z"/></svg>

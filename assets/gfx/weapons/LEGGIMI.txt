@@ -1,0 +1,11 @@
+MODELLI DELLE ARMI
+Per usare un tuo modello metti qui, accanto al gioco, un file con lo stesso nome di quello da sostituire:
+piccozza, schioppo, doppiacanna, sparachiodi, perforatore, lanciagranate, lanciarazzi, folgoratore, raygun, cecchino, mp5k, m4 (.obj)
+frammentazione, flash, fumogena, incendiaria, esca (.obj)
+
+- OBJ triangolato con normali e UV, 1 cm = 0,31 unita', canna verso +Z, Y in alto, impugnatura nell'origine.
+- `usemtl nome` usa le texture nome_a.jpg (colore), nome_n.jpg (normali OpenGL), nome_orm.jpg (occlusione, ruvidita', metallo).
+- Le parti che si muovono sono in <arma>_mobile.obj, quelle luminose in <arma>_luce.obj, le lenti in <arma>_vetro.obj:
+  se il tuo modello non le ha, metti un file vuoto con quel nome.
+- I file del vecchio sistema (assets/models/armaN.obj) non vengono piu' letti: rinominali e copiali qui.
+I modelli originali si rifanno con gli script in tools/weapons (cuoci.py, poi impacchetta.py).

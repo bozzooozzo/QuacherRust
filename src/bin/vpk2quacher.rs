@@ -2,12 +2,22 @@
 //! Un BSP è geometria compilata, non una sorgente modificabile: l'importatore estrae
 //! i file dall'archivio e crea un'arena vuota in scala (pavimento, pareti e punti di
 //! partenza) a partire dalle dimensioni del BSP. Non ricostruisce la geometria interna.
+/// Le prove qui sotto non hanno gli arredi veri: basta una scatola qualsiasi.
+#[cfg(test)]
+mod props {
+    use macroquad::prelude::{vec3, Vec3};
+    pub fn boxes(_name: &str) -> Vec<(Vec3, Vec3)> { vec![(Vec3::ZERO, vec3(8.0, 8.0, 8.0))] }
+}
 #[cfg(test)]
 #[path = "../physics.rs"]
 mod physics;
 #[cfg(test)]
 #[path = "../maps.rs"]
+#[allow(dead_code)]
 mod maps;
+/// Il convertitore non usa le mappe scaricate.
+#[cfg(test)]
+mod online { pub fn stems() -> Vec<String> { vec![] } pub fn load(_: &str) -> Option<String> { None } }
 #[cfg(test)]
 #[path = "../objmap.rs"]
 #[allow(dead_code)]

@@ -1,3 +1,7 @@
+use crate::grenades::{BotAim, Nade, Zone};
+use crate::loadout::Kit;
+use crate::hitbox;
+use crate::walls::{self, Pierce, Walls};
 use crate::physics::{self, trace, Brush, Input, Player, TICK};
 use macroquad::math::{vec3, Vec3};
 use macroquad::rand::gen_range;
@@ -6,6 +10,11 @@ use macroquad::rand::gen_range;
 pub enum Mode { Practice, Deathmatch, HandicapRoulette, Siege, GunGame, Host }
 
 pub const GUN_GAME_WEAPONS: [usize; 5] = [1, 2, 3, 6, 9];
+/// Le uccisioni da fare sono divise in parti uguali tra le armi: con 20 si cambia ogni 4.
+pub fn gun_game_weapon(frags: i32, limit: i32) -> usize {
+    let n = GUN_GAME_WEAPONS.len() as i32;
+    GUN_GAME_WEAPONS[(frags.max(0) * n / limit.max(1)).min(n - 1) as usize]
+}
 
 pub const HANDICAP_NAMES: [&str; 10] = [
     "Nessuno", "Senza salto", "Movimento lento", "Strafe invertito",
@@ -19,6 +28,18 @@ pub struct Actor {
     pub id: u32,
     /// Armi che il giocatore possiede (None = nessuna restrizione, per bot e modalità speciali).
     pub owned: Option<[usize; 3]>,
+    /// Granate della dotazione scelta: `nades` sono quelle rimaste in questa vita.
+    pub pouch: [u8; 5],
+    pub nades: [u8; 5],
+    /// Dotazione da indossare alla prossima rinascita.
+    pub next_kit: Option<Kit>,
+    /// Granata in mano (20..=24), 0 se impugna l'arma.
+    pub holding: usize,
+    pub throw_wait: f32,
+    /// Secondi di accecamento rimasti.
+    pub blind: f32,
+    pub bot_aim: BotAim,
+    pub brain: crate::bot::Brain,
     pub body: Player,
     pub yaw: f32,
     pub pitch: f32,
@@ -53,12 +74,31 @@ pub struct Actor {
     pub hurt: f32,
     pub last_hp: i32,
     pub jumping: bool,
+    pub anim: crate::character::Anim,
     pub armor: i32,
     pub ammo: [i32; 12],
     pub alt: bool,
     pub shield: bool, // invincibile finché non si muove o spara
     pub home: Vec3,
     pub seen: Vec3,
+    /// CQB: squadra (0 o 1), tasto della bomba premuto, velocita' a cui si muove davvero.
+    pub squad: u8,
+    /// CQB: colpi nei caricatori di cecchino, MP5K e M4; secondi alla fine della ricarica; richiesta di ricaricare.
+    pub mag: [i32; 3],
+    pub reload: f32,
+    pub reloading: usize,
+    pub want_reload: bool,
+    /// CQB: zona di partenza scelta quando si attacca e quando si difende; pronto a cominciare.
+    pub zone: [u8; 2],
+    pub ready: bool,
+    pub using: bool,
+    pub run: f32,
+    /// Percorsi: punto raggiunto e cronometro.
+    pub course: crate::course::Run,
+}
+
+impl Actor {
+    fn wear(&mut self, kit: Kit) { (self.owned, self.pouch, self.nades, self.next_kit) = (Some(kit.weapons), kit.grenades, kit.grenades, None); }
 }
 
 const SPAWNS: [(f32, f32); 6] = [(-900.0, -900.0), (900.0, 700.0), (-900.0, 700.0), (900.0, -900.0), (0.0, -950.0), (-1000.0, 0.0)];
@@ -101,6 +141,25 @@ pub const WEAPONS: [(&str, f32, i32, u32, f32, f32); 12] = [
 ];
 pub const BOOST: usize = 12;
 
+/// CQB, armi 9, 10 e 11: colpi per caricatore e secondi per cambiarlo (se e' vuoto serve anche armare).
+pub const MAGS: [i32; 3] = [5, 30, 30];
+pub const RELOAD: [f32; 3] = [2.8, 2.0, 2.3];
+const EMPTY_RELOAD: f32 = 0.4;
+/// Da 0 a 1 mentre si cambia il caricatore.
+pub fn reload_progress(a: &Actor) -> Option<f32> {
+    let m = mag_slot(a.weapon).filter(|_| a.reload > 0.0 && a.reloading == a.weapon && a.hp > 0)?;
+    Some((1.0 - a.reload / (RELOAD[m] + if a.mag[m] <= 0 { EMPTY_RELOAD } else { 0.0 })).clamp(0.0, 1.0))
+}
+/// Posto dell'arma in `Actor::mag`, se ha un caricatore.
+pub fn mag_slot(weapon: usize) -> Option<usize> { weapon.checked_sub(9).filter(|s| *s < 3) }
+
+/// CQB: quota di velocita' tolta da arma in mano, mira e passo lento.
+pub fn gait(a: &Actor, walk: bool) -> f32 {
+    let gun = if a.holding > 0 { 0.0 } else { match a.weapon { 9 => 0.16, 11 => 0.07, _ => 0.0 } };
+    let aim = if a.alt && a.holding == 0 { if a.weapon == 9 { 0.55 } else { 0.4 } } else { 0.0 };
+    1.0 - (1.0 - gun) * (1.0 - aim) * if walk { 0.5 } else { 1.0 }
+}
+
 /// In CQB sono disponibili solo le due armi dedicate e il cecchino condiviso.
 /// Modalità in cui si combatte con le armi scelte nell'arsenale (3 slot).
 pub fn uses_loadout(mode: Mode) -> bool {
@@ -141,13 +200,20 @@ pub struct Shot {
 
 pub const AIRSHOT: u8 = 1;
 pub const NOSCOPE: u8 = 2;
+pub const BLASTED: u8 = 4;
+pub const BURNED: u8 = 8;
+/// Colpito attraverso un muro.
+pub const PIERCED: u8 = 16;
 
-/// kind: 0 esplosione, 1 colpo a segno, 2 alla testa, 3 uccisione, 4 uccisione alla testa
+/// Giocatore raggiunto da un colpo.
+struct Hit { actor: usize, zone: hitbox::Zone, at: Vec3, force: f32, walls: usize }
+
+/// kind: 0 esplosione, 1 colpo a segno, 2 alla testa, 3 uccisione, 4 uccisione alla testa, 5 granate (`grenades::E_*` in flags)
 #[derive(Clone, Copy)]
 pub struct Event {
     pub seq: u32,
     pub kind: u8,
-    /// Come e' avvenuta l'uccisione: AIRSHOT, NOSCOPE.
+    /// Come e' avvenuta l'uccisione: AIRSHOT, NOSCOPE, BLASTED, BURNED.
     pub flags: u8,
     pub by: u32,
     pub on: u32,
@@ -156,6 +222,13 @@ pub struct Event {
 }
 
 pub struct World {
+    /// Round, squadre e bomba del CQB.
+    pub siege: crate::bomb::Match,
+    /// Vetri e tramezzi che si rompono.
+    pub walls: Walls,
+    /// Percorsi bhop e surf: zone da toccare in ordine (vuoto sulle altre mappe), e i bot mandati via.
+    pub course: Vec<crate::course::Zone>,
+    away: usize,
     pub half: f32, // mezza larghezza dell'arena in unità di gioco
     pub lobby: bool, // in attesa che l'host avvii la partita
     pub items: Vec<Item>,
@@ -166,12 +239,16 @@ pub struct World {
     pub level: usize,
     pub start: f32, // conto alla rovescia
     pub events: Vec<Event>,
-    noscope: bool, // vero solo mentre si risolve un colpo di cecchino senza mirino
+    pub nades: Vec<Nade>,
+    pub zones: Vec<Zone>,
+    pub next_zone: u32,
+    pub cause: u8, // NOSCOPE, BLASTED o BURNED mentre si risolve quel colpo
     seq: u32,
     over: f32,
     roulette_timer: f32,
     pub text: String,
-    spawns: Vec<Vec3>,
+    pub spawns: Vec<Vec3>,
+    pub ai: crate::bot::Ai,
     pub shots: Vec<Shot>,
     pub mode: Mode,
     pub map: Vec<Brush>,
@@ -181,7 +258,9 @@ pub struct World {
 
 impl World {
     pub fn new(mode: Mode) -> Self {
-        let mut w = World { half: 1792.0, lobby: false, items: vec![], pads: vec![], limit: if mode == Mode::GunGame { GUN_GAME_WEAPONS.len() as i32 } else { 20 }, time_left: -1.0, minutes: 0.0, level: 2, mode, map: map(), start: if mode == Mode::Practice { 0.0 } else { 3.0 }, events: vec![], noscope: false, seq: 0, over: 0.0, roulette_timer: 0.0, actors: vec![], next_id: 0, shots: vec![], text: String::new(), spawns: vec![] };
+        let mut w = World { course: vec![], away: 0, walls: Default::default(), siege: Default::default(), half: 1792.0, lobby: false, items: vec![], pads: vec![], limit: if mode == Mode::GunGame { GUN_GAME_WEAPONS.len() as i32 } else { 20 }, time_left: -1.0, minutes: 0.0, level: 2, mode, map: map(), start: if mode == Mode::Practice { 0.0 } else { 3.0 }, events: vec![], nades: vec![], zones: vec![], next_zone: 0, cause: 0, seq: 0, over: 0.0, roulette_timer: 0.0, actors: vec![], next_id: 0, shots: vec![], text: String::new(), spawns: vec![], ai: Default::default() };
+        w.siege.read("", &[]);
+        w.walls = Walls::new(&w.map);
         w.add(false);
         let bots = match mode { Mode::Practice => 4, Mode::Deathmatch | Mode::HandicapRoulette | Mode::Siege | Mode::GunGame => 5, Mode::Host => 0 };
         for _ in 0..bots {
@@ -191,12 +270,14 @@ impl World {
         if mode == Mode::HandicapRoulette {
             for actor in &mut w.actors { actor.handicap = gen_range(0, HANDICAP_NAMES.len() as i32) as usize; }
         }
+        if w.tactical() { w.limit = 100_000; w.start_match(); }
         w
     }
 
     pub fn handicap_seconds_left(&self) -> f32 { (HANDICAP_DURATION - self.roulette_timer).clamp(0.0, HANDICAP_DURATION) }
 
     pub fn over(&self) -> bool {
+        if self.tactical() { return self.siege.winner.is_some(); }
         self.mode != Mode::Practice && (self.actors.iter().any(|a| a.frags >= self.limit) || self.time_left == 0.0)
     }
 
@@ -206,6 +287,12 @@ impl World {
         let health = [(0.0, -16.0), (0.0, 16.0), (0.0, -4.0), (0.0, 4.0)];
         let shields = [(-16.0, 0.0), (16.0, 0.0), (-4.0, 0.0), (4.0, 0.0)];
         self.items.clear();
+        let chosen = crate::maps::scene(&self.text).items;
+        if !chosen.is_empty() { // la mappa decide dove stanno gli oggetti (al massimo 24: in rete viaggiano come bit)
+            use crate::maps::Pickup::*;
+            self.items.extend(chosen.into_iter().take(24).map(|(kind, pos)| Item { pos: pos + vec3(0.0, 1.0, 0.0), shield: kind == Shield, ammo: kind == Ammo, wait: 0.0 }));
+            return;
+        }
         for (spots, shield) in [(health, false), (shields, true)] {
             let found = spots.iter().filter_map(|&(x, z)| {
                 let top = vec3(x * 32.0, 600.0, z * 32.0);
@@ -312,14 +399,29 @@ impl World {
     }
 
     pub fn load(&mut self, text: &str) {
+        if self.text != text { self.ai = Default::default(); } // la griglia dei bot vale per questa mappa
         self.text = text.into();
         self.over = 0.0;
         (self.map, self.spawns, self.pads) = if text.is_empty() { (map(), vec![], vec![]) } else { crate::maps::parse(text) };
+        let epoch = (self.walls.epoch + 1) % 1024;
+        self.walls = Walls::new(&self.map);
+        self.walls.epoch = epoch;
+        let spawns = std::mem::take(&mut self.spawns);
+        self.siege.read(text, &spawns);
+        self.spawns = spawns;
         self.half = if text.is_empty() { 1280.0 } else { crate::maps::half(text) * 32.0 };
         self.place_items();
         self.time_left = if self.minutes > 0.0 { self.minutes * 60.0 } else { -1.0 };
         self.shots.clear();
+        self.clear_grenades();
         self.start = if self.mode == Mode::Practice { 0.0 } else { 3.0 };
+        self.course = crate::course::read(text);
+        if self.tactical() { self.course.clear(); return self.start_match(); }
+        if !self.course.is_empty() {
+            let before = self.actors.len();
+            self.actors.retain(|a| !a.bot);
+            self.away += before - self.actors.len();
+        } else { for _ in 0..std::mem::take(&mut self.away) { self.add(true); } }
         for i in 0..self.actors.len() {
             let mut a = std::mem::take(&mut self.actors[i]);
             self.respawn(&mut a);
@@ -330,17 +432,30 @@ impl World {
     pub fn add(&mut self, bot: bool) -> u32 {
         let id = self.next_id;
         self.next_id += 1;
-        let mut a = Actor { id, bot, ..Default::default() };
+        let mut a = Actor { id, bot, squad: self.smaller_squad(), ..Default::default() };
         self.respawn(&mut a);
         self.actors.push(a);
         id
     }
 
-    fn respawn(&self, a: &mut Actor) {
-        let previous_weapon = a.weapon;
-        let first_spawn = a.spawn == 0;
+    pub fn clear_grenades(&mut self) { self.nades.clear(); self.zones.clear(); }
+
+    /// Il giocatore chiede una dotazione: vale subito se e' ancora protetto (non si e' mosso) o in
+    /// Pratica, altrimenti dalla prossima rinascita. Quelle non consentite sono ignorate.
+    pub fn set_kit(&mut self, id: u32, kit: Kit) {
+        if !uses_loadout(self.mode) || !kit.valid(self.mode) { return; }
+        let practice = self.mode == Mode::Practice;
+        let Some(a) = self.actors.iter_mut().find(|a| a.id == id && !a.bot) else { return };
+        if a.owned == Some(kit.weapons) && a.pouch == kit.grenades { a.next_kit = None; }
+        else if a.owned.is_none() || a.shield || practice { a.wear(kit); }
+        else { a.next_kit = Some(kit); }
+    }
+
+    pub fn respawn(&self, a: &mut Actor) {
         let target = a.bot && self.mode == Mode::Practice;
-        let candidates: Vec<Vec3> = if !self.spawns.is_empty() {
+        let candidates: Vec<Vec3> = if self.tactical() {
+            self.siege.homes[self.siege.side(a.squad) as usize].clone()
+        } else if !self.spawns.is_empty() {
             self.spawns.clone()
         } else if target {
             COVERS.iter().map(|&(x, z)| vec3(x, 1.0, z + 64.0)).collect()
@@ -369,16 +484,28 @@ impl World {
             }
         }
 
+        if self.tactical() { if let Some(p) = self.start_point(a) { chosen = p; } }
+        a.course = Default::default();
+        if let Some(z) = self.course.first() { chosen = crate::course::point(z); }
         a.body = Player { pos: chosen, auto_hop: a.body.auto_hop, ..Default::default() };
         a.hp = 100;
         a.armor = 0;
         a.weapon = if self.mode == Mode::GunGame {
-            if first_spawn { GUN_GAME_WEAPONS[0] } else { previous_weapon }
+            gun_game_weapon(a.frags, self.limit)
         } else if a.bot {
             if self.mode == Mode::Siege { [10, 11][gen_range(0, 2)] }
             else { [1, 2, 3, 6, 9][gen_range(0, 5)] }
         } else if self.mode == Mode::Siege { 10 } else { 6 };
         a.ammo = [999, 32, 28, 120, 100, 12, 12, 100, 100, 20, 180, 120];
+        if self.tactical() { a.ammo[9..12].copy_from_slice(&[20, 150, 150]); }
+        (a.mag, a.reload, a.want_reload) = (MAGS, 0.0, false);
+        if a.bot && self.mode == Mode::Siege {
+            a.pouch = [[1, 1, 0, 1, 0], [1, 1, 1, 0, 0], [0, 2, 0, 1, 1], [1, 2, 0, 0, 0]][gen_range(0, 4)];
+        }
+        let next = a.next_kit.take().unwrap_or(Kit { weapons: a.owned.unwrap_or_default(), grenades: a.pouch });
+        if a.owned.is_some() { a.wear(next); } else { a.nades = a.pouch; }
+        (a.holding, a.throw_wait, a.blind, a.bot_aim) = (0, 0.0, 0.0, BotAim::default());
+        a.brain = Default::default();
         a.spawn += 1;
         a.shield = !target;
         a.home = a.body.pos;
@@ -391,66 +518,40 @@ impl World {
         a.last_hit_by = None;
         a.last_hit_timer = 0.0;
         a.goal = vec3(if gen_range(0, 2) == 0 { 1.0 } else { -1.0 }, 0.0, 0.0);
+        if let Some(post) = self.ambush().filter(|_| target) {
+            (a.brain.post, a.body.pos, a.home) = (Some(post), post.0, post.0);
+        }
     }
 
-    fn visible(&self, a: Vec3, b: Vec3) -> bool {
-        trace(a, b, Vec3::ZERO, &self.map).0 >= 1.0
+    pub fn visible(&self, a: Vec3, b: Vec3) -> bool {
+        physics::sight(a, b, &self.map)
     }
 
-    fn think(&mut self, i: usize) -> Input {
-        let eye = |a: &Actor| a.body.pos + vec3(0.0, 40.0, 0.0);
-        let me = eye(&self.actors[i]);
-        if self.mode == Mode::Practice {
-            let a = &mut self.actors[i];
-            a.timer -= TICK;
-            // Ogni bersaglio conserva il proprio orientamento e ritmo di movimento.
-            // Le direzioni diverse rendono gli spawn meno prevedibili e i bot meno clonati.
-            let out = a.timer < 3.5 && a.timer > 1.5;
-            return Input { side: if out { a.goal.x } else { 0.0 }, yaw: a.yaw, ..Default::default() };
+    /// Colpo istantaneo: primo giocatore toccato, con la forza rimasta dopo i muri attraversati (1 = nessun muro)
+    /// e i muri incontrati prima di lui.
+    fn bullet(&self, from: Vec3, to: Vec3, owner: u32, weapon: usize) -> (Option<Hit>, Vec<Pierce>) {
+        if weapon == 0 {
+            // Il corpo a corpo resta generoso: tutto il volume, conta l'altezza.
+            let (f, j, _) = self.ray(from, to, owner);
+            let zone = |j: usize| if from.lerp(to, f).y - self.actors[j].body.pos.y >= self.actors[j].body.part(44.0).y { hitbox::Zone::Head } else { hitbox::Zone::Torso };
+            return (j.map(|j| Hit { actor: j, zone: zone(j), at: from.lerp(to, f), force: 1.0, walls: 0 }), vec![]);
         }
-        let level = LEVELS[self.level];
-        let half = (self.half - 140.0).max(200.0);
-        let target = self.actors.iter().enumerate()
-            .filter(|(j, o)| *j != i && o.hp > 0 && self.visible(me, eye(o)))
-            .map(|(_, o)| eye(o))
-            .min_by(|a, b| a.distance(me).total_cmp(&b.distance(me)));
-        let a = &mut self.actors[i];
-        a.timer -= TICK;
-        if a.timer <= 0.0 {
-            a.timer = gen_range(1.0, 3.0);
-            a.goal = vec3(gen_range(-half, half), 0.0, gen_range(-half, half));
-        }
-        let to = a.goal - a.body.pos;
-        let move_yaw = to.z.atan2(to.x);
-        a.fire = false;
-        a.pitch = 0.0;
-        if let Some(t) = target {
-            let d = t - me;
-            let diff = d.z.atan2(d.x) - a.yaw;
-            let diff = diff.sin().atan2(diff.cos());
-            a.yaw += diff.clamp(-level.1 * TICK, level.1 * TICK); // riflessi
-            a.pitch = (d.y / d.length()).asin();
-            a.fire = diff.abs() < 0.1 && gen_range(0.0, 1.0) < level.2;
-            if a.fire && level.3 > 0.0 && a.cooldown <= 0.0 {
-                a.yaw += gen_range(-level.3, level.3);
-                a.pitch += gen_range(-level.3, level.3);
+        let mut path = walls::pierce(&self.map, from, to, walls::power(weapon));
+        let long = from.distance(to).max(1.0);
+        let end = path.last().filter(|p| p.exit.is_none()).map_or(1.0, |p| p.entry.distance(from) / long);
+        let mut best = (end, None);
+        for (j, o) in self.actors.iter().enumerate().filter(|(_, o)| o.id != owner && o.hp > 0) {
+            // prima un volume largo, poi le capsule
+            let near = [Brush::block(o.body.pos - vec3(46.0, 4.0, 46.0), o.body.pos + vec3(46.0, 64.0, 46.0))];
+            if trace(from, to, Vec3::ZERO, &near).0 >= best.0 { continue; }
+            if let Some((f, zone)) = hitbox::hit(from, to, o, physics::airborne(o.body.pos, &self.map)).filter(|h| h.0 < best.0) {
+                best = (f, Some((j, zone)));
             }
-        } else {
-            a.yaw = move_yaw;
         }
-        // Bloccato contro un muro: salta e cambia meta.
-        let stuck = a.body.on_ground && a.body.vel.x.hypot(a.body.vel.z) < 40.0 && gen_range(0.0, 1.0) < 0.05;
-        if stuck {
-            a.timer = a.timer.min(0.3);
-        }
-        let rel = move_yaw - a.yaw;
-        // non camminare nel vuoto
-        let ahead = a.body.pos + vec3(move_yaw.cos() * 70.0, 20.0, move_yaw.sin() * 70.0);
-        if a.body.on_ground && trace(ahead, ahead - vec3(0.0, 300.0, 0.0), Vec3::ZERO, &self.map).0 >= 1.0 {
-            a.timer = 0.0;
-            return Input { yaw: a.yaw, ..Default::default() };
-        }
-        Input { forward: rel.cos(), side: rel.sin(), yaw: a.yaw, jump_held: gen_range(0.0, 1.0) < 0.02 || stuck, ..Default::default() }
+        path.retain(|p| p.entry.distance(from) / long <= best.0);
+        let solid = path.iter().filter(|p| self.map[p.index].material != walls::GLASS).count();
+        let force = path.last().map_or(1.0, |p| if solid == 0 { 1.0 } else { p.left });
+        (best.1.map(|(actor, zone)| Hit { actor, zone, at: from.lerp(to, best.0), force, walls: solid }), path)
     }
 
     /// Primo ostacolo lungo il segmento: (frazione, actor colpito, normale del muro).
@@ -461,7 +562,7 @@ impl World {
             if o.id == owner || o.hp <= 0 {
                 continue;
             }
-            let body = [Brush::block(o.body.pos - vec3(16.0, 0.0, 16.0), o.body.pos + vec3(16.0, 56.0, 16.0))];
+            let body = [Brush::block(o.body.pos - vec3(16.0, 0.0, 16.0), o.body.pos + vec3(16.0, o.body.height(), 16.0))];
             let f = trace(from, to, Vec3::ZERO, &body).0;
             if f < best.0 {
                 best = (f, Some(j), Vec3::ZERO);
@@ -474,7 +575,7 @@ impl World {
         self.emit_flags(kind, 0, by, on, pos);
     }
 
-    fn emit_flags(&mut self, kind: u8, flags: u8, by: u32, on: u32, pos: Vec3) {
+    pub fn emit_flags(&mut self, kind: u8, flags: u8, by: u32, on: u32, pos: Vec3) {
         self.seq += 1;
         self.events.push(Event { seq: self.seq, kind, flags, by, on, pos, life: 0.5 });
     }
@@ -483,15 +584,9 @@ impl World {
     fn award_kill(&mut self, owner: u32, head: bool) {
         if let Some(k) = self.actors.iter_mut().find(|a| a.id == owner) {
             if self.mode == Mode::GunGame {
-                let stage = GUN_GAME_WEAPONS.iter().position(|&weapon| weapon == k.weapon).unwrap_or(0);
-                let next = stage + 1;
+                k.frags = (k.frags + 1).min(self.limit);
                 k.kills = k.kills.saturating_add(1);
-                if next >= GUN_GAME_WEAPONS.len() {
-                    k.frags = self.limit;
-                } else {
-                    k.frags = next as i32;
-                    k.weapon = GUN_GAME_WEAPONS[next];
-                }
+                k.weapon = gun_game_weapon(k.frags, self.limit);
             } else {
                 k.frags = (k.frags + 1).min(self.limit);
                 k.kills = (k.kills + 1).min(self.limit as u32);
@@ -500,14 +595,19 @@ impl World {
         }
     }
 
-    fn hurt(&mut self, j: usize, owner: u32, mut damage: f32, dir: Vec3, at: Option<Vec3>) {
+    pub fn hurt(&mut self, j: usize, owner: u32, damage: f32, dir: Vec3, at: Option<Vec3>) {
+        let head = at.is_some_and(|p| p.y - self.actors[j].body.pos.y >= 44.0);
+        self.wound(j, owner, damage, dir, at, head);
+    }
+
+    pub fn wound(&mut self, j: usize, owner: u32, mut damage: f32, dir: Vec3, at: Option<Vec3>, head: bool) {
         if self.actors[j].shield || self.actors.iter().any(|a| a.frags >= self.limit) {
             return;
         }
-        let head = at.is_some_and(|p| p.y - self.actors[j].body.pos.y >= 44.0);
+        if self.tactical() && self.actors[j].id != owner && self.allies(self.actors[j].id, owner) { return; }
         // Va controllato prima della spinta del colpo.
         let mut flags = if physics::airborne(self.actors[j].body.pos, &self.map) { AIRSHOT } else { 0 };
-        if self.noscope { flags |= NOSCOPE; }
+        flags |= self.cause;
         if head { damage *= 1.5; }
         let me = self.actors[j].id == owner;
         if me {
@@ -538,7 +638,7 @@ impl World {
         let absorbed = ((damage * 0.66) as i32).min(a.armor);
         a.armor -= absorbed;
         a.hp -= damage as i32 - absorbed;
-        let (dead, on, pos) = (a.hp <= 0, a.id, at.unwrap_or(a.body.pos + vec3(0.0, 30.0, 0.0)));
+        let (dead, on, pos) = (a.hp <= 0, a.id, at.unwrap_or(a.body.pos + a.body.part(30.0)));
         if !me {
             self.emit_flags((if dead { 3 } else { 1 }) + head as u8, flags, owner, on, pos);
         }
@@ -559,7 +659,7 @@ impl World {
     fn ray_fire(&mut self, i: usize) {
         let (from, owner, yaw, pitch) = {
             let a = &self.actors[i];
-            (a.body.pos + vec3(0.0, 46.0, 0.0), a.id, a.yaw, a.pitch)
+            (a.body.pos + a.body.eye(), a.id, a.yaw, a.pitch)
         };
         let dir = look(yaw, pitch);
         let (_, hit, _) = self.ray(from, from + dir * 5000.0, owner);
@@ -586,7 +686,7 @@ impl World {
             a.ammo[8] -= 1;
             a.shots_fired += 1;
             let damage = (10.0 + ((a.ray_track - 0.2).max(0.0) / 0.2).floor() * 5.0).min(100.0);
-            let impact = self.actors[j].body.pos + vec3(0.0, 30.0, 0.0);
+            let impact = self.actors[j].body.pos + self.actors[j].body.part(30.0);
             self.hurt(j, owner, damage, Vec3::ZERO, Some(impact));
         }
     }
@@ -596,9 +696,12 @@ impl World {
         let (w, owner, yaw, pitch) = (s.weapon, s.id, s.yaw, s.pitch);
         let (_, cooldown, damage, count, spread, speed) = WEAPONS[w];
         if w == 8 || s.ammo[w] <= 0 { return; }
-        let from = s.body.pos + vec3(0.0, 46.0, 0.0);
+        let mag = mag_slot(w).filter(|_| self.tactical());
+        if mag.is_some_and(|m| s.mag[m] <= 0) || s.reload > 0.0 { return; }
+        let from = s.body.pos + s.body.eye();
         self.actors[i].cooldown = cooldown * if self.mode == Mode::HandicapRoulette && self.actors[i].handicap == 9 { 1.8 } else { 1.0 };
         self.actors[i].ammo[w] -= 1;
+        if let Some(m) = mag { self.actors[i].mag[m] -= 1; }
         self.actors[i].shots_fired += count;
         self.actors[i].flash = 0.08;
         if speed > 0.0 {
@@ -611,33 +714,94 @@ impl World {
         }
         // Armi CQB mirate (tasto destro): rosata molto più stretta.
         let spread = if (w == 10 || w == 11) && self.actors[i].alt { spread * 0.35 } else { spread };
+        // Da fermi in basso si spara piu' preciso.
+        let mut spread = spread * match self.actors[i].body.stance { physics::CROUCH => 0.75, physics::PRONE => 0.55, _ => 1.0 };
+        if self.tactical() && !self.actors[i].bot {
+            // In CQB si spara da fermi: correndo la rosata si apre, in aria e' quasi inutile.
+            let moving = ((self.actors[i].run / physics::TACTICAL_SPEED - 0.35) / 0.65).clamp(0.0, 1.0);
+            spread += 0.03 * moving + if physics::airborne(self.actors[i].body.pos, &self.map) { 0.07 } else { 0.0 };
+        }
         let range = match w { 0 => 72.0, 7 => 600.0, _ => 4000.0 };
         // Cecchino senza mirino (i bot non usano il mirino, quindi non contano).
-        self.noscope = w == 9 && !self.actors[i].alt && !self.actors[i].bot;
+        self.cause = if w == 9 && !self.actors[i].alt && !self.actors[i].bot { NOSCOPE } else { 0 };
         for _ in 0..count {
             let dir = look(yaw + gen_range(-spread, spread), pitch + gen_range(-spread, spread) * 0.6);
-            if let (f, Some(j), _) = self.ray(from, from + dir * range, owner) {
+            let (hit, path) = self.bullet(from, from + dir * range, owner, w);
+            let soft = self.tactical();
+            // I resti dei pannelli cambiano posto quando uno si rompe: si parte dall'ultimo.
+            if w == 0 {
+                // Una picconata rompe il vetro e scava il tramezzo.
+                if let Some((f, _, i)) = physics::trace_hit(from, from + dir * range, &self.map) { self.walls.strike(&mut self.map, i, from + dir * range * f, damage as f32, soft); }
+            }
+            for p in path.iter().rev() { self.walls.strike(&mut self.map, p.index, p.entry, damage as f32 * p.left.max(0.6), soft); }
+            if let Some(Hit { actor: j, zone, at: impact, force, walls }) = hit {
                 if self.actors[j].hp > 0 {
-                    let impact = from + dir * range * f;
+                    let head = zone == hitbox::Zone::Head;
+                    let cause = self.cause;
+                    if walls > 0 { self.cause |= PIERCED; }
+                    // Attraverso un muro il colpo arriva piu' debole.
+                    let force = if walls > 0 { 0.35 + 0.5 * force } else { 1.0 };
                     if w == 9 {
                         // 50 HP fissi al corpo, ignorando l'armatura; headshot letale.
                         let armor = self.actors[j].armor;
                         self.actors[j].armor = 0;
-                        let headshot = impact.y - self.actors[j].body.pos.y >= 44.0;
-                        self.hurt(j, owner, if headshot { 1000.0 } else { 50.0 }, Vec3::ZERO, Some(impact));
+                        self.wound(j, owner, if head { 1000.0 } else { 50.0 } * force, Vec3::ZERO, Some(impact), head);
                         self.actors[j].armor = armor;
                     } else {
-                        self.hurt(j, owner, damage as f32, Vec3::ZERO, Some(impact));
+                        let factor = if zone == hitbox::Zone::Legs { 0.85 } else { 1.0 };
+                        self.wound(j, owner, damage as f32 * factor * force, Vec3::ZERO, Some(impact), head);
                     }
+                    self.cause = cause;
                 }
             }
         }
-        self.noscope = false;
+        self.cause = 0;
+    }
+
+    /// Percorsi: punti, arrivo, cadute e i due tasti per tornare indietro. Niente armi: conta solo il movimento.
+    fn tick_course(&mut self, i: usize) {
+        let practice = self.mode == Mode::Practice;
+        let a = &mut self.actors[i];
+        (a.fire, a.alt, a.weapon) = (false, false, 0);
+        let (back, again) = (std::mem::take(&mut a.want_reload), a.using);
+        let step = a.course.step(&a.body, &self.course, &self.map, TICK);
+        if matches!(step, crate::course::Step::Finish(_)) && !practice { a.frags += 1; }
+        if a.course.pressed(back || again) { if again { a.course.stage = 0; } } else if step != crate::course::Step::Back { return; }
+        let at = crate::course::point(&self.course[a.course.stage]);
+        a.body = Player { pos: at, auto_hop: a.body.auto_hop, ..Default::default() };
+        (a.hp, a.home) = (100, at);
+        a.spawn += 1; // chi gioca in rete accetta la posizione nuova
+    }
+
+    /// Un'esplosione apre buchi nei muri che si rompono.
+    pub fn shatter(&mut self, pos: Vec3, radius: f32, damage: f32) {
+        let soft = self.tactical();
+        self.walls.blast(&mut self.map, pos, radius, damage, soft);
+    }
+
+    /// Cambio del caricatore: a richiesta, o da solo quando e' vuoto. Cambiare arma o prendere una granata lo annulla.
+    fn tick_reload(&mut self, i: usize) {
+        let a = &mut self.actors[i];
+        let wanted = std::mem::take(&mut a.want_reload);
+        let Some(m) = mag_slot(a.weapon).filter(|_| a.holding == 0 && !a.using) else { a.reload = 0.0; a.reloading = 0; return };
+        if a.reload > 0.0 && a.reloading == a.weapon {
+            (a.alt, a.fire) = (false, false);
+            a.reload -= TICK;
+            if a.reload <= 0.0 { (a.reload, a.mag[m]) = (0.0, MAGS[m].min(a.ammo[a.weapon])); }
+        } else {
+            a.reload = 0.0;
+            let left = a.mag[m];
+            // vuoto: parte da solo, appena finito il colpo
+            if left < MAGS[m] && a.ammo[a.weapon] > left && (wanted || left <= 0 && a.cooldown <= 0.0) {
+                (a.reload, a.reloading) = (RELOAD[m] + if left <= 0 { EMPTY_RELOAD } else { 0.0 }, a.weapon);
+            }
+        }
     }
 
     fn explode(&mut self, pos: Vec3, owner: u32, damage: f32) {
+        self.shatter(pos, damage * 1.1, 160.0);
         for j in 0..self.actors.len() {
-            let center = self.actors[j].body.pos + vec3(0.0, 28.0, 0.0);
+            let center = self.actors[j].body.pos + self.actors[j].body.part(28.0);
             let points = damage - 0.5 * center.distance(pos);
             if self.actors[j].hp > 0 && points > 0.0 && self.visible(pos, center) {
                 self.hurt(j, owner, points, (center - pos).normalize_or_zero(), None);
@@ -648,7 +812,7 @@ impl World {
 
     fn boost(&mut self, pos: Vec3, owner: u32) {
         for j in 0..self.actors.len() {
-            let center = self.actors[j].body.pos + vec3(0.0, 28.0, 0.0);
+            let center = self.actors[j].body.pos + self.actors[j].body.part(28.0);
             let points = 120.0 - 0.5 * center.distance(pos);
             if self.actors[j].hp > 0 && !self.actors[j].shield && points > 0.0 && self.visible(pos, center) {
                 let push = (center - pos).normalize_or_zero() * points * 5.2;
@@ -674,6 +838,11 @@ impl World {
                 s.vel.y -= 800.0 * TICK;
             }
             let to = s.pos + s.vel * TICK;
+            // Chiodi e granate sfondano i vetri; i chiodi scavano anche i tramezzi.
+            if let Some((f, _, i)) = physics::trace_hit(s.pos, to, &self.map).filter(|h| s.kind < 5 || s.kind == 5 && self.map[h.2].material == walls::GLASS) {
+                let soft = self.tactical();
+                self.walls.strike(&mut self.map, i, s.pos.lerp(to, f), 14.0, soft);
+            }
             let (f, hit, n) = self.ray(s.pos, to, s.owner);
             s.pos = s.pos.lerp(to, f);
             let damage = if s.kind == BOOST { 120.0 } else { WEAPONS[s.kind].2 as f32 };
@@ -710,6 +879,7 @@ impl World {
         if self.over() {
             self.over += TICK;
             self.shots.clear();
+            self.clear_grenades();
             self.actors.iter_mut().for_each(|a| (a.flash, a.fire, a.alt) = (0.0, false, false));
             if self.over > 30.0 {
                 self.over = 0.0;
@@ -725,7 +895,7 @@ impl World {
         self.pickups();
         // caduta nel vuoto
         let fallen: Vec<(usize, u32, Option<u32>, Vec3)> = self.actors.iter().enumerate()
-            .filter(|(_, a)| a.hp > 0 && a.body.pos.y < -500.0)
+            .filter(|(_, a)| self.course.is_empty() && a.hp > 0 && a.body.pos.y < -500.0)
             .map(|(i, a)| (i, a.id, a.last_hit_by.filter(|_| a.last_hit_timer > 0.0 && a.last_hit_by != Some(a.id)), a.body.pos))
             .collect();
         for (i, victim, killer, pos) in fallen {
@@ -740,14 +910,17 @@ impl World {
             }
         }
         if self.start > 0.0 {
+            if self.tactical() { self.tick_prep(); }
             self.start = (self.start - TICK).max(0.0);
             return;
         }
+        if self.tactical() && !self.tick_round() { return; }
         self.events.retain_mut(|e| {
             e.life -= TICK;
             e.life > 0.0
         });
         self.fly();
+        self.tick_grenades();
         if self.mode == Mode::HandicapRoulette {
             self.roulette_timer += TICK;
             if self.roulette_timer >= HANDICAP_DURATION {
@@ -762,6 +935,7 @@ impl World {
                 }
             }
         }
+        self.plan_paths();
         for i in 0..self.actors.len() {
             if self.mode == Mode::Siege && !weapon_allowed(self.mode, self.actors[i].weapon) {
                 self.actors[i].weapon = if self.mode == Mode::Siege { 10 } else { 6 };
@@ -771,6 +945,7 @@ impl World {
             self.actors[i].last_hit_timer = (self.actors[i].last_hit_timer - TICK).max(0.0);
             self.actors[i].flash -= TICK;
             if self.actors[i].hp <= 0 {
+                if self.tactical() { self.actors[i].using = false; continue; } // si aspetta il prossimo round
                 self.actors[i].timer -= TICK;
                 if self.actors[i].timer <= 0.0 {
                     let mut a = std::mem::take(&mut self.actors[i]);
@@ -779,8 +954,12 @@ impl World {
                 }
                 continue;
             }
+            if self.mode == Mode::GunGame { self.actors[i].weapon = gun_game_weapon(self.actors[i].frags, self.limit); }
+            self.actors[i].body.tactical = self.tactical();
+            self.actors[i].body.drag = if self.tactical() { gait(&self.actors[i], i == 0 && local.walk) } else { 0.0 };
             if self.actors[i].bot {
                 let mut input = self.think(i);
+                if self.mode == Mode::Siege && self.bot_grenade(i) { input = Input { yaw: input.yaw, ..Default::default() }; }
                 let handicap = self.actors[i].handicap;
                 match handicap {
                     1 => { input.jump_held = false; input.wheel_jump = false; }
@@ -812,7 +991,8 @@ impl World {
                     self.actors[i] = a;
                 }
             } else if i == 0 {
-                let mut input = Input { forward: local.forward, side: local.side, jump_held: local.jump_held, wheel_jump: local.wheel_jump, yaw: local.yaw };
+                let mut input = Input { forward: local.forward, side: local.side, jump_held: local.jump_held, wheel_jump: local.wheel_jump, yaw: local.yaw, duck: local.duck, posture: local.posture, walk: local.walk };
+                if self.actors[0].using && self.siege.job(&self.actors[0]).is_some() && self.tactical() { input = Input { yaw: local.yaw, posture: local.posture, duck: local.duck, ..Default::default() }; }
                 let handicap = if self.mode == Mode::HandicapRoulette { self.actors[0].handicap } else { 0 };
                 match handicap {
                     1 => { input.jump_held = false; input.wheel_jump = false; }
@@ -839,6 +1019,9 @@ impl World {
                 }
                 apply_pads(&self.pads, &mut self.actors[0].body);
             }
+            if self.actors[i].bot || i == 0 { self.actors[i].run = self.actors[i].body.vel.x.hypot(self.actors[i].body.vel.z); }
+            if self.tactical() && self.actors[i].using && self.siege.job(&self.actors[i]).is_some() { (self.actors[i].fire, self.actors[i].alt) = (false, false); }
+            if self.actors[i].holding > 0 { (self.actors[i].fire, self.actors[i].alt) = (false, false); }
             // Si può sparare solo con le armi scelte nell'arsenale.
             if let Some(owned) = self.actors[i].owned {
                 if !owned.contains(&self.actors[i].weapon) {
@@ -846,6 +1029,8 @@ impl World {
                     self.actors[i].alt = false;
                 }
             }
+            if self.tactical() { self.tick_reload(i); }
+            if !self.course.is_empty() { self.tick_course(i); }
             let a = &mut self.actors[i];
             if a.shield && (a.fire || a.alt || a.body.pos.distance(a.home) > 8.0) {
                 a.shield = false;
@@ -854,7 +1039,7 @@ impl World {
                 // Il boost ha una ricarica propria: non blocca il fuoco primario.
                 let vel = look(a.yaw, a.pitch) * 1300.0;
                 (a.alt_cooldown, a.flash) = (0.12, 0.08);
-                let (pos, owner) = (a.body.pos + vec3(0.0, 46.0, 0.0), a.id);
+                let (pos, owner) = (a.body.pos + a.body.eye(), a.id);
                 self.shots.push(Shot { pos, vel, kind: BOOST, owner, life: 5.0 });
             }
             if self.actors[i].weapon == 8 {
@@ -890,9 +1075,7 @@ mod tests {
         assert!(p.pos.y > 180.0, "scale: {}", p.pos);
 
         // Surf sulla stessa geometria inclinata usata dalle mappe integrate.
-        let map_assets = crate::maps::all();
-        let surf_text = map_assets.iter().find(|m| m.0 == "Scivolo (surf)").unwrap().1.as_str();
-        let (surf_map, _, _) = crate::maps::parse(surf_text);
+        let (surf_map, _, _) = crate::maps::parse("v;r -40 0 -20 80 14 8 1");
         let mut p = Player { pos: vec3(0.0, 481.0, -640.0), vel: vec3(500.0, 0.0, 0.0), ..Default::default() };
         let i = Input { forward: 1.0, yaw: 0.0, ..Default::default() };
         for _ in 0..36 {
@@ -1192,8 +1375,10 @@ mod sniper_tests {
 
         let head_target = w.add(false);
         let head_i = w.actors.iter().position(|a| a.id == head_target).unwrap();
+        w.actors[head_i].yaw = std::f32::consts::PI; // guarda chi spara: di lato la testa sporge dal centro
         w.actors[head_i].body.pos = vec3(220.0, 0.0, 0.0);
         w.actors[head_i].shield = false;
+        w.actors[head_i].yaw = std::f32::consts::PI; // guarda chi spara: di lato la testa sporge fuori dalla linea
         w.actors[head_i].armor = 100;
         w.actors[0].pitch = 0.0;
         w.shoot(0);
@@ -1208,26 +1393,31 @@ mod gun_game_tests {
     use super::*;
 
     #[test]
-    fn corsa_alle_armi_avanza_a_ogni_kill_e_vince_all_ultima_arma() {
-        let mut world = World::new(Mode::GunGame);
-        let player = world.actors[0].id;
-        assert_eq!(world.actors[0].weapon, GUN_GAME_WEAPONS[0]);
-        for (stage, expected_weapon) in GUN_GAME_WEAPONS.iter().enumerate().skip(1) {
-            world.award_kill(player, false);
-            assert_eq!(world.actors[0].weapon, *expected_weapon);
-            assert_eq!(world.actors[0].frags, stage as i32);
+    fn corsa_alle_armi_si_vince_solo_al_numero_di_kill_scelto() {
+        for limit in [5, 20, 23, 3] {
+            let mut world = World::new(Mode::GunGame);
+            world.limit = limit;
+            let player = world.actors[0].id;
+            assert_eq!(world.actors[0].weapon, GUN_GAME_WEAPONS[0]);
+            let mut used = std::collections::BTreeSet::new();
+            for kill in 1..=limit {
+                assert!(!world.over(), "finita a {} su {limit}", kill - 1);
+                used.insert(world.actors[0].weapon);
+                world.award_kill(player, false);
+                assert_eq!(world.actors[0].frags, kill);
+            }
+            assert!(world.over());
+            assert_eq!(used.len(), GUN_GAME_WEAPONS.len().min(limit as usize), "con {limit} si usano tutte le armi possibili");
         }
-        world.award_kill(player, false);
-        assert_eq!(world.actors[0].frags, world.limit);
-        assert!(world.over());
+        assert_eq!([0, 3, 4, 8, 12, 16, 19].map(|k| gun_game_weapon(k, 20)), [1, 1, 2, 3, 6, 9, 9]);
     }
 
     #[test]
     fn corsa_alle_armi_conserva_l_arma_dopo_il_respawn() {
         let mut world = World::new(Mode::GunGame);
+        world.limit = 20;
         let mut player = std::mem::take(&mut world.actors[0]);
-        player.weapon = GUN_GAME_WEAPONS[3];
-        player.spawn = 1;
+        (player.frags, player.spawn) = (13, 1);
         world.respawn(&mut player);
         assert_eq!(player.weapon, GUN_GAME_WEAPONS[3]);
     }
@@ -1296,6 +1486,59 @@ mod possesso_armi_tests {
         assert!(uses_loadout(Mode::Host) && !uses_loadout(Mode::GunGame) && !uses_loadout(Mode::HandicapRoulette));
     }
 
+    /// Spara contro un muro con qualcuno dietro: quanto danno arriva e com'e' segnata la morte.
+    fn through_wall(material: usize, thick: f32, weapon: usize, shots: usize) -> (World, i32) {
+        let mut w = World::new(Mode::Siege);
+        let mut floor = Brush::block(vec3(-900.0, -32.0, -900.0), vec3(900.0, 0.0, 900.0));
+        floor.material = 2;
+        let mut wall = Brush::block(vec3(0.0, 0.0, -100.0), vec3(thick, 104.0, 100.0));
+        wall.material = material;
+        w.map = vec![floor, wall];
+        w.walls = Walls::new(&w.map);
+        w.actors.truncate(1);
+        w.actors.push(Actor { id: 77, bot: true, ..Default::default() });
+        let i = 1;
+        for (k, x) in [(0, -100.0), (i, 60.0)] {
+            let a = &mut w.actors[k];
+            (a.body.pos, a.body.vel, a.hp, a.armor, a.squad) = (vec3(x, 0.0, 38.0), Vec3::ZERO, 100, 0, (k > 0) as u8);
+            a.shield = false;
+        }
+        (w.actors[0].yaw, w.actors[0].pitch, w.actors[0].weapon, w.actors[0].alt) = (0.0, -0.08, weapon, true);
+        for _ in 0..shots { w.actors[0].cooldown = 0.0; w.actors[0].ammo[weapon] = 90; if let Some(m) = mag_slot(weapon) { w.actors[0].mag[m] = 5; } w.shoot(0); }
+        let left = w.actors.iter().find(|a| a.bot).unwrap().hp;
+        (w, left)
+    }
+
+    #[test]
+    fn i_colpi_attraversano_i_muri_con_meno_danno() {
+        let clear = 100 - through_wall(walls::GLASS, 2.0, 9, 1).1;
+        let soft = 100 - through_wall(walls::SOFT, 9.6, 9, 1).1;
+        let plaster = 100 - through_wall(4, 9.6, 9, 1).1;
+        assert!(clear >= 50 && soft > 0 && soft < clear && plaster > 0 && plaster < soft, "{clear} {soft} {plaster}");
+        assert_eq!(through_wall(1, 32.0, 9, 3).1, 100, "un metro di cemento ferma tutto");
+        let (w, hp) = through_wall(4, 9.6, 9, 6);
+        assert!(hp <= 0);
+        assert!(w.events.iter().any(|e| e.kind >= 3 && e.flags & PIERCED != 0));
+        // il vetro non conta come muro, e resta un buco per il colpo dopo
+        let (w, _) = through_wall(walls::GLASS, 2.0, 11, 1);
+        assert!(w.events.iter().all(|e| e.flags & PIERCED == 0) && !w.walls.fallen.is_empty());
+        // il cartongesso si buca, l'intonaco no
+        assert!(through_wall(walls::SOFT, 9.6, 11, 8).0.walls.panels[0].damaged());
+        assert!(through_wall(4, 9.6, 11, 8).0.walls.panels.is_empty());
+    }
+
+    #[test]
+    fn a_ogni_round_i_muri_tornano_interi() {
+        let mut w = World::new(Mode::Siege);
+        w.load(&crate::maps::all().into_iter().find(|m| m.0.starts_with("Uffici")).unwrap().1);
+        w.tick(&Default::default());
+        let (whole, at) = (w.map.len(), w.walls.panels.iter().find(|p| !p.glass).unwrap().center(0));
+        w.shatter(at, 300.0, 500.0);
+        assert!(w.map.len() > whole && w.map.iter().any(|b| b.off));
+        w.next_round();
+        assert!(w.map.len() == whole && w.map.iter().all(|b| !b.off) && w.walls.panels.iter().all(|p| !p.damaged()));
+    }
+
     #[test]
     fn il_killfeed_distingue_noscope_e_vittima_in_volo() {
         for (aiming, height, expected) in [(false, 0.0, NOSCOPE), (true, 0.0, 0), (true, 200.0, AIRSHOT)] {
@@ -1310,7 +1553,7 @@ mod possesso_armi_tests {
             (w.actors[me].yaw, w.actors[me].pitch) = (0.0, (height / 200.0f32).atan());
             w.actors[me].alt = aiming;
             w.actors[foe].body.pos = vec3(200.0, height, 0.0);
-            (w.actors[foe].hp, w.actors[foe].shield) = (10, false);
+            (w.actors[foe].hp, w.actors[foe].shield, w.actors[foe].yaw) = (10, false, std::f32::consts::PI);
             w.shoot(me);
             let kill = w.events.iter().find(|e| e.kind >= 3).expect("nessuna uccisione");
             assert_eq!(kill.flags, expected, "mirino {aiming}, altezza {height}");

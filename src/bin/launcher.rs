@@ -7,38 +7,64 @@ use std::sync::mpsc::{Sender, channel};
 
 const REPO: &str = "bozzooozzo/QuacherRust";
 
-/// curl è incluso in Windows 10 e 11.
-fn curl(args: &[&str]) -> Result<Vec<u8>, String> {
-    let mut c = Command::new("curl");
-    c.args(["-fsSL", "--connect-timeout", "8", "--max-time", "300", "-A", "QuacherLauncher"]).args(args);
+/// Oltre questa grandezza un download non e' il gioco.
+const MAX_BYTES: usize = 400_000_000;
+
+/// curl è incluso in Windows 10 e 11: si usa quello di sistema, non uno trovato nella cartella del gioco.
+/// Solo HTTPS, anche dopo un rinvio; `-q` ignora le impostazioni di curl dell'utente.
+fn curl(url: &str, max: usize) -> Result<Vec<u8>, String> {
+    #[cfg(windows)]
+    let program = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap_or("C:\\Windows".into())).join("System32\\curl.exe");
+    #[cfg(not(windows))]
+    let program = "curl";
+    let mut c = Command::new(program);
+    c.args(["-q", "-fsSL", "--proto", "=https", "--proto-redir", "=https", "--max-redirs", "5", "--connect-timeout", "8", "--max-time", "300", "-A", "QuacherLauncher"])
+        .args(["--max-filesize", &max.to_string(), "--", url]);
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0800_0000); // senza finestra nera
     let out = c.output().map_err(|e| e.to_string())?;
-    if out.status.success() { Ok(out.stdout) } else { Err("download non riuscito".into()) }
+    if out.status.success() && out.stdout.len() <= max { Ok(out.stdout) } else { Err("download non riuscito".into()) }
+}
+
+/// "v0.4.0" -> [0, 4, 0]. Solo numeri: il nome della versione finisce in un indirizzo e in un file.
+fn version(tag: &str) -> Option<[u32; 3]> {
+    let parts: Vec<u32> = tag.strip_prefix('v')?.split('.').map(|p| p.parse().ok().filter(|_| p.bytes().all(|c| c.is_ascii_digit()))).collect::<Option<_>>()?;
+    parts.try_into().ok()
+}
+
+/// Impronta corretta e vero programma Windows?
+fn genuine(exe: &[u8], expected: &str) -> bool {
+    let found: String = Sha256::digest(exe).iter().map(|b| format!("{b:02x}")).collect();
+    exe.starts_with(b"MZ") && found == expected
+}
+
+/// Il file finale viene sostituito in un colpo solo, dopo che quello nuovo e' tutto sul disco.
+fn replace(path: &str, data: &[u8]) -> std::io::Result<()> {
+    let new = format!("{path}.new");
+    let mut f = std::fs::File::create(&new)?;
+    std::io::Write::write_all(&mut f, data)?;
+    f.sync_all()?;
+    drop(f);
+    std::fs::rename(new, path)
 }
 
 fn update(status: &Sender<String>) -> Result<(), String> {
     let _ = status.send("Controllo aggiornamenti...".into());
-    let json = curl(&[&format!("https://api.github.com/repos/{REPO}/releases/latest")])?;
+    let json = curl(&format!("https://api.github.com/repos/{REPO}/releases/latest"), 2_000_000)?;
     let json = String::from_utf8_lossy(&json);
     let tag = json.split_once("\"tag_name\"").and_then(|(_, r)| r.split('"').nth(1)).ok_or("risposta non valida")?;
     let current = std::fs::read_to_string("version.txt").unwrap_or_default();
-    // Solo le release con tag "v..." sono aggiornamenti.
-    if !tag.starts_with('v') || (tag == current.trim() && std::path::Path::new("quacher.exe").exists()) {
-        return Ok(());
-    }
+    // Solo le release "vN.N.N" piu' nuove di quella installata: mai tornare a una versione vecchia.
+    let Some(latest) = version(tag) else { return Ok(()) };
+    if version(current.trim()).is_some_and(|c| latest <= c) && std::path::Path::new("quacher.exe").exists() { return Ok(()); }
     let _ = status.send(format!("Scarico la versione {tag}..."));
     let base = format!("https://github.com/{REPO}/releases/download/{tag}/quacher.exe");
-    let expected = curl(&[&format!("{base}.sha256")])?;
+    let expected = curl(&format!("{base}.sha256"), 4096)?;
     let expected = String::from_utf8_lossy(&expected).split_whitespace().next().unwrap_or("").to_lowercase();
-    let exe = curl(&[&base])?;
-    let found: String = Sha256::digest(&exe).iter().map(|b| format!("{b:02x}")).collect();
-    if found != expected {
-        return Err("il file scaricato è danneggiato".into());
-    }
-    std::fs::write("quacher.new", exe).map_err(|e| e.to_string())?;
-    std::fs::rename("quacher.new", "quacher.exe").map_err(|_| "chiudi il gioco e riprova".to_string())?;
-    std::fs::write("version.txt", tag).map_err(|e| e.to_string())
+    let exe = curl(&base, MAX_BYTES)?;
+    if !genuine(&exe, &expected) { return Err("il file scaricato è danneggiato".into()); }
+    replace("quacher.exe", &exe).map_err(|_| "chiudi il gioco e riprova".to_string())?;
+    replace("version.txt", tag.as_bytes()).map_err(|e| e.to_string())
 }
 
 fn window() -> Conf {
@@ -83,5 +109,28 @@ async fn main() {
             }
         }
         next_frame().await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn versioni_impronte_e_sostituzione() {
+        assert_eq!(version("v0.10.2"), Some([0, 10, 2]));
+        assert!(version("v0.10.2") > version("v0.9.9"));
+        for bad in ["0.1.2", "v1.2", "v1.2.3.4", "v1.2.3/../..", "v1.2.+3", "v1..3", "vecchia", ""] { assert_eq!(version(bad), None, "{bad}"); }
+        let hash = |b: &[u8]| Sha256::digest(b).iter().map(|b| format!("{b:02x}")).collect::<String>();
+        assert!(genuine(b"MZ gioco", &hash(b"MZ gioco")));
+        assert!(!genuine(b"MZ gioco", "") && !genuine(b"MZ gioc", &hash(b"MZ gioco")) && !genuine(b"<html>", &hash(b"<html>")));
+        let path = std::env::temp_dir().join("quacher-prova-launcher");
+        let path = path.to_str().unwrap();
+        std::fs::write(path, "vecchio").unwrap();
+        std::fs::write(format!("{path}.new"), "resto di un download interrotto, piu' lungo del nuovo").unwrap();
+        replace(path, b"nuovo").unwrap();
+        assert_eq!(std::fs::read(path).unwrap(), b"nuovo");
+        let _ = std::fs::remove_file(path);
+        assert!(curl("http://github.com", 1000).is_err(), "solo HTTPS");
     }
 }

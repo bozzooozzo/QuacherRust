@@ -26,5 +26,5 @@ Doppio clic su `build-windows.bat`.
 - Il target è Windows x64 (MSVC).
 - L'installer è per utente e installa in `%LOCALAPPDATA%\\Programs\\Quacher`, così il gioco può creare e aggiornare `quacher.cfg`, mappe e risorse senza privilegi amministrativi.
 - Il collegamento avvia il gioco dalla cartella di installazione, necessaria perché il programma usa percorsi relativi.
-- Non sono inclusi modelli OBJ personalizzati: il gioco usa i modelli integrati se i file non sono presenti.
+- Mappe, modelli, texture e suoni sono dentro l'eseguibile; un file con lo stesso nome in `assets/` accanto al gioco lo sostituisce.
 - Questo pacchetto contiene il sorgente e la pipeline di build; l'eseguibile installer viene prodotto da GitHub Actions o da una build locale Windows.

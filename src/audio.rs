@@ -4,12 +4,17 @@
 //! `passo.wav`, `passo_1.wav`, `passo_2.wav`... sono varianti dello stesso suono, scelte a caso.
 //! I file sono anche copiati dentro l'eseguibile (build.rs), cosi' arrivano con l'aggiornamento.
 
+use kira::effect::compressor::CompressorBuilder;
+use kira::effect::filter::{FilterBuilder, FilterHandle};
+use kira::effect::reverb::{ReverbBuilder, ReverbHandle};
 use kira::sound::static_sound::{StaticSoundData, StaticSoundHandle};
-use kira::{AudioManager, AudioManagerSettings, Decibels, DefaultBackend, Panning, Tween};
+use kira::track::{MainTrackBuilder, TrackBuilder, TrackHandle};
+use kira::{AudioManager, AudioManagerSettings, Decibels, DefaultBackend, Mix as Wet, Panning, StartTime, Tween};
 use macroquad::prelude::{Vec3, vec3};
 use macroquad::rand::gen_range;
 use std::collections::{BTreeMap, HashMap};
 use std::io::Cursor;
+use std::time::Duration;
 
 include!(concat!(env!("OUT_DIR"), "/audio_embedded.rs"));
 
@@ -43,7 +48,7 @@ impl Mix {
 fn channel(name: &str) -> Channel {
     if name.starts_with("sparo_") { Channel::Weapons }
     else if matches!(name, "colpito" | "headshot" | "uccisione" | "danno" | "conto" | "via" | "vittoria" | "sconfitta" | "menu_click") { Channel::Signals }
-    else if matches!(name, "musica_menu" | "ambiente") { Channel::Music }
+    else if name == "musica_menu" || name.starts_with("ambiente") { Channel::Music }
     else { Channel::Effects }
 }
 
@@ -64,6 +69,37 @@ fn pool_name(stem: &str) -> &str {
     }
 }
 
+/// Suono del passo sul materiale della mappa (numeri in docs/GRAFICA.md); `passo` = cemento, pietra, piastrelle.
+pub fn step_sound(material: usize) -> &'static str {
+    match material {
+        14 | 15 | 35 => "passo_legno",
+        16..=21 => "passo_metallo",
+        23 | 24 => "passo_terra",
+        25 => "passo_ghiaia",
+        26 => "passo_erba",
+        27 => "passo_neve",
+        31 | 36 => "passo_moquette",
+        _ => "passo",
+    }
+}
+
+/// Suono di un colpo che si pianta in quel materiale.
+pub fn hit_sound(material: usize) -> &'static str {
+    match material {
+        14 | 15 | 35 => "impatto_legno",
+        16..=22 => "impatto_metallo",
+        23..=27 | 31 | 36 => "impatto_terra",
+        _ => "impatto_muro",
+    }
+}
+
+/// Quanto e' ovattato un suono: 0 nitido, poi l'aria e i muri si mangiano gli acuti. In unita' di gioco (32 = 1 m).
+fn dullness(distance: f32, blocked: bool) -> usize {
+    (if distance < 900.0 { 0 } else if distance < 2200.0 { 1 } else { 2 } + if blocked { if distance < 250.0 { 1 } else { 2 } } else { 0 }).min(DULL.len())
+}
+/// Taglio degli acuti (Hz) dei livelli 1, 2 e 3.
+const DULL: [f64; 3] = [6500.0, 2600.0, 1000.0];
+
 fn decibels(gain: f32) -> Decibels {
     if gain <= 0.001 { Decibels::SILENCE } else { Decibels(20.0 * gain.log10()) }
 }
@@ -77,18 +113,34 @@ pub fn spatial(ear: Vec3, yaw: f32, pos: Vec3, range: f32) -> (f32, f32) {
     (gain, pan)
 }
 
+/// Tutto cio' che si sente nel mondo: eco del luogo, poi l'udito che si ovatta dopo un lampo.
+struct World { track: TrackHandle, ears: FilterHandle, echo: ReverbHandle, dull: Vec<TrackHandle> }
+
 pub struct Audio {
     manager: Option<AudioManager>, // None: nessun dispositivo audio, il gioco va avanti muto
     bank: HashMap<String, Vec<StaticSoundData>>,
     last: HashMap<String, usize>,
-    looping: Option<(&'static str, StaticSoundHandle)>,
+    looping: Option<(String, StaticSoundHandle)>,
+    world: Option<World>,
+    place: String,
+    deaf: f32,
     pub mix: Mix,
 }
 
 impl Audio {
     pub fn new(mix: Mix) -> Self {
-        let manager = AudioManager::<DefaultBackend>::new(AudioManagerSettings::default()).ok();
-        let mut audio = Audio { manager, bank: HashMap::new(), last: HashMap::new(), looping: None, mix };
+        // Il compressore abbassa per un attimo il resto quando qualcosa di forte copre tutto, e impedisce la distorsione.
+        let guard = CompressorBuilder::new().threshold(-13.0).ratio(5.0).attack_duration(Duration::from_millis(4)).release_duration(Duration::from_millis(140));
+        let settings = AudioManagerSettings { main_track_builder: MainTrackBuilder::new().with_effect(guard), ..Default::default() };
+        let mut manager = AudioManager::<DefaultBackend>::new(settings).ok();
+        let mut builder = TrackBuilder::new().sound_capacity(256).sub_track_capacity(DULL.len());
+        let echo = builder.add_effect(ReverbBuilder::new().feedback(0.72).damping(0.55).mix(0.05));
+        let ears = builder.add_effect(FilterBuilder::new().cutoff(20_000.0));
+        let world = manager.as_mut().and_then(|m| m.add_sub_track(builder).ok()).map(|mut track| {
+            let dull = DULL.iter().filter_map(|hz| track.add_sub_track(TrackBuilder::new().sound_capacity(128).with_effect(FilterBuilder::new().cutoff(*hz))).ok()).collect();
+            World { track, ears, echo, dull }
+        });
+        let mut audio = Audio { world, place: String::new(), deaf: 0.0, manager, bank: HashMap::new(), last: HashMap::new(), looping: None, mix };
         audio.reload();
         audio
     }
@@ -118,6 +170,7 @@ impl Audio {
         if errors.is_empty() { let _ = std::fs::remove_file(log); } else { let _ = std::fs::write(log, errors); }
     }
 
+
     /// Variante a caso, diversa dalla precedente.
     fn pick(&mut self, name: &str) -> Option<StaticSoundData> {
         let pool = self.bank.get(name)?;
@@ -127,30 +180,60 @@ impl Audio {
         pool.get(i).cloned()
     }
 
-    fn start(&mut self, name: &str, gain: f32, pan: f32) {
+    fn start(&mut self, name: &str, gain: f32, pan: f32, dull: usize, delay: f32) {
         let gain = gain * self.mix.gain(channel(name));
         if gain <= 0.001 { return; }
         let Some(data) = self.pick(name) else { return };
         let spread = pitch_range(name);
         let rate = if spread > 0.0 { gen_range(1.0 - spread, 1.0 + spread) } else { 1.0 };
-        if let Some(m) = self.manager.as_mut() {
-            let _ = m.play(data.volume(decibels(gain)).panning(Panning(pan)).playback_rate(rate as f64));
+        let data = data.volume(decibels(gain)).panning(Panning(pan)).playback_rate(rate as f64);
+        let data = if delay > 0.0 { data.start_time(StartTime::Delayed(Duration::from_secs_f32(delay))) } else { data };
+        // il fischio e' nelle orecchie, i segnali non sono nel mondo: restano nitidi
+        match (self.world.as_mut(), self.manager.as_mut()) {
+            (Some(w), _) if name != "fischio" && channel(name) != Channel::Signals => { let _ = match dull.checked_sub(1).and_then(|i| w.dull.get_mut(i)) { Some(t) => t.play(data), None => w.track.play(data) }; }
+            (_, Some(m)) => { let _ = m.play(data); }
+            _ => {}
         }
     }
 
+    /// Udito ovattato, da 0 (normale) a 1 (appena accecato).
+    pub fn muffle(&mut self, deaf: f32) {
+        if (deaf - self.deaf).abs() < 0.01 && deaf > 0.0 || deaf == self.deaf { return; }
+        self.deaf = deaf;
+        if let Some(World { track, ears, .. }) = self.world.as_mut() {
+            ears.set_cutoff(20_000.0 * (350.0f64 / 20_000.0).powf(deaf as f64), Tween::default());
+            track.set_volume(decibels(1.0 - 0.6 * deaf), Tween::default());
+        }
+    }
+
+    /// Luogo della partita (`e` della mappa): al chiuso i suoni rimbombano.
+    pub fn place(&mut self, environment: &str) {
+        if self.place == environment { return; }
+        self.place = environment.into();
+        if let Some(w) = self.world.as_mut() { w.echo.set_mix(Wet(if environment == "interno" { 0.17 } else { 0.05 }), Tween::default()); }
+    }
+
     /// Suono del giocatore o dell'interfaccia: al centro.
-    pub fn play(&mut self, name: &str, gain: f32) { self.start(name, gain, 0.0); }
+    pub fn play(&mut self, name: &str, gain: f32) { self.start(name, gain, 0.0, 0, 0.0); }
+
+    /// Come `play_at`, ma tra `delay` secondi (il bossolo che tocca terra).
+    #[allow(clippy::too_many_arguments)]
+    pub fn play_later(&mut self, name: &str, level: f32, ear: Vec3, yaw: f32, pos: Vec3, range: f32, delay: f32) {
+        let (gain, pan) = spatial(ear, yaw, pos, range);
+        self.start(name, level * gain, pan, 0, delay);
+    }
 
     /// Suono nel mondo: piu' lontano = piu' piano, a destra o a sinistra secondo dove si guarda.
-    /// Dietro un muro arriva dimezzato.
+    /// Lontano o dietro un muro arriva ovattato.
     #[allow(clippy::too_many_arguments)]
     pub fn play_at(&mut self, name: &str, level: f32, ear: Vec3, yaw: f32, pos: Vec3, range: f32, blocked: bool) {
         let (gain, pan) = spatial(ear, yaw, pos, range);
-        self.start(name, level * if blocked { gain * 0.5 } else { gain }, pan);
+        self.start(name, level * if blocked { gain * 0.6 } else { gain }, pan, dullness(ear.distance(pos), blocked), 0.0);
     }
 
     /// Musica del menu o ambiente di partita, in ripetizione (solo se il file esiste).
-    pub fn background(&mut self, name: &'static str) {
+    pub fn background(&mut self, name: &str) {
+        let name = if self.bank.contains_key(name) { name } else if name == "musica_menu" { "ambiente_tramonto" } else { "ambiente" };
         let db = decibels(self.mix.gain(Channel::Music));
         if let Some((current, handle)) = self.looping.as_mut() {
             if *current == name { handle.set_volume(db, Tween::default()); return; }
@@ -159,18 +242,24 @@ impl Audio {
         }
         let Some(data) = self.pick(name) else { return };
         if let Some(m) = self.manager.as_mut() {
-            if let Ok(handle) = m.play(data.volume(db).loop_region(..)) { self.looping = Some((name, handle)); }
+            if let Ok(handle) = m.play(data.volume(db).loop_region(..)) { self.looping = Some((name.to_string(), handle)); }
         }
     }
 }
 
 /// Stato di ogni giocatore, per capire dal movimento quando suonare passi, salti e spari.
 #[derive(Default)]
-pub struct Tracker { step: f32, flash: f32, air: bool, fall: f32, ray: f32 }
+pub struct Tracker { slide: bool, reload: bool, step: f32, flash: f32, air: bool, fall: f32, ray: f32 }
 
 pub struct Moves { pub shot: bool, pub step: bool, pub jump: bool, pub land: bool }
 
 impl Tracker {
+    /// Vero quando comincia una scivolata.
+    pub fn slides(&mut self, now: bool) -> bool { let began = now && !self.slide; self.slide = now; began }
+
+    /// Vero quando comincia una ricarica.
+    pub fn reloads(&mut self, now: bool) -> bool { let began = now && !self.reload; self.reload = now; began }
+
     /// `speed` in unita' al secondo, `rise` velocita' verticale, `walking` falso in pausa o fuori partita.
     #[allow(clippy::too_many_arguments)]
     pub fn update(&mut self, dt: f32, weapon: usize, flash: f32, speed: f32, rise: f32, ground: bool, walking: bool) -> Moves {
@@ -207,12 +296,21 @@ mod tests {
     #[test]
     fn tutti_i_suoni_del_gioco_hanno_un_file_valido() {
         let names: Vec<&str> = EMBEDDED_AUDIO.iter().map(|(n, _)| pool_name(n.rsplit_once('.').unwrap().0)).collect();
-        for n in WEAPON_SOUNDS.iter().chain(&["passo", "salto", "atterraggio", "esplosione", "cambio_arma", "raccolta", "colpito", "headshot", "uccisione", "danno", "menu_click", "conto", "via", "vittoria", "sconfitta"]) {
+        for n in WEAPON_SOUNDS.iter().chain(&["passo", "passo_legno", "passo_metallo", "passo_terra", "passo_ghiaia", "passo_erba", "passo_neve", "passo_moquette", "impatto_muro", "impatto_metallo", "impatto_legno", "impatto_terra", "bossolo", "caduta", "salto", "atterraggio", "scivolata", "esplosione", "cambio_arma", "raccolta", "colpito", "headshot", "uccisione", "danno", "menu_click", "conto", "via", "vittoria", "sconfitta",
+            "vetro_rotto", "muro_rotto", "ricarica_cecchino", "ricarica_mp5k", "ricarica_m4", "bomba_tasti", "bomba_innescata", "bomba_bip", "bomba_disinnescata", "bomba_esplosione", "round_vinto", "round_perso", "granata_rimbalzo", "granata_esplosione", "flash", "fischio", "fumo", "fuoco", "esca", "spoletta"]) {
             assert!(names.contains(n), "manca il suono {n}");
         }
         for (file, bytes) in EMBEDDED_AUDIO {
             assert!(StaticSoundData::from_cursor(Cursor::new(*bytes)).is_ok(), "{file} illeggibile");
         }
+    }
+
+    #[test]
+    fn ogni_materiale_e_ogni_luogo_hanno_il_loro_suono() {
+        let names: Vec<&str> = EMBEDDED_AUDIO.iter().map(|(n, _)| pool_name(n.rsplit_once('.').unwrap().0)).collect();
+        for m in 0..=60 { assert!(names.contains(&step_sound(m)) && names.contains(&hit_sound(m)), "materiale {m}"); }
+        for e in crate::maps::ENVIRONMENTS { assert!(names.contains(&format!("ambiente_{e}").as_str()), "{e}"); }
+        assert_eq!((dullness(100.0, false), dullness(100.0, true), dullness(3000.0, true)), (0, 1, 3));
     }
 
     #[test]

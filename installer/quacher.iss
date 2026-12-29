@@ -42,7 +42,6 @@ Source: "..\assets\*"; DestDir: "{app}\assets"; Excludes: "maps\*,audio\*"; Flag
 [Dirs]
 Name: "{app}\maps"
 Name: "{app}\assets\models"
-Name: "{app}\assets\textures"
 Name: "{app}\assets\sounds"
 
 [Icons]

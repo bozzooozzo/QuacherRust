@@ -1,12 +1,12 @@
-QUACHERRUST — MODELLI 3D MODIFICABILI
+QUACHER — MODELLI 3D MODIFICABILI
 =====================================
 
 Questi OBJ sono mesh neutre di partenza (blockout), non modelli finali fotorealistici.
 Aprili in Blender con File > Import > Wavefront (.obj). Le parti sono divise in gruppi OBJ selezionabili; puoi separarle con Object > Separate > By Loose Parts, scolpire, applicare bevel, retopologizzare e creare materiali/UV.
 
 TEMPLATE PERSONAGGIO E ARMI
-I template sono in `templates/` e NON vengono caricati automaticamente dal gioco. Questo è intenzionale: il gioco conserva per ora i modelli procedurali e le otto varianti dei personaggi, senza sostituirli con un blockout unico.
-- templates/soldato.obj: base umanoide neutra, altezza 56 unità, origine ai piedi.
+I template sono in `templates/` e NON vengono caricati dal gioco: sono punti di partenza. Per usarne uno va esportato nella cartella giusta (sotto).
+- templates/operatore.obj: operatore 0 nella posa di partenza; per usarlo leggi assets/gfx/characters/LEGGIMI.txt.
 - templates/arma1.obj: Piccozza.
 - templates/arma2.obj: Schioppo.
 - templates/arma3.obj: Doppia canna.
@@ -17,19 +17,18 @@ I template sono in `templates/` e NON vengono caricati automaticamente dal gioco
 - templates/arma8.obj: Folgoratore.
 - templates/arma9.obj: Ray-Gun.
 
-Quando hai rifinito un modello, copialo nella cartella `assets/models/` con il nome esatto (soldato.obj, arma1.obj... arma9.obj): il loader OBJ esistente lo caricherà al successivo avvio.
+Armi e personaggi ora stanno in `assets/gfx/weapons/` e `assets/gfx/characters/`: vedi i LEGGIMI.txt di quelle cartelle.
 
 ORIENTAMENTO E SCALA
 - Unità Blender = unità di gioco.
-- Soldato: alto 56, piedi a Y=0, fronte verso +Z.
-- Armi: fronte/canna verso +Z; asse verticale Y; origine circa al centro.
-- Il loader attuale inverte X per adattarsi al sistema di coordinate del gioco.
+- Armi: canna verso +Z; asse verticale Y; origine nell'impugnatura; 1 cm = 0,31 unità.
 - Mantieni ogni modello sotto 20.000 triangoli.
 - Applica le trasformazioni in Blender (Ctrl+A > Rotation & Scale) prima dell'esportazione.
-- Esporta in Wavefront OBJ. Il loader triangola le facce e legge solo vertici/facce.
+- Esporta in Wavefront OBJ con normali e UV, triangolato.
 
-LIMITI ATTUALI DEL RENDERER OBJ
-Il gioco legge geometria OBJ e applica il colore della squadra/arma. Al momento non carica rig, armature, animazioni, normali, UV, materiali o texture dai modelli. Per un risultato fotorealistico serviranno rifinitura, UV e texture PBR, oltre a un successivo aggiornamento del renderer per materiali/normal map.
+COSA LEGGE IL GIOCO
+Posizioni, normali, UV e materiali (`usemtl nome` = nome_a.jpg, nome_n.jpg, nome_orm.jpg) e un colore per vertice facoltativo (`v x y z r g b`).
+Non legge armature e animazioni: i personaggi seguono da soli lo scheletro dell'operatore originale. Niente ricompilazione: i file accanto al gioco vincono su quelli incorporati.
 
 AMBIENTI E PICKUP
 Il file environment_kit.obj contiene modelli di riferimento separati per cassa munizioni, kit medico, armatura, parete, pavimento, pilastro, rampa e copertura. Sono sorgenti modificabili e NON vengono caricati automaticamente in partita: per usarli nel gioco occorre collegarli al renderer e ai punti di spawn. Vedi environment/LEGGIMI.md.

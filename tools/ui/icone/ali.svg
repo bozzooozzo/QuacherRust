@@ -1,0 +1,3 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 112 64" fill="#fff">
+<g id="w"><path d="M53 34C48 20 34 9 4 6c3 7 9 12 17 14 9 2 18 5 24 13z"/><path d="M50 38C43 28 32 23 12 21c3 7 10 11 18 12 6 1 10 3 14 6z"/><path d="M48 43c-6-6-14-9-26-9 3 6 9 9 15 10 4 0 6 1 8 2z"/><path d="M47 48c-3-2-7-3-13-3 2 5 7 8 13 8z"/></g>
+<use xlink:href="#w" transform="translate(112 0) scale(-1 1)"/><path d="M56 26l5 11-5 20-5-20z"/></svg>

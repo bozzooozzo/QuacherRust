@@ -1,4 +1,4 @@
-# Kit ambienti e pickup — QuacherRust
+# Kit ambienti e pickup — Quacher
 
 Il file `../environment_kit.obj` contiene otto oggetti distinti, importabili in Blender e separabili per oggetto/gruppo. Sono blockout neutrali, non asset finali.
 
@@ -11,4 +11,4 @@ Il file `../environment_kit.obj` contiene otto oggetti distinti, importabili in 
 - **rampa** — blockout di rampa da rifinire come superficie inclinata.
 - **copertura_cassa** — riparo basso con telaio.
 
-Importa `environment_kit.obj` da Blender: gli oggetti sono nominati separatamente. Mantieni i nomi per ritrovare rapidamente le parti. Questi modelli sono sorgenti di lavoro e non sono ancora collegati al rendering in-game.
+Importa `environment_kit.obj` da Blender: gli oggetti sono nominati separatamente. Mantieni i nomi per ritrovare rapidamente le parti. Il gioco non li usa: gli arredi veri sono in `assets/gfx/props` (elenco in `docs/GRAFICA.md`).
