@@ -1,0 +1,115 @@
+name: Mac e Android
+
+# Parte da solo quando "Pubblica Quacher" finisce bene e aggiunge alla stessa release le app per Mac e Android.
+# A mano: Actions > Mac e Android > Run workflow (senza scrivere niente usa l'ultima release).
+on:
+  workflow_run:
+    workflows: ["Pubblica Quacher"]
+    types: [completed]
+  # Appena questo file arriva o cambia su GitHub: crea le app dell'ultima release.
+  push:
+    branches: [main]
+    paths: [".github/workflows/mac-android.yml"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Versione, per esempio v0.5.2 (vuoto = l'ultima pubblicata)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  versione:
+    name: Quale versione
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.quale.outputs.tag }}
+    steps:
+      - id: quale
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag || github.event.workflow_run.head_branch }}
+        run: |
+          [ -n "$TAG" ] || TAG=$(gh release view --json tagName --jq .tagName)
+          echo "$TAG" | grep -Eqx 'v[0-9]+\.[0-9]+\.[0-9]+' || { echo "Versione non valida: $TAG"; exit 1; }
+          gh release view "$TAG" > /dev/null
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+  android:
+    name: Android
+    needs: versione
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ needs.versione.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ needs.versione.outputs.tag }}
+          persist-credentials: false
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-35 build-tools;35.0.0 ndk;27.2.12479018"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - name: Strumento che crea l'app
+        run: |
+          rustup toolchain install 1.95.0 --profile minimal
+          cargo +1.95.0 install --git https://github.com/hoklims/cargo-quad-apk --rev bdb61325ce1aecf09ed8969690f53c86c846c118 cargo-quad-apk
+      - name: Crea l'app
+        run: |
+          export NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
+          cargo quad-apk build --release --bin quacher
+          mkdir -p dist
+          cp target/android-artifacts/release/apk/quacher.apk "dist/Quacher-Android-${TAG#v}.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-android
+          path: dist/*.apk
+          if-no-files-found: error
+
+  mac:
+    name: Mac
+    needs: versione
+    runs-on: macos-latest
+    env:
+      TAG: ${{ needs.versione.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ needs.versione.outputs.tag }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Crea l'app
+        run: |
+          sh installer/mac.sh
+          mv dist/Quacher-mac.zip "dist/Quacher-Mac-${TAG#v}.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-mac
+          path: dist/*.zip
+          if-no-files-found: error
+
+  # Se una delle due non riesce, l'altra esce lo stesso.
+  pubblica:
+    name: Aggiungi alla release
+    needs: [versione, android, mac]
+    if: ${{ !cancelled() && needs.versione.result == 'success' && (needs.android.result == 'success' || needs.mac.result == 'success') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: app-*
+          path: app
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.versione.outputs.tag }}
+        run: gh release upload "$TAG" app/* --clobber
