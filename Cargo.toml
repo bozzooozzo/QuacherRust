@@ -1,6 +1,6 @@
 [package]
 name = "quacher"
-version = "0.5.1"
+version = "0.5.2"
 edition = "2024"
 default-run = "quacher"
 
@@ -39,8 +39,8 @@ miniz_oxide = "0.9"
 [package.metadata.android]
 package_name = "com.audie.quacher"
 label = "Quacher"
-version_code = 46
-version_name = "0.5.1"
+version_code = 47
+version_name = "0.5.2"
 min_sdk_version = 26
 android_version = 35
 target_sdk_version = 35

@@ -134,6 +134,20 @@ mod tests {
         assert!(curl("http://github.com", 1000).is_err(), "solo HTTPS");
     }
 
+    /// Ogni file che il setup raccoglie deve esserci davvero: o e' nel progetto o esce dalla compilazione.
+    #[test]
+    fn i_file_dell_installer_esistono() {
+        let script = include_str!("../../installer/quacher.iss");
+        let sources: Vec<&str> = script.lines().filter_map(|l| l.strip_prefix("Source: \"..\\")?.split('"').next()).collect();
+        assert!(sources.len() >= 3);
+        for s in sources {
+            if matches!(s, "target\\release\\quacher.exe" | "target\\release\\launcher.exe") { continue; }
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(s.trim_end_matches("\\*").replace('\\', "/"));
+            assert!(path.exists(), "il setup cerca {s}, che non c'e'");
+        }
+        assert!(script.contains("SaveStringToFile(ExpandConstant('{app}\\version.txt'), 'v{#AppVersion}'"));
+    }
+
     /// Le release 0.3.3 e 0.5.0 non sono mai uscite: un commento `{ ... {app} ... }` finisce alla prima graffa chiusa,
     /// il resto diventava codice e Inno Setup si fermava. Nel codice si usano solo commenti con `//`.
     #[test]

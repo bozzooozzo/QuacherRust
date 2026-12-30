@@ -34,7 +34,6 @@ Name: "desktopicon"; Description: "Crea un collegamento sul desktop"; GroupDescr
 
 [Files]
 Source: "..\target\release\quacher.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\version.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\target\release\launcher.exe"; DestDir: "{app}"; DestName: "QuacherLauncher.exe"; Flags: ignoreversion
 ; Le mappe sono dentro quacher.exe: i file in assets\maps servono solo per le modifiche locali.
 Source: "..\assets\*"; DestDir: "{app}\assets"; Excludes: "maps\*,audio\*"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -47,6 +46,9 @@ Name: "{app}\assets\sounds"
 [Icons]
 Name: "{group}\Quacher"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"
 Name: "{autodesktop}\Quacher"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Tasks: desktopicon
+
+[UninstallDelete]
+Type: files; Name: "{app}\version.txt"
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "Avvia Quacher"; WorkingDir: "{app}"; Flags: postinstall nowait skipifsilent
@@ -110,6 +112,14 @@ begin
     MsgBox('E'' gia'' installata una versione piu'' recente di Quacher (' + Current + '). Questo programma di installazione e'' della versione {#AppVersion} e non verra'' eseguito.', mbError, MB_OK);
     Result := False;
   end;
+end;
+
+// version.txt dice al launcher che versione c'e'. La scrive il setup: il passo di GitHub che doveva crearla
+// scambiava nome e contenuto, e le release 0.3.3, 0.5.0 e 0.5.1 si fermavano per il file mancante.
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then
+    SaveStringToFile(ExpandConstant('{app}\version.txt'), 'v{#AppVersion}', False);
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
